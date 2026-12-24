@@ -96,7 +96,7 @@ Hai chỉ số chính:
 - **Recall**: trong các lỗi có thật, tìm ra được bao nhiêu.
 - **Precision**: trong các cảnh báo đưa ra, bao nhiêu cái đúng.
 
-Tất cả số dưới đây là của bộ luật, chưa phải của LLM.
+Các số dưới đây là của bộ luật, trừ đoạn so sánh hai cách dùng LLM ở cuối mục.
 
 | Bộ dữ liệu | Recall | Precision | Đáng tin đến đâu |
 |---|---|---|---|
@@ -116,13 +116,14 @@ Trên 12 cặp thật, bộ luật gắn đúng nhãn 3 cặp và bỏ sót 6 tr
 
 Số điện thoại hoặc số giấy tờ bị ngắt giữa chừng bằng xuống dòng có thể không được che.
 
+**Agent so với cách hỏi LLM một lần.** Trên 15 cặp `dev` với `gpt-6.2-sol`, agent trước khi sửa prompt đạt Recall 6/6 và Precision 6/7, cách hỏi một lần đạt 3/6 và 3/6. Cả hai đều cảnh báo đủ các cặp có vấn đề. Agent hơn ở chỗ gọi đúng tên lỗi và nhận ra ngoại lệ, đổi lại tốn thêm khoảng 45% chi phí và 30% thời gian. Bộ này nhỏ và mỗi phiên bản chỉ chạy một lần. Chi tiết nằm trong [MVP](evidence/MVP.md#so-sánh-agent-với-cách-hỏi-llm-một-lần).
+
 ## 6. Những việc chưa làm
 
 Xếp theo thứ tự nên làm.
 
 | Việc | Vì sao cần | Đang chờ gì |
 |---|---|---|
-| So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | Bạn cho phép chi phí |
 | Đo lại chatbot bằng câu hỏi mới | Trên 10 câu bạn soạn, chatbot đúng 7, đúng một phần 2, sai 1. Ba câu chưa đạt đã được sửa, nên không dùng để đo lại được nữa. Chi tiết nằm trong [MVP](evidence/MVP.md) | Bạn hoặc người khác soạn thêm câu hỏi |
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
 | Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |

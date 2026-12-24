@@ -18,11 +18,40 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Che thông tin cá nhân trước khi gọi LLM | `tests/test_privacy.py`, `tests/test_chatbot.py` | Các cách viết trong test đều được che | Đạt, còn giới hạn ở mục dưới |
 | Tập giữ kín | `scripts/eval_judge.py --judge rules --split holdout --final`, chạy một lần ngày 24/12/2026 | Recall 2/4. Precision 2/3 trên các cặp có đáp án, 2/4 khi tính cả một cảnh báo ngoài đáp án. Trích dẫn 4/4, xác minh 1/2 | Dưới ngưỡng nếu xét riêng tập này |
 | Đối chiếu bằng LLM trên tập `dev`, cả luồng quét | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng cách chấm như `scripts/eval_judge.py`, mỗi lượt 57 lần gọi, khoảng 0,26 USD | Lượt 1: Recall 6/6, Precision 6/7, xác minh 2/3, sai P10. Lượt 2, sau khi sửa prompt vì P10: 6/6, 6/6, 3/3 | Đạt ngưỡng PRD trên `dev`. Lượt 2 không phải số đo độc lập, vì prompt đã sửa theo bộ này |
+| So sánh agent với cách hỏi LLM một lần trên tập `dev` | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng bộ truy xuất và cách chấm như `scripts/eval_judge.py --judge baseline`, 50 lần gọi, 0,18 USD | Hỏi một lần: Recall 3/6, Precision 3/6, xác minh 3/3. Agent trước khi sửa prompt: 6/6, 6/7, 2/3. Xem mục So sánh | Đã có báo cáo PRD yêu cầu. Chỉ có 15 cặp, mỗi phiên bản chạy một lần |
 | Chatbot bằng LLM, trước và sau khi sửa tài liệu | Ngày 24/12/2026 với `gpt-6.2-sol`, 4 câu trong `eval/chatbot_questions.jsonl`, chạy qua `chatbot.run_questions` | Lần 3: cả 4 câu đúng kỳ vọng, trước và sau khi sửa tài liệu. Hai lần đầu chưa đạt. Xem mục Chatbot | Đạt trên 4 câu này. Không phải số đo độc lập, vì prompt đã sửa theo chính 4 câu |
 | Chatbot bằng LLM, 10 câu mới do người phụ trách soạn | Ngày 24/12/2026 với `gpt-6.2-sol`, AI viết code chưa xem nội dung trước khi chấm. Người phụ trách chấm trên phiếu | Đúng 7/10, đúng một phần 2/10, sai 1/10, giống nhau trước và sau khi sửa tài liệu. Dẫn đúng nguồn 8/8 | Tham khảo, chỉ có 10 câu. PRD không đặt ngưỡng cho chatbot |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
+
+## So sánh agent với cách hỏi LLM một lần
+
+Cả hai phương án dùng `gpt-6.2-sol`, cùng bộ truy xuất và 15 cặp `dev`, với ba lượt cập nhật chính sách HR-02, LV-02 và CT-02. Cách hỏi một lần chỉ đọc hai đoạn, tiêu đề tài liệu và ngày đối chiếu. Agent nhận thêm ngày hiệu lực, điều khoản đã bị thay thế và được tìm thêm ngữ cảnh.
+
+| | Hỏi một lần | Agent, trước khi sửa prompt | Agent, hiện tại |
+|---|---|---|---|
+| Recall, tính cả đúng nhãn | 3/6 | 6/6 | 6/6 |
+| Precision trên các cặp có đáp án | 3/6 | 6/7 | 6/6 |
+| Chuyển xác minh đúng | 3/3 | 2/3 | 3/3 |
+| Cảnh báo trên cặp hợp lệ | 1 | 0 | 0 |
+| Cặp có vấn đề không được cảnh báo | 0 | 0 | 0 |
+| Số lần gọi LLM | 50 | 57 | 57 |
+| Chi phí trung bình mỗi lượt cập nhật | 0,06 USD | 0,09 USD | khoảng 0,09 USD |
+| Thời gian trung bình mỗi lượt cập nhật | 46 giây | 60 giây | 59 giây |
+
+Các cặp sai:
+
+| Phương án | Cặp | Đáp án | Kết luận nhận được |
+|---|---|---|---|
+| Hỏi một lần | P01, P07, P11 | `STALE` | `CONFLICT` |
+| Hỏi một lần | P09 | `COMPATIBLE` | `NEEDS_REVIEW` |
+| Agent, trước khi sửa prompt | P10 | `NEEDS_REVIEW` | `STALE` |
+
+- **Agent hơn ở đâu.** Cả hai phương án đều cảnh báo đủ các cặp có vấn đề. Agent phân biệt được lỗi thời với mâu thuẫn và nhận ra phụ lục là ngoại lệ hợp lệ. So với cách hỏi một lần, agent trước khi sửa prompt tốn thêm khoảng 45% chi phí và 30% thời gian.
+- **Vì sao cách hỏi một lần sai.** Ở P01, P07 và P11, LLM trả lời rằng không có bằng chứng mức cũ đã bị thay thế. Phương án này không được đưa ngày hiệu lực và điều khoản cũ, nên phép đo không tách được phần đóng góp của dữ liệu này với phần tìm thêm ngữ cảnh.
+- **Cột nào công bằng hơn.** Prompt riêng của agent đã sửa sau khi thấy P10 sai trên chính tập này, còn prompt của cách hỏi một lần thì không. Nên so với cột "trước khi sửa prompt".
+- **Thời gian và chi phí chỉ gần đúng.** Ba lượt cập nhật chạy song song. Lần chạy agent hiện tại còn xử lý 12 cặp thật cùng lúc.
 
 ## Chatbot trước và sau khi sửa tài liệu
 
