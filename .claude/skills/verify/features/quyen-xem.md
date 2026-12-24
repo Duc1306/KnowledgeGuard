@@ -1,0 +1,21 @@
+# Quyền xem
+
+## Các phần
+
+- Vai không được duyệt thì không có nút quyết định.
+- Vai không được xem một tài liệu chỉ thấy mã tài liệu và người phụ trách.
+- Chỉ HR và chủ tài liệu được tải bản sửa.
+
+## Người dùng đến bằng cách nào
+
+Ô **Xem thử với vai** ở đầu mọi trang.
+
+## Cách thao tác bằng Playwright
+
+1. Chọn `staff` trong ô **Xem thử với vai** rồi mở một cảnh báo.
+2. Đạt khi trang có câu "Vai đang chọn chỉ được xem" và không có nút **Đồng ý sửa**.
+3. Kiểm tra cả API, vì giao diện chỉ báo trước. Gọi `GET /api/alerts` với `X-KG-Role: staff` và xem phản hồi có lộ nội dung bị ẩn không.
+
+## Lưu ý
+
+Vai được gửi qua header và ai cũng đổi được. Đây là phần minh họa, chưa phải đăng nhập thật.
