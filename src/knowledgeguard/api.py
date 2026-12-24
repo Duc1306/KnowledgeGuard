@@ -141,6 +141,10 @@ class AuditRequest(BaseModel):
     as_of: AsOf
 
 
+class AuthorityRequest(BaseModel):
+    confirmed: bool
+
+
 class EvaluateRequest(BaseModel):
     as_of: AsOf
 
@@ -197,7 +201,7 @@ class Service:
 
     def judge(self, budget: Budget) -> Judge:
         if self.settings.judge == "llm" and self.client is not None:
-            return LLMJudge(self.client, budget)
+            return LLMJudge(self.client, budget, self.store)
         return RulesJudge()
 
     def retriever(self, as_of: date) -> Retriever:
@@ -252,6 +256,7 @@ class Service:
             "effective_from": doc.effective_from,
             "effective_to": doc.effective_to,
             "supersedes": doc.supersedes,
+            "confirmed": self.store.is_authoritative(doc.doc_id, doc.version),
             "versions": [version.version for version in self.store.versions(doc.doc_id)],
             "visible_to": sorted(doc.visible_to or set(Role)) if readable else None,
             "readable": readable,
@@ -419,6 +424,20 @@ def get_document(doc_id: str, version: str, service: ServiceDep, viewer: ViewerD
         "document": service.document_view(doc, viewer),
         "chunks": [service.passage_view(chunk, viewer) for chunk in chunks],
     }
+
+
+@router.put("/documents/{doc_id:path}/versions/{version:path}/authority")
+def set_authority(
+    doc_id: str, version: str, body: AuthorityRequest, service: ServiceDep, viewer: ViewerDep
+) -> dict[str, Any]:
+    """Xác nhận hoặc bỏ xác nhận nguồn chuẩn. Cảnh báo đã có chỉ đổi ở lượt đối chiếu sau."""
+    viewer.require_role(DECIDERS, "xác nhận nguồn chuẩn")
+    with service.writing:
+        doc = service.version(doc_id, version)
+        viewer.require_read(doc)
+        change = service.store.confirm_authority if body.confirmed else service.store.withdraw_authority
+        change(doc_id, version)
+    return service.document_view(doc, viewer)
 
 
 @router.post("/documents")
@@ -594,6 +613,7 @@ def audit_library(body: AuditRequest, service: ServiceDep, viewer: ViewerDep) ->
             "clauses": result.clauses,
             "pairs": result.pairs,
             "related_pairs": result.related_pairs,
+            "out_of_budget": result.out_of_budget,
             "alerts": service.alert_views(result.alerts, viewer),
             "compatible": service.finding_views(result.compatible, viewer, Lineage(service.store)),
             "unchecked": [service.unchecked_view(item, viewer) for item in result.unchecked],

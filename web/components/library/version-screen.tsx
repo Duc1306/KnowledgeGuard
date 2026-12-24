@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading } from "@/components/notice";
-import { useResource } from "@/components/use-resource";
-import { api } from "@/lib/api";
-import type { DocumentVersion } from "@/lib/contract";
-import { canRun, viewOnlyNote } from "@/lib/identity";
+import { toApiError, useResource } from "@/components/use-resource";
+import { api, type ApiError } from "@/lib/api";
+import type { DocumentInfo, DocumentVersion } from "@/lib/contract";
+import { canDecide, canRun, viewOnlyNote } from "@/lib/identity";
 import { passageHref, validityOf, versionHref } from "@/lib/wording";
 import styles from "./version-screen.module.css";
 
@@ -23,10 +23,12 @@ export function VersionScreen({ docId, version }: { docId: string; version: stri
 		);
 	}
 	if (opened.data === null) return <Loading>Đang mở tài liệu…</Loading>;
-	return <OpenedVersion opened={opened.data} />;
+	return <OpenedVersion key={identity.id} opened={opened.data} />;
 }
 
-function OpenedVersion({ opened: { document, chunks } }: { opened: DocumentVersion }) {
+function OpenedVersion({ opened }: { opened: DocumentVersion }) {
+	const { chunks } = opened;
+	const [document, setDocument] = useState(opened.document);
 	const identity = useIdentity();
 	const mayRun = canRun(identity);
 	const wanted = useSearchParams().get("doan");
@@ -99,7 +101,12 @@ function OpenedVersion({ opened: { document, chunks } }: { opened: DocumentVersi
 								))}
 						</div>
 					) : null}
+					<div>
+						<dt>Nguồn chuẩn</dt>
+						<dd>{document.confirmed ? "Đã được xác nhận" : "Chưa ai xác nhận"}</dd>
+					</div>
 				</dl>
+				{canDecide(identity) ? <SourceConfirmation document={document} onChanged={setDocument} /> : null}
 				{mayRun ? (
 					<div className={styles.actions}>
 						<Link href={`/kho/quet?doc=${doc}`}>Quét kho theo {document.doc_id}</Link>
@@ -109,6 +116,42 @@ function OpenedVersion({ opened: { document, chunks } }: { opened: DocumentVersi
 					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "quét")}</p>
 				)}
 			</aside>
+		</div>
+	);
+}
+
+type SourceConfirmationProps = { document: DocumentInfo; onChanged: (document: DocumentInfo) => void };
+
+function SourceConfirmation({ document, onChanged }: SourceConfirmationProps) {
+	const identity = useIdentity();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<ApiError | null>(null);
+
+	const change = async () => {
+		setBusy(true);
+		setError(null);
+		try {
+			onChanged(await api.confirmSource(identity, document, !document.confirmed));
+		} catch (cause) {
+			setError(toApiError(cause));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<div className={styles.actions}>
+			<p>
+				{document.confirmed
+					? "Khi hai tài liệu trái nhau, bản này được coi là đúng. Quét hoặc rà soát lại để cập nhật cảnh báo."
+					: "Xác nhận khi văn bản này đã được ban hành và có thẩm quyền. Tài liệu khác sẽ được sửa theo nó."}
+			</p>
+			<div>
+				<button type="button" disabled={busy} onClick={() => void change()}>
+					{document.confirmed ? "Bỏ xác nhận nguồn chuẩn" : "Xác nhận là nguồn chuẩn"}
+				</button>
+			</div>
+			{error === null ? null : <ErrorNotice title="Chưa lưu được" error={error} />}
 		</div>
 	);
 }

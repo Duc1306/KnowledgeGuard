@@ -1,5 +1,5 @@
 import * as contract from "./contract.ts";
-import type { AlertStatus, DecisionKind, Label, Role, Stage } from "./contract.ts";
+import type { AlertStatus, DecisionKind, DocumentInfo, Label, Role, Stage } from "./contract.ts";
 import type { IsoDate } from "./dates.ts";
 import { DecodeError, type Decoder } from "./decode.ts";
 import type { DocumentMeta } from "./document-meta.ts";
@@ -16,7 +16,7 @@ export class ApiError extends Error {
 	}
 }
 
-type Request = { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: FormData | object; signal?: AbortSignal };
+type Request = { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: FormData | object; signal?: AbortSignal };
 
 /** Chỉ vai xem thử mới gửi tên và vai. Tài khoản đã đăng nhập được API nhận ra qua cookie. */
 async function send(identity: Identity | null, path: string, { method = "GET", body, signal }: Request) {
@@ -115,6 +115,12 @@ export const api = {
 
 	documentVersion: (who: Identity, docId: string, version: string, signal?: AbortSignal) =>
 		read(who, `/documents/${segment(docId)}/versions/${segment(version)}`, contract.documentVersion, { signal }),
+
+	confirmSource: (who: Identity, { doc_id, version }: DocumentInfo, confirmed: boolean) =>
+		read(who, `/documents/${segment(doc_id)}/versions/${segment(version)}/authority`, contract.documentInfo, {
+			method: "PUT",
+			body: { confirmed },
+		}),
 
 	uploadDocument: (who: Identity, file: File, authoritative: boolean, meta: DocumentMeta | null) => {
 		const body = new FormData();

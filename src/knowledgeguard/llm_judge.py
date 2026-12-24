@@ -1,5 +1,6 @@
 """Đối chiếu bằng LLM: agent được xin thêm ngữ cảnh và phương án cơ sở đọc hai đoạn một lần."""
 
+import hashlib
 import json
 import os
 import time
@@ -84,6 +85,14 @@ class LLMClient(Protocol):
     max_tokens: int
 
     def complete(self, request: LLMRequest) -> LLMReply: ...
+
+
+class ReplyCache(Protocol):
+    """Giữ câu trả lời hợp lệ, vẫn che thông tin cá nhân, để không trả tiền hai lần cho một câu hỏi."""
+
+    def llm_reply(self, key: str) -> str | None: ...
+
+    def save_llm_reply(self, key: str, reply: str) -> None: ...
 
 
 def cost_usd(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -223,9 +232,10 @@ class LLMJudge:
 
     name = "llm"
 
-    def __init__(self, client: LLMClient, budget: Budget) -> None:
+    def __init__(self, client: LLMClient, budget: Budget, cache: ReplyCache | None = None) -> None:
         self._client = client
         self._budget = budget
+        self._cache = cache
 
     def judge(self, pair: JudgeInput) -> Verdict:
         blocks = [
@@ -239,7 +249,7 @@ class LLMJudge:
             system, schema = _RULES + _AGENT_RULES + _CONTEXT_RULES, AgentAnswer
         else:
             system, schema = _RULES + _AGENT_RULES + _FINAL_RULES, Answer
-        return _ask(self._client, self._budget, system, blocks, schema, pair)
+        return _ask(self._client, self._budget, system, blocks, schema, pair, self._cache)
 
 
 class BaselineJudge:
@@ -285,9 +295,13 @@ def _ask(
     blocks: list[_Block],
     schema: type[Answer],
     pair: JudgeInput,
+    cache: ReplyCache | None = None,
 ) -> Verdict:
     masked, mapping = _mask_blocks(blocks)
     prompt = f"Ngày đối chiếu: {pair.as_of.isoformat()}\n\n<du_lieu>\n{_encode(masked)}\n</du_lieu>"
+    key = _question_key(client.model, system, prompt, schema)
+    if cache and (known := cache.llm_reply(key)):
+        return _to_verdict(schema.model_validate_json(known), mapping, pair)
     problem = ""
     for _ in range(ATTEMPTS):
         note = (
@@ -300,13 +314,22 @@ def _ask(
             problem = f"câu trả lời dừng giữa chừng ({reply.stop_reason})"
             continue
         try:
-            answer = schema.model_validate_json(reply.text)
-            return _to_verdict(answer, mapping, pair)
+            verdict = _to_verdict(schema.model_validate_json(reply.text), mapping, pair)
         except ValidationError as error:
             problem = _describe(error)
         except _UnknownMaskError as error:
             problem = str(error)
+        else:
+            if cache:
+                cache.save_llm_reply(key, reply.text)
+            return verdict
     raise JudgeError(f"LLM trả về đầu ra không hợp lệ sau {ATTEMPTS} lần: {problem}.")
+
+
+def _question_key(model: str, system: str, prompt: str, schema: type[Answer]) -> str:
+    """Đổi model, prompt, schema, ngày hoặc nội dung đều thành câu hỏi khác."""
+    parts = [model, system, prompt, schema.model_json_schema()]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
 def _call(client: LLMClient, budget: Budget, system: str, user: str, schema: type[Answer]) -> LLMReply:

@@ -86,7 +86,8 @@ Tài khoản và phiên đăng nhập nằm cùng file, trong hai bảng do `acc
 - **Bối cảnh.** Lượt quét chỉ tìm đoạn trái với điều khoản vừa thay đổi. Kho mới nhập thường đã có sẵn đoạn trái nhau, và chưa ai xác nhận nguồn chuẩn.
 - **Quyết định.** `audit.py` tự chọn cặp và chọn chiều. Việc gọi bộ phán đoán, kiểm tra bằng mã và lưu cảnh báo dùng chung `Assessor` và `save_alerts` trong `pipeline.py`. Mã cảnh báo vẫn tính từ hai đoạn và ngày, nên chiều của mỗi cặp phải ổn định giữa các lượt.
 - **Thứ tự.** Cặp cùng chủ đề đứng trước, rồi đến cặp ghi hai mức khác nhau, rồi đến cặp có nhiều chữ chung. Khi hết ngân sách, phần bị bỏ lại là phần ít khả năng trái nhau nhất.
-- **Hệ quả.** Kết luận "không mâu thuẫn" không được lưu. Lượt sau bắt đầu lại từ đầu, nên kho có nhiều cặp hơn ngân sách cần tăng `KG_MAX_CALLS`, `KG_MAX_USD` và `KG_MAX_SECONDS`.
+- **Chạy tiếp.** Câu trả lời hợp lệ của LLM được lưu trong bảng `llm_replies`. Khóa là mã băm của model, prompt và schema, nên đổi nội dung, ngày đối chiếu hoặc model đều thành câu hỏi mới. Bản lưu vẫn che thông tin cá nhân. Nhờ đó một kho lớn được rà soát qua nhiều lượt mà không trả tiền hai lần cho một cặp.
+- **Hệ quả.** Rà soát lại vào ngày khác phải trả tiền từ đầu, vì kết luận phụ thuộc vào ngày.
 
 ### ADR-006: Đăng nhập bằng mật khẩu và phiên lưu trong SQLite
 

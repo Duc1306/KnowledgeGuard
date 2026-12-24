@@ -60,6 +60,7 @@ class AuditResult:
     compatible: tuple[Finding, ...]
     unchecked: tuple[Unchecked, ...]
     skipped: tuple[SkippedDocument, ...]
+    out_of_budget: bool  # chạy lại cùng ngày thì làm tiếp phần còn lại
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,7 @@ class _Compared:
 
     assessments: list[Assessment] = field(default_factory=list)
     unreached: list[Unchecked] = field(default_factory=list)
+    out_of_budget: bool = False
 
 
 def audit(
@@ -142,6 +144,7 @@ def audit(
             *(Unchecked(chunk, _NO_RULE) for chunk in chunks if is_context_only(chunk)),
         ),
         skipped=tuple(skipped),
+        out_of_budget=done.out_of_budget,
     )
 
 
@@ -196,6 +199,7 @@ def _compare(pairs: Iterable[_Pair], assessor: Assessor, sides: "_Sides", run: R
             except BudgetExceeded as error:
                 run.failures.append(f"Dừng trước {source.chunk_id} và {target.chunk_id}: {error}")
                 why = stopped = "lượt rà soát đã hết ngân sách"
+                done.out_of_budget = True
             else:
                 failures = failures + 1 if has_failed(item.problems) else 0
                 if failures == TOP_K:

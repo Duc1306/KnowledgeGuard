@@ -55,11 +55,13 @@ CREATE TABLE IF NOT EXISTS authorities (
 CREATE TABLE IF NOT EXISTS chat_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS llm_replies (key TEXT PRIMARY KEY, reply TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS demo_marker (id INTEGER PRIMARY KEY CHECK (id = 1));
 """
 
 _DEMO_TABLES = (
     "chat_runs",
+    "llm_replies",
     "decisions",
     "alerts",
     "runs",
@@ -206,6 +208,10 @@ class Store:
         """Ghi nhận người dùng đã xác nhận phiên bản này là nguồn chuẩn."""
         with self._transaction() as db:
             db.execute("INSERT OR IGNORE INTO authorities VALUES (?, ?)", (doc_id, version))
+
+    def withdraw_authority(self, doc_id: str, version: str) -> None:
+        with self._transaction() as db:
+            db.execute("DELETE FROM authorities WHERE doc_id = ? AND version = ?", (doc_id, version))
 
     def is_authoritative(self, doc_id: str, version: str) -> bool:
         return bool(self._rows("SELECT 1 FROM authorities WHERE doc_id = ? AND version = ?", doc_id, version))
@@ -406,6 +412,14 @@ class Store:
     def list_chat_runs(self) -> list[str]:
         """Nội dung JSON của các lượt hỏi chatbot, mới nhất trước."""
         return [row["payload"] for row in self._rows("SELECT payload FROM chat_runs ORDER BY id DESC")]
+
+    def llm_reply(self, key: str) -> str | None:
+        rows = self._rows("SELECT reply FROM llm_replies WHERE key = ?", key)
+        return rows[0]["reply"] if rows else None
+
+    def save_llm_reply(self, key: str, reply: str) -> None:
+        with self._transaction() as db:
+            db.execute("INSERT OR REPLACE INTO llm_replies VALUES (?, ?)", (key, reply))
 
     def reset_demo(self, docs: Sequence[ParsedDoc]) -> None:
         """Thay toàn bộ kho bằng `docs`. Chỉ chạy trên kho trống hoặc kho đã được tạo bởi hàm này."""

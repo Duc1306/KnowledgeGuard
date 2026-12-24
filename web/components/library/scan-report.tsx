@@ -50,6 +50,12 @@ export function AuditReport({ result }: { result: AuditResult }) {
 				<p className={styles.lead} role="status">
 					{auditSummaryOf(result, open.length)}
 				</p>
+				{result.out_of_budget ? (
+					<p>
+						Lượt này dừng vì chạm giới hạn chi phí hoặc thời gian. Bấm <b>Rà soát toàn kho</b> lần nữa với cùng ngày để
+						làm tiếp. Các cặp đã xong không tốn thêm chi phí.
+					</p>
+				) : null}
 				<RunNote run={result} name="Lượt rà soát" />
 			</div>
 			<AlertSection title="Cần xem lại" alerts={open} showSource />

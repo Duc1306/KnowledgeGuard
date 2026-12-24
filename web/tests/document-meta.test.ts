@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { documentInfo } from "../lib/contract.ts";
-import { ALL_ROLES, EMPTY_META, needsMeta, nextVersion, readMeta, withDocument } from "../lib/document-meta.ts";
+import { ALL_ROLES, draftFor, EMPTY_META, needsMeta, nextVersion, readMeta, withDocument } from "../lib/document-meta.ts";
 
 const handbook = documentInfo(
 	{
@@ -13,6 +13,7 @@ const handbook = documentInfo(
 		effective_from: "2025-01-01",
 		effective_to: null,
 		supersedes: null,
+		confirmed: false,
 		versions: ["v3", "v4"],
 		visible_to: ["hr"],
 		readable: true,
@@ -31,6 +32,14 @@ test("mã đã có thì điền sẵn và giữ nguyên giới hạn người xe
 	assert.equal(draft.owner, "Chủ tài liệu Handbook");
 	assert.deepEqual(draft.visibleTo, ["hr"]);
 	assert.deepEqual(withDocument(EMPTY_META, "HB-9", [handbook]), { ...EMPTY_META, docId: "HB-9" });
+});
+
+test("tên file gợi ý tên và mã, nhưng không gợi ý ai được xem", () => {
+	const draft = draftFor("HR-05_Quy chế  làm thêm giờ.DOCX", "Phòng Nhân sự");
+	assert.deepEqual([draft.docId, draft.title, draft.owner], ["HR-05", "Quy chế làm thêm giờ", "Phòng Nhân sự"]);
+	assert.deepEqual(draft.visibleTo, []);
+	assert.deepEqual([draftFor("so-tay.pdf", "").docId, draftFor("so-tay.pdf", "").title], ["", "so tay"]);
+	assert.equal(draftFor("HR-05.docx", "").title, "HR-05");
 });
 
 test("phiên bản kế tiếp bỏ qua số đã dùng", () => {

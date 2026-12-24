@@ -25,6 +25,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /documents` | | `Document[]` |
 | `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
 | `POST /documents` | multipart `file` (`.md`, `.docx`, `.pdf`, tối đa 8 MB), `authoritative` (`true` hoặc `false`), `meta` (JSON `DocumentMeta`, bắt buộc với `.docx` và `.pdf`, không được có với `.md`) | `{document, kind, changed_clauses, warnings}`; `kind` là `new`, `new_version` hoặc `unchanged`; `warnings` là các phần của file gốc không đọc được |
+| `PUT /documents/{doc_id}/versions/{version}/authority` | `{confirmed}` | `Document`. Xác nhận hoặc bỏ xác nhận nguồn chuẩn; cảnh báo đã có chỉ đổi ở lượt đối chiếu sau |
 | `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
 | `POST /audits` | `{as_of}` | `AuditResult` |
 | `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
@@ -75,6 +76,7 @@ type Document = {
 	doc_id: string; version: string; title: string; owner: string;
 	status: "published" | "archived";
 	effective_from: string; effective_to: string | null; supersedes: string | null;
+	confirmed: boolean; // đã có người xác nhận phiên bản này là nguồn chuẩn
 	versions: string[]; readable: boolean;
 	visible_to: Role[] | null; // null khi vai trò không được xem tài liệu
 };
@@ -117,7 +119,7 @@ type ScanResult = {
 
 type AuditResult = {
 	as_of: string; judge: string; duration_ms: number; cost_usd: number | null;
-	documents: number; clauses: number; pairs: number; related_pairs: number;
+	documents: number; clauses: number; pairs: number; related_pairs: number; out_of_budget: boolean;
 	alerts: Alert[];
 	compatible: { source: Passage; target: Passage; reason: string }[];
 	unchecked: { passage: Passage; reason: string }[];
@@ -148,7 +150,7 @@ Cảnh báo chưa ai quyết định thì không tạo thêm bản thứ hai khi
 
 - `documents` là số tài liệu đang áp dụng, `clauses` là số điều khoản đặt ra quy định trong đó. `skipped` liệt kê tài liệu không áp dụng vào ngày này.
 - `related_pairs` là số cặp đoạn liên quan tìm được. `pairs` là số cặp đã có kết luận. `pairs` nhỏ hơn `related_pairs` khi lượt chạy chạm giới hạn hoặc có cặp gặp lỗi.
-- Cặp chưa tới lượt nằm trong `unchecked`. Lượt chạy dừng khi hết ngân sách, hoặc khi bộ đối chiếu lỗi 5 cặp liền nhau. Cặp lỗi vẫn thành cảnh báo `NEEDS_REVIEW` bị khóa duyệt, như ở `/scans`.
+- Cặp chưa tới lượt nằm trong `unchecked`. `out_of_budget` là `true` khi lượt chạy dừng vì hết ngân sách. Gọi lại với cùng `as_of` thì làm tiếp phần còn lại, vì câu trả lời hợp lệ của LLM đã được lưu. Lượt chạy dừng khi hết ngân sách, hoặc khi bộ đối chiếu lỗi 5 cặp liền nhau. Cặp lỗi vẫn thành cảnh báo `NEEDS_REVIEW` bị khóa duyệt, như ở `/scans`.
 - `source` là bên đã được xác nhận là nguồn chuẩn. Khi hai bên ngang quyền, văn bản có tên chính sách hoặc có khai báo thay thế được chọn trước, sau đó xếp theo mã tài liệu. Cảnh báo có sẵn của cùng hai đoạn và cùng ngày giữ nguyên chiều, nên không tạo cảnh báo thứ hai. Nếu sau đó có người xác nhận bên kia là nguồn chuẩn, cảnh báo chưa ai quyết định được thay bằng cảnh báo theo chiều mới.
 - Lượt rà soát không xét điều khoản đã bị bỏ và không nhắc trước việc sắp xảy ra. Hai việc này thuộc `/scans`.
 

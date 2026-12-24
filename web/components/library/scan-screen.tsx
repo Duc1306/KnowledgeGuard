@@ -10,7 +10,7 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, RescanResult, ScanResult, Upload } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
-import { EMPTY_META, needsMeta, readMeta, type MetaProblems } from "@/lib/document-meta";
+import { draftFor, EMPTY_META, needsMeta, readMeta, type MetaProblems } from "@/lib/document-meta";
 import { canDecide, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
 import { MetaFields } from "./meta-fields";
@@ -38,7 +38,7 @@ export function ScanScreen() {
 	const docId = params.get("doc");
 	const job: Job = params.get("viec") === RESCAN_PARAM ? "rescan" : "scan";
 	const [upload, setUpload] = useState<Upload | null>(null);
-	const [added, setAdded] = useState<{ upload: Upload; count: number } | null>(null);
+	const [added, setAdded] = useState<{ upload: Upload | null; count: number; rest: Rest } | null>(null);
 
 	const library = useResource(
 		docId === null ? null : `${docId} ${upload?.document.version} ${identity.id}`,
@@ -70,11 +70,9 @@ export function ScanScreen() {
 						<UploadForm
 							key={added?.count ?? 0}
 							added={added?.upload ?? null}
+							rest={added?.rest ?? { files: [], owner: "" }}
+							onNext={(uploaded, rest) => setAdded({ upload: uploaded, count: (added?.count ?? 0) + 1, rest })}
 							onUploaded={(uploaded, nextJob) => {
-								if (nextJob === "add") {
-									setAdded({ upload: uploaded, count: (added?.count ?? 0) + 1 });
-									return;
-								}
 								setAdded(null);
 								setUpload(uploaded);
 								const next = new URLSearchParams({ doc: uploaded.document.doc_id });
@@ -123,25 +121,37 @@ function Step({ title, ready, children }: { title: string; ready: boolean; child
 	);
 }
 
-type UploadFormProps = { added: Upload | null; onUploaded: (upload: Upload, purpose: Purpose) => void };
+/** Các file đã chọn mà chưa tải lên, và người phụ trách của file vừa xong. */
+type Rest = { files: readonly File[]; owner: string };
+type UploadFormProps = {
+	added: Upload | null;
+	rest: Rest;
+	/** Chuyển sang file kế tiếp. `upload` là `null` khi người dùng bỏ qua file. */
+	onNext: (upload: Upload | null, rest: Rest) => void;
+	onUploaded: (upload: Upload, job: Job) => void;
+};
 
-function UploadForm({ added, onUploaded }: UploadFormProps) {
+function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 	const identity = useIdentity();
 	const form = useRef<HTMLFormElement>(null);
 	const file = useRef<HTMLInputElement>(null);
-	const [asksMeta, setAsksMeta] = useState(false);
-	const [draft, setDraft] = useState(EMPTY_META);
+	const [files, setFiles] = useState(rest.files);
+	const [chosen] = files;
+	const isMany = files.length > 1;
+	const asksMeta = needsMeta(chosen?.name ?? "");
+	const [draft, setDraft] = useState(chosen === undefined ? EMPTY_META : draftFor(chosen.name, rest.owner));
 	const [problems, setProblems] = useState<MetaProblems>({});
 	const documents = useResource(identity.id, (signal) => api.documents(identity, signal));
 	const mayConfirm = canDecide(identity);
 	const [picked, setJob] = useState<Purpose | null>(null);
-	const job = picked === "scan" && !mayConfirm ? null : picked;
+	// Hai việc kia mở kết quả ngay sau khi tải, nên chỉ làm với từng file.
+	const isQueued = isMany || rest.files.length > 0;
+	const job = isQueued ? "add" : picked === "scan" && !mayConfirm ? null : picked;
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 
 	const submit = async (event: FormEvent) => {
 		event.preventDefault();
-		const chosen = file.current?.files?.[0];
 		if (chosen === undefined) {
 			setError("Chưa chọn file. Chọn một file Word, PDF hoặc Markdown.");
 			file.current?.focus();
@@ -163,7 +173,9 @@ function UploadForm({ added, onUploaded }: UploadFormProps) {
 		setBusy(true);
 		setError(null);
 		try {
-			onUploaded(await api.uploadDocument(identity, chosen, job === "scan", read?.meta ?? null), job);
+			const uploaded = await api.uploadDocument(identity, chosen, job === "scan", read?.meta ?? null);
+			if (job === "add") onNext(uploaded, { files: files.slice(1), owner: draft.owner });
+			else onUploaded(uploaded, job);
 		} catch (cause) {
 			setError(`Chưa tải được file lên. ${toApiError(cause).message}`);
 			setBusy(false);
@@ -180,10 +192,33 @@ function UploadForm({ added, onUploaded }: UploadFormProps) {
 					type="file"
 					name="file"
 					accept=".docx,.pdf,.md"
+					multiple
 					aria-describedby="upload-error"
-					onChange={(event) => setAsksMeta(needsMeta(event.target.files?.[0]?.name ?? ""))}
+					onChange={(event) => {
+						const next = Array.from(event.target.files ?? []);
+						setFiles(next);
+						setProblems({});
+						setError(null);
+						if (next[0] !== undefined) setDraft(draftFor(next[0].name, draft.owner));
+					}}
 				/>
+				<small className={styles.soft}>Bạn có thể chọn nhiều file, rồi điền thông tin lần lượt từng file.</small>
 			</label>
+			{isQueued && chosen !== undefined ? (
+				<div className={styles.queue}>
+					<p>
+						Đang nhập <b translate="no">{chosen.name}</b>.{" "}
+						{isMany ? `Còn ${files.length - 1} file nữa sau file này.` : "Đây là file cuối cùng."}
+					</p>
+					<button
+						type="button"
+						disabled={busy}
+						onClick={() => onNext(null, { files: files.slice(1), owner: draft.owner })}
+					>
+						Bỏ qua file này
+					</button>
+				</div>
+			) : null}
 			{asksMeta ? (
 				<MetaFields draft={draft} problems={problems} documents={documents.data ?? []} onChange={setDraft} />
 			) : null}
@@ -194,14 +229,16 @@ function UploadForm({ added, onUploaded }: UploadFormProps) {
 						type="radio"
 						name="job"
 						checked={job === "scan"}
-						disabled={!mayConfirm}
+						disabled={!mayConfirm || isQueued}
 						onChange={() => setJob("scan")}
 					/>
 					Nguồn chuẩn đã được ban hành
 					<small>
-						{mayConfirm
-							? "Bạn xác nhận văn bản này có thẩm quyền. Các tài liệu khác sẽ được đối chiếu theo nó."
-							: "Chỉ HR hoặc chủ tài liệu được xác nhận nguồn chuẩn."}
+						{isQueued
+							? "Chỉ dùng khi tải từng file. Bạn cũng có thể xác nhận nguồn chuẩn sau, ở trang của tài liệu."
+							: mayConfirm
+								? "Bạn xác nhận văn bản này có thẩm quyền. Các tài liệu khác sẽ được đối chiếu theo nó."
+								: "Chỉ HR hoặc chủ tài liệu được xác nhận nguồn chuẩn."}
 					</small>
 				</label>
 				<label className={styles.choice}>
@@ -210,7 +247,10 @@ function UploadForm({ added, onUploaded }: UploadFormProps) {
 					<small>Chỉ thêm vào kho, ví dụ sổ tay hoặc câu hỏi thường gặp. Bạn có thể tải tiếp file khác.</small>
 				</label>
 				<label className={styles.choice}>
-					<input type="radio" name="job" checked={job === "rescan"} onChange={() => setJob("rescan")} />
+					<input type="radio" name="job" checked={job === "rescan"}
+						disabled={isQueued}
+						onChange={() => setJob("rescan")}
+					/>
 					Bản đã sửa theo cảnh báo
 					<small>Các cảnh báo đang mở của tài liệu này sẽ được kiểm tra lại.</small>
 				</label>

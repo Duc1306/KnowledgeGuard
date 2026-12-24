@@ -271,8 +271,36 @@ try {
 	await shot("kho-moi");
 	step("Sai mật khẩu bị từ chối, đúng mật khẩu thì vào thẳng trang đang mở dở");
 
-	await upload(join(ROOT, "data/docs/dev/FAQ-HN.md"), /Tài liệu đang dùng/);
-	await see(/Đã thêm/);
+	const files = ["HB-04", "FAQ-HN"].map((name) => join(ROOT, `data/docs/dev/${name}.md`));
+	await page.goto(`${WEB}/kho/quet`);
+	await page.locator("input[type=file]").setInputFiles([wordFile, ...files]);
+	await see("Còn 2 file nữa sau file này.");
+	assert.equal(await page.getByLabel("Tên tài liệu").inputValue(), "quy che word");
+	await shot("nhieu-file");
+	await click("button", "Bỏ qua file này");
+	await see("Còn 1 file nữa sau file này.");
+	await click("button", "Tải tài liệu lên");
+	await see("Đây là file cuối cùng.");
+	await click("button", "Tải tài liệu lên");
+	await page.getByRole("status").getByText("FAQ-HN").waitFor();
+	step("Chọn ba file một lần, bỏ qua một file và tải lần lượt hai file còn lại");
+
+	await page.goto(`${WEB}/kho/ra-soat`);
+	await page.getByLabel("Đối chiếu vào ngày").fill("04/01/2027");
+	await click("button", "Rà soát toàn kho");
+	await page.getByRole("link", { name: /FAQ-HN.*HB-04|HB-04.*FAQ-HN/ }).first().click();
+	await see("Nguồn đối chiếu, chưa ai xác nhận");
+	await page.goto(`${WEB}/kho/HB-04/v3`);
+	await click("button", "Xác nhận là nguồn chuẩn");
+	await see("Đã được xác nhận");
+	await shot("nguon-chuan");
+	await page.goto(`${WEB}/kho/ra-soat`);
+	await page.getByLabel("Đối chiếu vào ngày").fill("04/01/2027");
+	await click("button", "Rà soát toàn kho");
+	await page.getByRole("link", { name: /HB-04.*và FAQ-HN/ }).first().click();
+	await see(/^Nguồn chuẩn: HB-04/);
+	step("Rà soát, xác nhận nguồn chuẩn rồi rà soát lại thì có bên đúng");
+
 	await click("link", "Tài khoản");
 	await page.getByLabel("Tên đăng nhập").fill("minh");
 	await page.getByLabel("Tên hiển thị").first().fill("Người xem thử");

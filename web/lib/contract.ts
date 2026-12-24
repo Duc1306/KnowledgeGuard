@@ -51,6 +51,8 @@ export const documentInfo = object({
 	effective_from: isoDate,
 	effective_to: nullable(isoDate),
 	supersedes: nullable(string),
+	/** Đã có người xác nhận phiên bản này là nguồn chuẩn. */
+	confirmed: boolean,
 	versions: array(string),
 	/** `null` khi vai đang chọn không được xem tài liệu. */
 	visible_to: nullable(array(role)),
@@ -204,6 +206,8 @@ export const auditResult = object({
 	/** Số cặp đã có kết luận. Nhỏ hơn `related_pairs` khi lượt rà soát dừng sớm hoặc có cặp gặp lỗi. */
 	pairs: number,
 	related_pairs: number,
+	/** Lượt chạy dừng vì hết ngân sách. Chạy lại cùng ngày thì làm tiếp phần còn lại. */
+	out_of_budget: boolean,
 	alerts,
 	compatible: array(keptPair),
 	unchecked: array(uncheckedPassage),

@@ -46,6 +46,17 @@ export function needsMeta(fileName: string): boolean {
 	return /\.(docx|pdf)$/i.test(fileName);
 }
 
+/** Gợi ý từ tên file. Ai được xem thì luôn phải chọn, vì đoán sai sẽ làm lộ tài liệu hạn chế. */
+export function draftFor(fileName: string, owner: string): MetaDraft {
+	const name = fileName
+		.replace(/\.[^.]*$/, "")
+		.normalize("NFC")
+		.trim();
+	const [code = ""] = /^[A-Z]{2,}-\d+(?![\p{L}\d])/u.exec(name) ?? [];
+	const words = (text: string) => text.split(/[\s_-]+/).filter(Boolean).join(" ");
+	return { ...EMPTY_META, docId: code, title: words(name.slice(code.length)) || name, owner };
+}
+
 /** Tăng số cuối của phiên bản, bỏ qua các số đã dùng. */
 export function nextVersion(current: string, used: readonly string[]): string {
 	const match = /^(.*?)(\d+)(\D*)$/.exec(current);

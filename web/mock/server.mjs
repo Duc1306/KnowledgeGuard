@@ -33,7 +33,7 @@ function documentView(version, role) {
 	const info = { ...version, sections: undefined };
 	const versions = store.versions.filter((v) => v.doc_id === info.doc_id).map((v) => v.version);
 	const readable = canRead(role, info.doc_id);
-	return { ...info, versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
+	return { ...info, confirmed: Boolean(info.supersedes), versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
 }
 
 function passage(version, locator, role) {

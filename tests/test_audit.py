@@ -1,3 +1,4 @@
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import date
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from knowledgeguard.api import HIDDEN_REASON, create_app
 from knowledgeguard.audit import AuditResult, audit
 from knowledgeguard.ingest import parse_dir, parse_file
-from knowledgeguard.llm_judge import Budget, JudgeError
+from knowledgeguard.llm_judge import Budget, JudgeError, LLMJudge, LLMReply, LLMRequest
 from knowledgeguard.models import (
     TOP_K,
     Alert,
@@ -54,6 +55,23 @@ class FakeJudge:
             self.budget.reserve(0.0)
         self.pairs.append(pair)
         return self.answer(pair)
+
+
+class AlwaysCompatible:
+    """LLM giả luôn trả lời là không mâu thuẫn."""
+
+    model = "claude-opus-5-6"
+    max_tokens = 100
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def complete(self, request: LLMRequest) -> LLMReply:
+        self.calls += 1
+        quote = "Nhân viên được gửi xe tối đa 2 ngày mỗi tuần."
+        answer = dict.fromkeys(request.schema.model_fields)
+        answer |= {"source_quote": quote, "target_quote": quote, "reason": "Như nhau.", "label": "COMPATIBLE"}
+        return LLMReply(json.dumps(answer), 100, 10)
 
 
 def conflict(_: JudgeInput) -> Verdict:
@@ -304,6 +322,20 @@ def test_pairs_beyond_the_budget_are_listed_and_the_likely_conflict_comes_first(
     assert (record.kind, record.status) == ("audit", "partial")
 
 
+def test_run_that_ran_out_of_budget_continues_where_it_stopped() -> None:
+    store = store_of(*(parking(name, 2) for name in "ABCD"))
+    client = AlwaysCompatible()
+
+    progress = []
+    for _ in range(3):
+        limit = Budget(max_calls=2, max_usd=1.0, max_seconds=60.0)
+        result = run(store, LLMJudge(client, limit, store), budget=limit)
+        progress.append((result.pairs, result.out_of_budget))
+
+    assert progress == [(2, True), (4, True), (6, False)]
+    assert client.calls == 6
+
+
 def test_failed_pair_is_shown_locked_and_settled_by_the_next_run() -> None:
     store = store_of(parking("A", 2), parking("B", 2))
 
@@ -436,6 +468,35 @@ def test_alert_says_whether_its_source_was_confirmed(client: TestClient) -> None
 
     confirmed = {a["source"]["doc_id"]: a["source_official"] for a in post(client).json()["alerts"]}
     assert confirmed == {"B": True, "A": False}
+
+
+def confirm(client: TestClient, doc_id: str, confirmed: bool = True, **kwargs: object):  # noqa: ANN201
+    path = f"/api/documents/{doc_id}/versions/v1/authority"
+    return client.put(path, json={"confirmed": confirmed}, **kwargs)
+
+
+def test_confirming_a_source_from_the_library_and_taking_it_back(client: TestClient) -> None:
+    post(client)
+
+    assert confirm(client, "B").json()["confirmed"] is True
+    alerts = {a["target"]["doc_id"]: a for a in post(client).json()["alerts"] if a["source"]["doc_id"] == "B"}
+    assert alerts["A"]["source_official"] is True
+    assert alerts["A"]["proposed_text"] == "Nhân viên được gửi xe tối đa 3 ngày mỗi tuần."
+
+    assert confirm(client, "B", False).json()["confirmed"] is False
+    listed = {doc["doc_id"]: doc["confirmed"] for doc in client.get("/api/documents").json()}
+    assert listed == {"A": False, "B": False, "BOD": False}
+
+
+def test_only_hr_and_owners_who_can_read_it_confirm_a_source(client: TestClient) -> None:
+    owner = {"X-KG-User": "owner", "X-KG-Role": "doc_owner"}
+
+    assert confirm(client, "B", headers=STAFF).status_code == 403
+    assert confirm(client, "B", headers=AI_TEAM).status_code == 403
+    assert confirm(client, "BOD", headers=owner).status_code == 403
+    assert confirm(client, "KHONG-CO").status_code == 404
+    assert confirm(client, "B", headers=owner).status_code == 200
+    assert not client.app.state.service.store.is_authoritative("BOD", "v1")
 
 
 def test_staff_may_not_start_an_audit(client: TestClient) -> None:

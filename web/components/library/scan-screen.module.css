@@ -57,6 +57,14 @@
 	font-weight: 600;
 }
 
+.queue {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 1.25rem;
+	overflow-wrap: anywhere;
+}
+
 .choice {
 	display: grid;
 	grid-template-columns: auto minmax(0, 1fr);
