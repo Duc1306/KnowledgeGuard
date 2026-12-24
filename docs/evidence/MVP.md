@@ -1,7 +1,7 @@
 # MVP: Quét, duyệt, sửa và quét lại
 
 Trạng thái: Chờ review
-Commit: chưa commit, thay đổi nằm trong thư mục làm việc ngày 24/12/2026
+Commit: `7201e57` đến `4e7ca0c`, trên máy, chưa đẩy lên GitHub
 
 ## Bằng chứng nghiệm thu
 
