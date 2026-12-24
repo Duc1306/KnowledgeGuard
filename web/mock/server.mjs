@@ -332,6 +332,33 @@ async function readBody(request) {
 	return body.length > 0 ? JSON.parse(body.toString()) : {};
 }
 
+function overview() {
+	const LABELS = ["CONFLICT", "STALE", "NEEDS_REVIEW"];
+	const open = store.alerts.filter((a) => ["pending", "approved", "verifying"].includes(a.status));
+	const late = (alerts) => alerts.filter((a) => a.due_on < TODAY).length;
+	const labels = (alerts) => Object.fromEntries(LABELS.map((l) => [l, alerts.filter((a) => a.label === l).length]));
+	const byOwner = Object.entries(Object.groupBy(open, (a) => a.assignee));
+	return {
+		today: TODAY,
+		documents: new Set(store.versions.map((v) => v.doc_id)).size,
+		unfinished: open.length,
+		overdue: late(open),
+		labels: labels(open),
+		statuses: Object.fromEntries(
+			["pending", "approved", "exception", "verifying", "resolved"].map((s) => [
+				s,
+				store.alerts.filter((a) => a.status === s).length,
+			]),
+		),
+		owners: byOwner.map(([assignee, alerts]) => ({
+			assignee,
+			next_due: alerts.map((a) => a.due_on).toSorted()[0],
+			labels: labels(alerts),
+			overdue: late(alerts),
+		})),
+	};
+}
+
 async function handle(request) {
 	const url = new URL(request.url, "http://mock");
 	const path = url.pathname
@@ -381,6 +408,8 @@ async function handle(request) {
 				.toSorted((a, b) => a.due_on.localeCompare(b.due_on))
 				.map((a) => alertView(a, role));
 		}
+		case "GET overview":
+			return overview();
 		case "GET alerts/x":
 			return alertView(findAlert(id), role);
 		case "POST alerts/x/evaluate":

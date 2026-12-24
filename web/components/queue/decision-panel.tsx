@@ -9,6 +9,7 @@ import type { Alert, Decision, DecisionKind, OpenAlert } from "@/lib/contract";
 import { formatTime } from "@/lib/dates";
 import { trackedChanges, type Edit } from "@/lib/diff";
 import { canDecide } from "@/lib/identity";
+import { saveFile } from "@/lib/save-file";
 import { DECISIONS, exceptionNote, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./decision-panel.module.css";
 
@@ -211,12 +212,7 @@ function NextSteps({ alert }: { alert: OpenAlert }) {
 	const download = async () => {
 		setError(null);
 		try {
-			const url = URL.createObjectURL(await api.fixDraft(identity, alert.alert_id));
-			const link = document.createElement("a");
-			link.href = url;
-			link.download = `${alert.target.doc_id}-ban-sua.md`;
-			link.click();
-			URL.revokeObjectURL(url);
+			saveFile(await api.fixDraft(identity, alert.alert_id), `${alert.target.doc_id}-ban-sua.md`);
 		} catch (cause) {
 			setError(toApiError(cause));
 		}

@@ -27,7 +27,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
-from knowledgeguard import chatbot, pipeline
+from knowledgeguard import chatbot, pipeline, report
 from knowledgeguard.ingest import NEEDS_META, IngestError, Role, meta_text, parse_dir, parse_file
 from knowledgeguard.llm_judge import (
     Budget,
@@ -582,6 +582,25 @@ def list_alerts(
 ) -> list[dict[str, Any]]:
     alerts = [a for a in service.store.list_alerts(status) if label is None or a.verdict.label is label]
     return service.alert_views(sorted(alerts, key=lambda a: (a.due_on, a.alert_id)), viewer)
+
+
+@router.get("/overview")
+def get_overview(service: ServiceDep, viewer: ViewerDep) -> dict[str, Any]:
+    alerts = service.alert_views(service.store.list_alerts(), viewer)
+    return report.summarize(alerts, len(service.store.list_documents()), service.today).as_json()
+
+
+@router.get("/report")
+def download_report(service: ServiceDep, viewer: ViewerDep) -> Response:
+    """Báo cáo Word. Cảnh báo mà người xem không đủ quyền chỉ có mã tài liệu."""
+    viewer.require_role(EDITORS, "tải báo cáo")
+    alerts = service.alert_views(service.store.list_alerts(), viewer)
+    overview = report.summarize(alerts, len(service.store.list_documents()), service.today)
+    return Response(
+        report.build_docx(alerts, overview, viewer.user),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="bao-cao-{service.today}.docx"'},
+    )
 
 
 @router.get("/alerts/{alert_id}")

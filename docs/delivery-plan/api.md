@@ -23,6 +23,8 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `POST /documents` | multipart `file` (`.md`, `.docx`, `.pdf`, tối đa 8 MB), `authoritative` (`true` hoặc `false`), `meta` (JSON `DocumentMeta`, bắt buộc với `.docx` và `.pdf`, không được có với `.md`) | `{document, kind, changed_clauses, warnings}`; `kind` là `new`, `new_version` hoặc `unchanged`; `warnings` là các phần của file gốc không đọc được |
 | `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
 | `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
+| `GET /overview` | | `{today, documents, unfinished, overdue, labels, statuses, owners}`; cảnh báo chưa xử lý xong gồm `pending`, `verifying` và `approved` |
+| `GET /report` | | file Word tổng hợp cảnh báo; dành cho `hr`, `doc_owner`, `ai_team` |
 | `GET /alerts/{alert_id}` | | `Alert` |
 | `POST /alerts/{alert_id}/evaluate` | `{as_of}` | `Evaluation`, không lưu |
 | `POST /alerts/{alert_id}/decisions` | `{decision, note}` | `Alert` |

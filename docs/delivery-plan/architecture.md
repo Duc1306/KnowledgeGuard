@@ -22,6 +22,7 @@ flowchart LR
 | Module | Việc làm | Dùng LLM |
 |---|---|---|
 | `ingest.py` | Đọc Markdown, Word và PDF có lớp văn bản, giữ nguyên văn từng đoạn. Word và PDF được chuyển sang dạng Markdown của kho | Không |
+| `report.py` | Tổng hợp cảnh báo theo người phụ trách và tạo báo cáo Word từ dữ liệu đã che theo quyền | Không |
 | `docx_reader.py` | Đọc file Word: tiêu đề, số thứ tự tự động, bảng, và báo phần không đọc được | Không |
 | `store.py` | Lưu phiên bản, cảnh báo, quyết định và lượt chạy trong SQLite | Không |
 | `diff.py` | Tìm điều khoản đổi, thêm và bỏ | Không |

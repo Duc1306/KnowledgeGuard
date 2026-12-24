@@ -184,6 +184,19 @@ export const scanResult = object({
 });
 export type ScanResult = Decoded<typeof scanResult>;
 
+const count = object({ CONFLICT: number, STALE: number, NEEDS_REVIEW: number });
+/** Cảnh báo chưa xử lý xong, gồm cả cảnh báo đã đồng ý sửa nhưng chưa có bản sửa. */
+export const overview = object({
+	today: isoDate,
+	documents: number,
+	unfinished: number,
+	overdue: number,
+	labels: count,
+	statuses: object({ pending: number, approved: number, exception: number, verifying: number, resolved: number }),
+	owners: array(object({ assignee: string, next_due: isoDate, labels: count, overdue: number })),
+});
+export type Overview = Decoded<typeof overview>;
+
 export const rescanResult = object({ resolved: alerts, remaining: alerts });
 export type RescanResult = Decoded<typeof rescanResult>;
 

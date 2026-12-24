@@ -1,4 +1,4 @@
-import type { AlertStatus, Decision, DecisionKind, Label, VisiblePassage } from "./contract.ts";
+import type { AlertStatus, Decision, DecisionKind, Label, Overview, VisiblePassage } from "./contract.ts";
 import { formatDate, formatTime, type IsoDate } from "./dates.ts";
 
 export const LABELS: Record<Label, string> = {
@@ -28,6 +28,18 @@ export function exceptionNote(decisions: readonly Decision[]): string | null {
 	if (last === undefined) return null;
 	const reason = last.note === "" ? "Người quyết định không ghi lý do." : `Lý do: ${last.note}`;
 	return `${last.decided_by} đánh dấu ngoại lệ lúc ${formatTime(last.decided_at)}. ${reason}`;
+}
+
+/** Câu tóm tắt đầu màn hình Tổng quan. */
+export function overviewSentence({
+	documents,
+	unfinished,
+	overdue,
+}: Pick<Overview, "documents" | "unfinished" | "overdue">): string {
+	const store = `Kho có ${documents} tài liệu.`;
+	if (unfinished === 0) return `${store} Không còn cảnh báo nào chưa xử lý xong.`;
+	const late = overdue === 0 ? "chưa có cảnh báo nào quá hạn" : `${overdue} cảnh báo đã quá hạn`;
+	return `${store} Còn ${unfinished} cảnh báo chưa xử lý xong, ${late}.`;
 }
 
 /** Mã tài liệu và vị trí. Đoạn bị ẩn không có vị trí nên chỉ còn mã tài liệu. */

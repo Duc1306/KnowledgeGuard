@@ -204,6 +204,14 @@ try {
 	await shot("da-duyet");
 	step("Duyệt và tải bản nháp: ghi 1 ngày/tuần, bản v4, hiệu lực từ 01/01/2027");
 
+	await page.goto(`${WEB}/tong-quan`);
+	await see(/cảnh báo chưa xử lý xong/);
+	const [report] = await Promise.all([page.waitForEvent("download"), click("button", "Tải báo cáo Word")]);
+	await report.saveAs(join(OUT, "bao-cao.docx"));
+	assert.equal(readFileSync(join(OUT, "bao-cao.docx")).subarray(0, 2).toString(), "PK", "Báo cáo không phải file Word");
+	await shot("tong-quan");
+	step("Màn hình Tổng quan và tải báo cáo Word");
+
 	await upload(draft, /Bản đã sửa theo cảnh báo/);
 	await see("Đã thêm phiên bản mới vào kho.");
 	await click("button", "Kiểm tra lại cảnh báo của HB-04");

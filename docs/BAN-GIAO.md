@@ -63,6 +63,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 - **Xét ngày hiệu lực.** Sổ tay ghi 2 ngày vẫn đúng vào 23/12/2026 và chỉ lỗi thời từ 01/01/2027. Bạn đổi được ngày kiểm tra trên màn hình.
 - **Trích dẫn hai bên.** Mỗi cảnh báo có hai đoạn nguyên văn. Nếu trích dẫn không khớp tài liệu lưu trữ, hệ thống khóa nút duyệt.
 - **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa, và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
+- **Tổng quan và báo cáo.** Màn hình Tổng quan cho biết ai còn bao nhiêu việc và việc nào quá hạn. HR, chủ tài liệu và nhóm AI tải được báo cáo Word để gửi quản lý. Báo cáo không chứa nội dung mà người tải không được xem.
 - **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
 - **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Hiện vai được chọn trên giao diện, chưa có đăng nhập thật.
 - **Che thông tin cá nhân.** Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi cho LLM.
@@ -70,7 +71,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 
 ### 4.2. Giao diện
 
-Các màn hình gồm kho tài liệu, tải lên và quét, đối chiếu cảnh báo, và kiểm tra chatbot. Giao diện dùng được trên máy tính và điện thoại. Ảnh chụp mới nhất nằm trong `.audit/verify/`.
+Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, đối chiếu cảnh báo, và kiểm tra chatbot. Giao diện dùng được trên máy tính và điện thoại. Ảnh chụp mới nhất nằm trong `.audit/verify/`.
 
 ### 4.3. Dữ liệu và đáp án
 
@@ -82,7 +83,7 @@ Các màn hình gồm kho tài liệu, tải lên và quét, đối chiếu cả
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 528 test Python và 34 test giao diện đều đạt.
+- 596 test Python và 40 test giao diện đều đạt.
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 
 ### 4.5. Tài liệu

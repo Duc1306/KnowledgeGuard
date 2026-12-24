@@ -107,6 +107,10 @@ export const api = {
 		return read(who, `/alerts?${query}`, contract.alerts, { signal });
 	},
 
+	overview: (who: Identity, signal?: AbortSignal) => read(who, "/overview", contract.overview, { signal }),
+
+	report: async (who: Identity) => (await send(who, "/report", {})).blob(),
+
 	alert: (who: Identity, alertId: string, signal?: AbortSignal) =>
 		read(who, `/alerts/${segment(alertId)}`, contract.alert, { signal }),
 
