@@ -8,7 +8,7 @@ import { ErrorNotice, Loading } from "@/components/notice";
 import { useResource } from "@/components/use-resource";
 import { api } from "@/lib/api";
 import type { DocumentVersion } from "@/lib/contract";
-import { canRun } from "@/lib/identity";
+import { canRun, viewOnlyNote } from "@/lib/identity";
 import { passageHref, validityOf, versionHref } from "@/lib/wording";
 import styles from "./version-screen.module.css";
 
@@ -27,7 +27,8 @@ export function VersionScreen({ docId, version }: { docId: string; version: stri
 }
 
 function OpenedVersion({ opened: { document, chunks } }: { opened: DocumentVersion }) {
-	const mayRun = canRun(useIdentity());
+	const identity = useIdentity();
+	const mayRun = canRun(identity);
 	const wanted = useSearchParams().get("doan");
 	const current = useRef<HTMLElement>(null);
 	useEffect(() => {
@@ -105,7 +106,7 @@ function OpenedVersion({ opened: { document, chunks } }: { opened: DocumentVersi
 						<Link href={`/kho/quet?doc=${doc}&viec=kiem-lai`}>Kiểm tra lại cảnh báo của {document.doc_id}</Link>
 					</div>
 				) : (
-					<p>Vai đang chọn chỉ được xem. Chọn vai HR, chủ tài liệu hoặc nhóm AI ở đầu trang để quét.</p>
+					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "quét")}</p>
 				)}
 			</aside>
 		</div>

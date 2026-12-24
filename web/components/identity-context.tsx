@@ -1,12 +1,21 @@
 "use client";
 
-import { createContext, use, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, use, useSyncExternalStore } from "react";
+import { api, type ApiError } from "@/lib/api";
 import { HR, IDENTITIES, type Identity } from "@/lib/identity";
+import { useResource } from "./use-resource";
 
 const STORAGE_KEY = "kg-identity";
 const CHANGED = "kg-identity-changed";
 
-const IdentityContext = createContext<Identity>(HR);
+const IdentityContext = createContext<Identity | null>(null);
+export const IdentityProvider = IdentityContext;
+
+export function useIdentity(): Identity {
+	const identity = use(IdentityContext);
+	if (identity === null) throw new Error("useIdentity cần nằm trong IdentityProvider");
+	return identity;
+}
 
 function subscribe(onChange: () => void) {
 	window.addEventListener(CHANGED, onChange);
@@ -22,16 +31,27 @@ export function selectIdentity(id: string) {
 	window.dispatchEvent(new Event(CHANGED));
 }
 
-export function IdentityProvider({ children }: { children: ReactNode }) {
+function usePersona(): Identity {
 	const id = useSyncExternalStore(
 		subscribe,
 		() => localStorage.getItem(STORAGE_KEY),
 		() => null,
 	);
-	const identity = IDENTITIES.find((option) => option.id === id) ?? HR;
-	return <IdentityContext value={identity}>{children}</IdentityContext>;
+	return IDENTITIES.find((option) => option.id === id) ?? HR;
 }
 
-export function useIdentity(): Identity {
-	return use(IdentityContext);
+async function readAccess(signal: AbortSignal): Promise<{ auth: "demo" } | { auth: "password"; identity: Identity }> {
+	const { auth } = await api.health(null, signal);
+	if (auth === "demo") return { auth };
+	const { username, display_name, role } = await api.session(signal);
+	return { auth, identity: { id: username, user: display_name, role, demo: false } };
+}
+
+type Access = { identity: Identity | null; error: ApiError | null; reload: () => void };
+
+/** Người đang dùng. API quyết định đó là vai xem thử hay tài khoản đã đăng nhập. */
+export function useAccess(enabled: boolean): Access {
+	const persona = usePersona();
+	const { data, error, reload } = useResource(enabled ? "access" : null, readAccess);
+	return { identity: data === null ? null : data.auth === "demo" ? persona : data.identity, error, reload };
 }

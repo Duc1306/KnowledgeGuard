@@ -1,0 +1,68 @@
+.page {
+	display: grid;
+	gap: 1.25rem;
+	grid-template-columns: minmax(0, 1fr);
+	max-width: 48rem;
+}
+
+.form {
+	display: grid;
+	gap: 1rem;
+	justify-items: start;
+	width: 100%;
+	max-width: 26rem;
+}
+
+.field {
+	display: grid;
+	gap: 0.3rem;
+	width: 100%;
+}
+
+.field > label:first-child {
+	font-weight: 600;
+}
+
+.field > input,
+.field > select {
+	width: 100%;
+}
+
+.field small,
+.soft {
+	color: var(--ink-soft);
+}
+
+.field small {
+	font-size: 0.875rem;
+}
+
+.show {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	width: fit-content;
+	min-height: 1.75rem;
+	font-size: 0.875rem;
+	cursor: pointer;
+}
+
+.show input {
+	accent-color: var(--pen);
+}
+
+.error {
+	color: var(--stamp);
+}
+
+.command {
+	display: block;
+	max-width: 100%;
+	padding: 0.6rem 0.75rem;
+	background: var(--desk);
+}
+
+/* Lệnh chỉ xuống dòng ở khoảng trắng, để không ai đọc nhầm dấu gạch nối. */
+.command span {
+	white-space: nowrap;
+}

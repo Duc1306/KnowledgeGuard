@@ -9,7 +9,7 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { ChatAnswer, ChatRun, Stage } from "@/lib/contract";
 import { formatDate, formatTime, type IsoDate } from "@/lib/dates";
-import { canRun } from "@/lib/identity";
+import { canRun, viewOnlyNote } from "@/lib/identity";
 import { citedSources, isExpectedSource, readableSource, retrievalOf } from "@/lib/sources";
 import { passageHref, placeOf } from "@/lib/wording";
 import styles from "./chatbot-screen.module.css";
@@ -82,7 +82,7 @@ function Runs({ runs, today, onRun }: { runs: readonly ChatRun[]; today: IsoDate
 				{canRun(identity) ? (
 					<DateField label="Hỏi như đang ở ngày" value={asOf} onChange={setAsOf} />
 				) : (
-					<p>Vai đang chọn chỉ được xem kết quả. Chọn vai HR, chủ tài liệu hoặc nhóm AI để chạy bộ câu hỏi.</p>
+					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "chạy bộ câu hỏi")}</p>
 				)}
 				{STAGE_ORDER.map((stage) => (
 					<div key={stage} className={styles.stage}>
@@ -200,7 +200,7 @@ function Answer({ stage, answer, hasModel }: AnswerProps) {
 					{answer.retrieved.map((passage, index) =>
 						passage.quote === null ? (
 							<li key={index} className={styles.concealed}>
-								<span translate="no">{passage.doc_id}</span>, nội dung bị ẩn với vai đang chọn
+								<span translate="no">{passage.doc_id}</span>, bạn không được xem nội dung
 							</li>
 						) : (
 							<li key={index}>
@@ -223,7 +223,7 @@ function Answer({ stage, answer, hasModel }: AnswerProps) {
 }
 
 function Reply({ answer: { answer, error, hidden } }: { answer: ChatAnswer }) {
-	if (hidden) return <p>Câu trả lời bị ẩn, vì chatbot đã đọc tài liệu mà vai đang chọn không được xem.</p>;
+	if (hidden) return <p>Câu trả lời bị ẩn, vì chatbot đã đọc tài liệu mà bạn không được xem.</p>;
 	if (answer !== null) return <p className={styles.text}>{answer}</p>;
 	if (error !== null) return <p className={styles.wrong}>Câu này bị lỗi. {error}</p>;
 	return <p className={styles.soft}>Không có câu trả lời</p>;
@@ -232,7 +232,7 @@ function Reply({ answer: { answer, error, hidden } }: { answer: ChatAnswer }) {
 const RETRIEVAL = {
 	found: "Nguồn mong đợi có trong các đoạn đã đọc",
 	missing: "Nguồn mong đợi không có trong các đoạn đã đọc",
-	unknown: "Chưa rõ nguồn mong đợi có được đọc hay không, vì có đoạn bị ẩn với vai đang chọn",
+	unknown: "Chưa rõ nguồn mong đợi có được đọc hay không, vì có đoạn bạn không được xem",
 };
 
 function retrievalText(answer: ChatAnswer): string | null {

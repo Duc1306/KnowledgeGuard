@@ -40,10 +40,14 @@ flowchart LR
 | `audit.py` | Rà soát toàn kho: ghép cặp đoạn liên quan giữa các tài liệu đang áp dụng, chọn bên làm nguồn, đối chiếu theo thứ tự ưu tiên và liệt kê phần chưa kiểm tra | Theo bộ phán đoán |
 | `chatbot.py` | Trả lời câu hỏi kiểm thử và lưu nguồn | Có |
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
+| `accounts.py` | Lưu tài khoản, băm mật khẩu, mở phiên và chạy lệnh tạo tài khoản | Không |
+| `accounts_api.py` | Đăng nhập, quản lý tài khoản và chặn yêu cầu chưa có phiên | Không |
 
 ## Dữ liệu lưu trong SQLite
 
 Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã cảnh báo được tính từ hai đoạn và ngày đối chiếu, nên quét lại không tạo cảnh báo trùng và không xóa quyết định của người duyệt.
+
+Tài khoản và phiên đăng nhập nằm cùng file, trong hai bảng do `accounts.py` tạo. Bảng `sessions` chỉ giữ SHA-256 của mã phiên.
 
 ## Quyết định kiến trúc
 
@@ -83,6 +87,16 @@ Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã
 - **Quyết định.** `audit.py` tự chọn cặp và chọn chiều. Việc gọi bộ phán đoán, kiểm tra bằng mã và lưu cảnh báo dùng chung `Assessor` và `save_alerts` trong `pipeline.py`. Mã cảnh báo vẫn tính từ hai đoạn và ngày, nên chiều của mỗi cặp phải ổn định giữa các lượt.
 - **Thứ tự.** Cặp cùng chủ đề đứng trước, rồi đến cặp ghi hai mức khác nhau, rồi đến cặp có nhiều chữ chung. Khi hết ngân sách, phần bị bỏ lại là phần ít khả năng trái nhau nhất.
 - **Hệ quả.** Kết luận "không mâu thuẫn" không được lưu. Lượt sau bắt đầu lại từ đầu, nên kho có nhiều cặp hơn ngân sách cần tăng `KG_MAX_CALLS`, `KG_MAX_USD` và `KG_MAX_SECONDS`.
+
+### ADR-006: Đăng nhập bằng mật khẩu và phiên lưu trong SQLite
+
+- **Bối cảnh.** Người dùng HR thật sẽ thử sản phẩm. Trước đó, trình duyệt tự gửi vai trò, nên ai cũng nhận mình là HR được.
+- **Lựa chọn khác.** Đăng nhập qua tài khoản công ty (SSO) cần thông tin từ hệ thống của VSF mà dự án chưa có. JWT không thu hồi được ngay khi HR khóa tài khoản.
+- **Quyết định.** `KG_AUTH=password` dùng tài khoản trong SQLite và mã phiên ngẫu nhiên trong cookie. Bản demo vẫn là mặc định. Giá trị `KG_AUTH` lạ hoặc trống làm API dừng khi khởi động.
+  - Mật khẩu được băm bằng `hashlib.scrypt` với `n=2^14, r=8, p=5` và salt riêng. Mỗi lần băm dùng 16 MB. API chỉ băm tối đa hai mật khẩu cùng lúc để không hết bộ nhớ.
+  - Một lớp chặn chung từ chối mọi yêu cầu chưa có phiên, kể cả đường dẫn được thêm sau này. Chỉ hai đường dẫn được mở là kiểm tra tình trạng và đăng nhập.
+  - `SameSite=Strict` không chặn được trang ở cùng máy nhưng khác cổng, nên API còn so `Origin` với địa chỉ đang mở.
+- **Hệ quả.** Không cần thêm thư viện. Biện pháp chặn tạm có thể bị lợi dụng để khóa một người trong 15 phút. Khi đặt thêm máy chủ trung gian trước Next.js, máy chủ đó phải giữ nguyên header `Host`, nếu không mọi thay đổi bị từ chối. Đăng nhập qua `http` gửi mật khẩu không mã hóa trên mạng nội bộ, nên cần `https` khi dùng ngoài một máy.
 
 ## Cần chốt
 

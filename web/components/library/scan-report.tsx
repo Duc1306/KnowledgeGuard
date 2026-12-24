@@ -139,7 +139,7 @@ function AlertSection({
 							{showSource ? `${placeOf(alert.source)} và ${placeOf(alert.target)}` : placeOf(alert.target)}
 						</Link>
 						<div>
-							<p>{alert.hidden ? "Nội dung bị ẩn với vai đang chọn." : alert.reason}</p>
+							<p>{alert.hidden ? "Bạn không được xem nội dung này." : alert.reason}</p>
 							{alert.status === "exception" && !alert.hidden ? (
 								<p className={styles.note}>{exceptionNote(alert.decisions)}</p>
 							) : null}

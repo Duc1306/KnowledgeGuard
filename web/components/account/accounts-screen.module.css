@@ -1,0 +1,104 @@
+.screen {
+	display: grid;
+	gap: 1.5rem;
+	max-width: 60rem;
+}
+
+.status:empty {
+	display: none;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	text-align: left;
+}
+
+.table th,
+.table td {
+	padding: 0.5rem 1.25rem 0.5rem 0;
+	overflow-wrap: anywhere;
+}
+
+.table thead th {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.table tbody tr {
+	border-top: 1px solid var(--desk-deep);
+}
+
+.table tbody th {
+	font-weight: 650;
+}
+
+.table tr[data-active="false"] {
+	color: var(--ink-soft);
+}
+
+.table td:last-child {
+	padding-right: 0;
+	text-align: right;
+}
+
+.dialog {
+	width: min(30rem, calc(100vw - 2rem));
+	max-height: calc(100dvh - 2rem);
+	padding: 1.5rem;
+	border: 2px solid var(--ink);
+	background: var(--paper);
+	color: var(--ink);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.dialog[open] {
+	display: grid;
+	gap: 1.25rem;
+}
+
+.dialog::backdrop {
+	background: rgb(26 37 48 / 45%);
+}
+
+.dialog h2 {
+	overflow-wrap: anywhere;
+}
+
+.part {
+	display: grid;
+	gap: 0.6rem;
+	justify-items: start;
+	padding-top: 1.25rem;
+	border-top: 1px solid var(--desk-deep);
+}
+
+.close {
+	justify-self: end;
+}
+
+@media (max-width: 760px) {
+	.table thead {
+		display: none;
+	}
+
+	.table tbody tr {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		padding: 0.6rem 0;
+	}
+
+	.table tbody th,
+	.table tbody td {
+		grid-column: 1;
+		padding: 0;
+	}
+
+	.table tbody td:last-child {
+		grid-column: 2;
+		grid-row: 1 / span 4;
+	}
+}

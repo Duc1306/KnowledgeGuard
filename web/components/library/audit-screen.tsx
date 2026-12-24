@@ -9,7 +9,7 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { AuditResult } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
-import { canRun } from "@/lib/identity";
+import { canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { AuditReport } from "./scan-report";
 import { Elapsed } from "./scan-screen";
 import styles from "./scan-screen.module.css";
@@ -22,8 +22,8 @@ export function AuditScreen() {
 		return (
 			<div className={styles.scan}>
 				<h1>Rà soát toàn kho</h1>
-				<Notice title="Vai đang chọn không được rà soát kho">
-					<p>Chọn vai HR, chủ tài liệu hoặc nhóm AI ở đầu trang để tiếp tục.</p>
+				<Notice title={`${roleSubject(identity)} không được rà soát kho`}>
+					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "rà soát kho")}</p>
 					<Link href="/kho">Xem kho tài liệu</Link>
 				</Notice>
 			</div>

@@ -2,9 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
-import { IDENTITIES, ROLE_NAMES } from "@/lib/identity";
-import { IdentityProvider, selectIdentity, useIdentity } from "./identity-context";
+import { useEffect, useState, type ReactNode } from "react";
+import { api } from "@/lib/api";
+import { IDENTITIES, ROLE_NAMES, type Identity } from "@/lib/identity";
+import { LOGIN_PATH, openFresh } from "@/lib/return-path";
+import { IdentityProvider, selectIdentity, useAccess } from "./identity-context";
+import { ErrorNotice, Loading } from "./notice";
+import { toApiError } from "./use-resource";
 import styles from "./shell.module.css";
 
 const PAGES = [
@@ -16,8 +20,10 @@ const PAGES = [
 
 export function Shell({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
+	const isLogin = pathname === LOGIN_PATH;
+	const { identity, error, reload } = useAccess(!isLogin);
 	return (
-		<IdentityProvider>
+		<IdentityProvider value={identity}>
 			<a href="#noi-dung" className={styles.skip}>
 				Bỏ qua thanh điều hướng
 			</a>
@@ -25,27 +31,78 @@ export function Shell({ children }: { children: ReactNode }) {
 				<Link href="/" className={styles.name} translate="no">
 					KnowledgeGuard
 				</Link>
-				<nav className={styles.nav} aria-label="Các màn hình">
-					{PAGES.map(({ href, name }) => {
-						const current = href === "/" ? pathname === "/" : pathname.startsWith(href);
-						return (
-							<Link key={href} href={href} aria-current={current ? "page" : undefined}>
-								{name}
-							</Link>
-						);
-					})}
-				</nav>
-				<PersonaPicker />
+				{identity === null ? null : (
+					<>
+						<nav className={styles.nav} aria-label="Các màn hình">
+							{pagesFor(identity).map(({ href, name }) => {
+								const current = href === "/" ? pathname === "/" : pathname.startsWith(href);
+								return (
+									<Link key={href} href={href} aria-current={current ? "page" : undefined}>
+										{name}
+									</Link>
+								);
+							})}
+						</nav>
+						{identity.demo ? <PersonaPicker identity={identity} /> : <SignedIn identity={identity} />}
+					</>
+				)}
 			</header>
 			<main id="noi-dung" tabIndex={-1} className={styles.main}>
-				{children}
+				{isLogin || identity !== null ? (
+					children
+				) : error === null ? (
+					<Loading>Đang mở KnowledgeGuard…</Loading>
+				) : error.code === "unauthenticated" ? (
+					<Loading>Đang chuyển sang trang đăng nhập…</Loading>
+				) : (
+					<ErrorNotice title="Chưa mở được KnowledgeGuard" error={error} onRetry={reload} />
+				)}
 			</main>
 		</IdentityProvider>
 	);
 }
 
-function PersonaPicker() {
-	const identity = useIdentity();
+function pagesFor({ demo, role }: Identity) {
+	return !demo && role === "hr" ? [...PAGES, { href: "/tai-khoan", name: "Tài khoản" }] : PAGES;
+}
+
+function SignedIn({ identity }: { identity: Identity }) {
+	const [problem, setProblem] = useState<string | null>(null);
+
+	useEffect(() => {
+		// Sau khi đăng xuất, nút Quay lại có thể mở lại nguyên trang cũ từ bộ nhớ của trình duyệt.
+		const refresh = (event: PageTransitionEvent) => {
+			if (event.persisted) window.location.reload();
+		};
+		window.addEventListener("pageshow", refresh);
+		return () => window.removeEventListener("pageshow", refresh);
+	}, []);
+
+	const logOut = async () => {
+		setProblem(null);
+		try {
+			await api.logOut();
+			openFresh(LOGIN_PATH);
+		} catch (cause) {
+			setProblem(toApiError(cause).message);
+		}
+	};
+
+	return (
+		<div className={styles.account}>
+			<p>
+				<strong>{identity.user}</strong> ({ROLE_NAMES[identity.role]})
+			</p>
+			<Link href="/doi-mat-khau">Đổi mật khẩu</Link>
+			<button type="button" onClick={() => void logOut()}>
+				Đăng xuất
+			</button>
+			{problem === null ? null : <p role="alert">Chưa đăng xuất được. {problem}</p>}
+		</div>
+	);
+}
+
+function PersonaPicker({ identity }: { identity: Identity }) {
 	return (
 		<div className={styles.persona}>
 			<label htmlFor="persona">Xem thử với vai</label>

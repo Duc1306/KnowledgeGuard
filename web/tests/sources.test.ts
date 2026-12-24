@@ -57,7 +57,7 @@ const answered = (retrieved: Passage[], cited: string[]): ChatAnswer => ({
 
 test("nguồn được dẫn mà bị ẩn không lộ mã đoạn", () => {
 	const answer = answered([at("HR-02", "Mục 2.1"), hidden("HB-04")], ["HR-02@v2#Mục 2.1", "hidden-7f3a91c2"]);
-	assert.deepEqual(citedSources(answer), ["HR-02, Mục 2.1", "nguồn bị ẩn với vai đang chọn"]);
+	assert.deepEqual(citedSources(answer), ["HR-02, Mục 2.1", "nguồn bạn không được xem"]);
 });
 
 test("không kết luận thiếu nguồn mong đợi khi đoạn của tài liệu đó bị ẩn", () => {

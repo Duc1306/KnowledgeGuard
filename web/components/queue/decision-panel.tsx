@@ -8,7 +8,7 @@ import { api, type ApiError } from "@/lib/api";
 import type { Alert, Decision, DecisionKind, OpenAlert } from "@/lib/contract";
 import { formatTime } from "@/lib/dates";
 import { trackedChanges, type Edit } from "@/lib/diff";
-import { canDecide } from "@/lib/identity";
+import { canDecide, viewOnlyNote } from "@/lib/identity";
 import { saveFile } from "@/lib/save-file";
 import { DECISIONS, exceptionNote, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./decision-panel.module.css";
@@ -19,7 +19,8 @@ const drafts = new Map<string, string>();
 type DecisionPanelProps = { alert: OpenAlert; onDecided: (alert: Alert) => void };
 
 export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
-	const readOnly = !canDecide(useIdentity());
+	const identity = useIdentity();
+	const readOnly = !canDecide(identity);
 	return (
 		<div className={styles.panel}>
 			<Proposal alert={alert} />
@@ -33,8 +34,11 @@ export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 					<h2>{STATUSES[alert.status]}</h2>
 					<Exception alert={alert} />
 					<p>
-						Vai đang chọn chỉ được xem. Chọn vai HR hoặc chủ tài liệu ở đầu trang để{" "}
-						{alert.status === "approved" ? "tải bản nháp đã sửa hoặc đổi quyết định" : "quyết định"}.
+						{viewOnlyNote(
+							identity,
+							"HR hoặc chủ tài liệu",
+							alert.status === "approved" ? "tải bản nháp đã sửa hoặc đổi quyết định" : "quyết định",
+						)}
 					</p>
 				</section>
 			) : (

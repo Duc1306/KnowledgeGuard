@@ -66,7 +66,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 - **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa, và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
 - **Tổng quan và báo cáo.** Màn hình Tổng quan cho biết ai còn bao nhiêu việc và việc nào quá hạn. HR, chủ tài liệu và nhóm AI tải được báo cáo Word để gửi quản lý. Báo cáo không chứa nội dung mà người tải không được xem.
 - **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
-- **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Hiện vai được chọn trên giao diện, chưa có đăng nhập thật.
+- **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Bản demo cho tự chọn vai. Khi đặt `KG_AUTH=password`, mỗi người đăng nhập bằng tài khoản riêng và HR quản lý tài khoản. Cách bật nằm trong [README](../README.md#chạy-với-đăng-nhập).
 - **Che thông tin cá nhân.** Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi cho LLM.
 - **Kiểm tra chatbot.** Có 4 câu hỏi mẫu để chạy trước và sau khi sửa tài liệu. Đã chạy bằng OpenAI ngày 24/12/2026. Khi hai tài liệu trái nhau, chatbot trả lời theo nguồn chuẩn đã được xác nhận và báo tài liệu nào ghi khác. Phụ lục dành riêng cho nhóm của người hỏi được ưu tiên hơn quy định chung. Nếu không có khóa LLM, màn hình chỉ hiện các đoạn tìm thấy.
 
@@ -84,7 +84,7 @@ Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, rà so
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 631 test Python và 45 test giao diện đều đạt.
+- 684 test Python và 49 test giao diện đều đạt.
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 
 ### 4.5. Tài liệu
@@ -130,7 +130,7 @@ Xếp theo thứ tự nên làm.
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
 | Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
 | Quay video hoặc tập demo 3 phút | Kịch bản có ở mục 9 của PRD | Bạn |
-| Đăng nhập thật | Bắt buộc trước khi dùng tài liệu nội bộ | Để sau MVP |
+| Chạy qua `https` | Mật khẩu đi qua mạng không mã hóa khi người dùng mở từ máy khác bằng `http` | Bạn chọn máy chủ hoặc nơi cài đặt |
 
 Google Drive, SharePoint, đọc ảnh scan và gửi email nằm ngoài phạm vi MVP.
 

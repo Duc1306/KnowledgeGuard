@@ -28,7 +28,7 @@ export function citedSources({ cited, retrieved }: ChatAnswer): string[] {
 	);
 	const anyHidden = retrieved.some((passage) => passage.quote === null);
 	const names = cited.map(
-		(id) => places.get(id) ?? (anyHidden ? "nguồn bị ẩn với vai đang chọn" : readableSource(id)),
+		(id) => places.get(id) ?? (anyHidden ? "nguồn bạn không được xem" : readableSource(id)),
 	);
 	return [...new Set(names)];
 }

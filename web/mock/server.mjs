@@ -373,7 +373,15 @@ async function handle(request) {
 	const [area, id, action] = path;
 	switch (`${request.method} ${area}${id ? "/x" : ""}${action ? `/${action}` : ""}`) {
 		case "GET health":
-			return { status: "ok", judge: "mock", retrieval: "mock", llm_configured: LLM, today: TODAY };
+			return {
+				status: "ok",
+				auth: "demo",
+				needs_first_account: false,
+				judge: "mock",
+				retrieval: "mock",
+				llm_configured: LLM,
+				today: TODAY,
+			};
 		case "GET documents":
 			return [...new Set(store.versions.map((v) => v.doc_id))].map((d) => documentView(latest(d), role));
 		case "POST documents":

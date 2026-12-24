@@ -37,7 +37,9 @@ async function requireFree(port) {
 
 function start(name, command, args, options) {
 	const output = openSync(join(OUT, `${name}.log`), "w");
-	started.push(spawn(command, args, { ...options, stdio: ["ignore", output, output] }));
+	const child = spawn(command, args, { ...options, stdio: ["ignore", output, output] });
+	started.push(child);
+	return child;
 }
 
 async function ready(url) {
@@ -71,7 +73,7 @@ try {
 	delete env.OPENAI_API_KEY;
 	delete env.KG_LLM;
 	delete env.KG_LLM_MODEL;
-	start("api", python, ["-m", "uvicorn", "knowledgeguard.api:app", "--port", String(API_PORT)], { cwd: ROOT, env });
+	const demoApi = start("api", python, ["-m", "uvicorn", "knowledgeguard.api:app", "--port", String(API_PORT)], { cwd: ROOT, env });
 	const next = ["--import", "./scripts/no-telemetry.mjs", "node_modules/next/dist/bin/next", "start", "-p", `${WEB_PORT}`];
 	start("web", process.execPath, next, { cwd: join(ROOT, "web"), env: { ...env, KG_API_URL: API } });
 	await Promise.all([ready(`${API}/api/health`), ready(WEB)]);
@@ -237,6 +239,58 @@ try {
 	await see("Nguồn đối chiếu, chưa ai xác nhận");
 	await shot("nguon-chua-xac-nhan");
 	step("Rà soát toàn kho, cảnh báo nói rõ khi chưa ai xác nhận nguồn chuẩn");
+
+	// Từ đây API bắt buộc đăng nhập và dùng một kho mới, như khi giao cho người dùng thật.
+	stop(demoApi);
+	started.splice(started.indexOf(demoApi), 1);
+	await new Promise((done) => (demoApi.exitCode === null && demoApi.signalCode === null ? demoApi.once("exit", done) : done()));
+	const secured = { ...env, KG_DB: join(scratch, "login.db"), KG_AUTH: "password" };
+	const password = "mật khẩu để thử 2027";
+	const addAccount = ["-m", "knowledgeguard.accounts", "add", "lan", "--name", "HR thử nghiệm", "--role", "hr"];
+	execFileSync(python, [...addAccount, "--password-stdin"], { cwd: ROOT, env: secured, input: password });
+	start("api-login", python, ["-m", "uvicorn", "knowledgeguard.api:app", "--port", String(API_PORT)], { cwd: ROOT, env: secured });
+	await ready(`${API}/api/health`);
+	const forged = { headers: { "X-KG-User": "hr", "X-KG-Role": "hr" } };
+	for (const path of ["documents", "alerts", "overview", "report", "accounts"])
+		assert.equal((await fetch(`${WEB}/api/${path}`, forged)).status, 401, `${path} mở được khi chưa đăng nhập`);
+	step("Chưa đăng nhập thì API từ chối, kể cả khi tự gửi header vai HR");
+
+	await page.goto(`${WEB}/kho`);
+	await page.waitForURL(/dang-nhap/);
+	await page.getByLabel("Tên đăng nhập").fill("lan");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill("sai mật khẩu rồi");
+	await click("button", "Đăng nhập");
+	await see(/Chưa đăng nhập được/);
+	await page.reload();
+	await shot("dang-nhap");
+	await page.getByLabel("Tên đăng nhập").fill("lan");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill(password);
+	await click("button", "Đăng nhập");
+	await page.waitForURL(/\/kho$/);
+	await see("HR thử nghiệm");
+	await shot("kho-moi");
+	step("Sai mật khẩu bị từ chối, đúng mật khẩu thì vào thẳng trang đang mở dở");
+
+	await upload(join(ROOT, "data/docs/dev/FAQ-HN.md"), /Tài liệu đang dùng/);
+	await see(/Đã thêm/);
+	await click("link", "Tài khoản");
+	await page.getByLabel("Tên đăng nhập").fill("minh");
+	await page.getByLabel("Tên hiển thị").first().fill("Người xem thử");
+	await page.getByLabel("Vai trò").first().selectOption("staff");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill("một mật khẩu khác");
+	await page.locator("form button[type=submit]").first().click();
+	await page.getByRole("button", { name: "Sửa tài khoản minh" }).waitFor();
+	await shot("tai-khoan");
+	await click("button", "Đăng xuất");
+	await page.waitForURL(/dang-nhap/);
+	await page.getByLabel("Tên đăng nhập").fill("minh");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill("một mật khẩu khác");
+	await click("button", "Đăng nhập");
+	await see("Người xem thử");
+	assert.equal(await page.getByRole("link", { name: "Tài khoản" }).count(), 0);
+	await page.goto(`${WEB}/kho/ra-soat`);
+	await see("Tài khoản của bạn không được rà soát kho");
+	step("HR tải tài liệu và thêm tài khoản, tài khoản chỉ xem không thấy phần quản lý");
 
 	assert.deepEqual(crashes, [], "Trang có lỗi JavaScript");
 	step("Đạt. Không có lỗi JavaScript và không trang nào tràn ngang");

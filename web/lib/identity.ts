@@ -1,18 +1,26 @@
-export type Role = "hr" | "doc_owner" | "ai_team" | "staff";
+import type { Role } from "./contract.ts";
 
-/** Vai xem thử. Tên lấy từ đơn vị phụ trách trong kho giả lập, không phải người thật. */
-export type Identity = { readonly id: string; readonly user: string; readonly role: Role };
+export type { Role };
 
-export const HR: Identity = { id: "hr", user: "Phòng Nhân sự", role: "hr" };
+/** `demo` là vai xem thử do người dùng tự chọn. Còn lại là tài khoản đã đăng nhập, `id` là tên đăng nhập. */
+export type Identity = {
+	readonly id: string;
+	readonly user: string;
+	readonly role: Role;
+	readonly demo: boolean;
+};
 
+export const HR: Identity = { id: "hr", user: "Phòng Nhân sự", role: "hr", demo: true };
+
+/** Tên lấy từ đơn vị phụ trách trong kho giả lập, không phải người thật. */
 export const IDENTITIES: readonly Identity[] = [
 	HR,
-	{ id: "handbook", user: "Chủ tài liệu Handbook", role: "doc_owner" },
-	{ id: "hanoi", user: "Hành chính Hà Nội", role: "doc_owner" },
-	{ id: "onboarding", user: "Nhóm Onboarding", role: "doc_owner" },
-	{ id: "finance", user: "Phòng Tài chính", role: "doc_owner" },
-	{ id: "ai", user: "Nhóm Dữ liệu & AI", role: "ai_team" },
-	{ id: "staff", user: "Nhân viên", role: "staff" },
+	{ id: "handbook", user: "Chủ tài liệu Handbook", role: "doc_owner", demo: true },
+	{ id: "hanoi", user: "Hành chính Hà Nội", role: "doc_owner", demo: true },
+	{ id: "onboarding", user: "Nhóm Onboarding", role: "doc_owner", demo: true },
+	{ id: "finance", user: "Phòng Tài chính", role: "doc_owner", demo: true },
+	{ id: "ai", user: "Nhóm Dữ liệu & AI", role: "ai_team", demo: true },
+	{ id: "staff", user: "Nhân viên", role: "staff", demo: true },
 ];
 
 /** Các quyền này chỉ để giao diện báo trước. API mới là nơi kiểm tra. */
@@ -23,6 +31,19 @@ export function canDecide({ role }: Identity): boolean {
 export function canRun({ role }: Identity): boolean {
 	return role !== "staff";
 }
+
+export function roleSubject({ demo }: Identity): string {
+	return demo ? "Vai đang chọn" : "Tài khoản của bạn";
+}
+
+/** Câu báo khi vai hiện tại không được làm `task`. `roles` là các vai làm được. */
+export function viewOnlyNote({ demo }: Identity, roles: string, task: string): string {
+	return demo
+		? `Vai đang chọn chỉ được xem. Chọn vai ${roles} ở đầu trang để ${task}.`
+		: `Tài khoản của bạn chỉ được xem. Liên hệ HR nếu bạn cần ${task}.`;
+}
+
+export const ROLES: readonly Role[] = ["hr", "doc_owner", "ai_team", "staff"];
 
 export const ROLE_NAMES: Record<Role, string> = {
 	hr: "HR",

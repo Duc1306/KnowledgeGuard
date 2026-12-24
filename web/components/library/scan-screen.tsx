@@ -11,7 +11,7 @@ import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, RescanResult, ScanResult, Upload } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
 import { EMPTY_META, needsMeta, readMeta, type MetaProblems } from "@/lib/document-meta";
-import { canDecide, canRun } from "@/lib/identity";
+import { canDecide, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
 import { MetaFields } from "./meta-fields";
 import { RescanReport, ScanReport } from "./scan-report";
@@ -53,8 +53,8 @@ export function ScanScreen() {
 		return (
 			<div className={styles.scan}>
 				<h1>Tải tài liệu lên và quét</h1>
-				<Notice title="Vai đang chọn không được tải lên hoặc quét tài liệu">
-					<p>Chọn vai HR, chủ tài liệu hoặc nhóm AI ở đầu trang để tiếp tục.</p>
+				<Notice title={`${roleSubject(identity)} không được tải lên hoặc quét tài liệu`}>
+					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "tải lên hoặc quét tài liệu")}</p>
 					<Link href="/kho">Xem kho tài liệu</Link>
 				</Notice>
 			</div>
@@ -201,7 +201,7 @@ function UploadForm({ added, onUploaded }: UploadFormProps) {
 					<small>
 						{mayConfirm
 							? "Bạn xác nhận văn bản này có thẩm quyền. Các tài liệu khác sẽ được đối chiếu theo nó."
-							: "Chỉ HR hoặc chủ tài liệu được xác nhận nguồn chuẩn. Đổi vai ở đầu trang để chọn mục này."}
+							: "Chỉ HR hoặc chủ tài liệu được xác nhận nguồn chuẩn."}
 					</small>
 				</label>
 				<label className={styles.choice}>

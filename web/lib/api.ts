@@ -1,9 +1,10 @@
 import * as contract from "./contract.ts";
-import type { AlertStatus, DecisionKind, Label, Stage } from "./contract.ts";
+import type { AlertStatus, DecisionKind, Label, Role, Stage } from "./contract.ts";
 import type { IsoDate } from "./dates.ts";
 import { DecodeError, type Decoder } from "./decode.ts";
 import type { DocumentMeta } from "./document-meta.ts";
 import type { Identity } from "./identity.ts";
+import { loginHref, openFresh } from "./return-path.ts";
 
 /** Lỗi đã có câu chữ cho người dùng. `code` lấy từ hợp đồng API, cộng ba mã của phía trình duyệt. */
 export class ApiError extends Error {
@@ -15,13 +16,15 @@ export class ApiError extends Error {
 	}
 }
 
-type Request = { method?: "GET" | "POST"; body?: FormData | object; signal?: AbortSignal };
+type Request = { method?: "GET" | "POST" | "PATCH" | "DELETE"; body?: FormData | object; signal?: AbortSignal };
 
-async function send(identity: Identity, path: string, { method = "GET", body, signal }: Request) {
-	const headers = new Headers({
-		"X-KG-User": encodeURIComponent(identity.user),
-		"X-KG-Role": identity.role,
-	});
+/** Chỉ vai xem thử mới gửi tên và vai. Tài khoản đã đăng nhập được API nhận ra qua cookie. */
+async function send(identity: Identity | null, path: string, { method = "GET", body, signal }: Request) {
+	const headers = new Headers();
+	if (identity?.demo) {
+		headers.set("X-KG-User", encodeURIComponent(identity.user));
+		headers.set("X-KG-Role", identity.role);
+	}
 	const isForm = body instanceof FormData;
 	if (body !== undefined && !isForm) headers.set("Content-Type", "application/json");
 	let response: Response;
@@ -37,8 +40,12 @@ async function send(identity: Identity, path: string, { method = "GET", body, si
 		if (signal?.aborted) throw cause;
 		throw unreachable();
 	}
-	if (!response.ok) throw await readFailure(response);
-	return response;
+	if (response.ok) return response;
+	const isLogin = method === "POST" && path === "/session";
+	if (response.status === 401 && !isLogin) {
+		openFresh(loginHref(window.location.pathname + window.location.search));
+	}
+	throw await readFailure(response);
 }
 
 function unreachable(): ApiError {
@@ -62,7 +69,7 @@ async function readFailure(response: Response): Promise<ApiError> {
 	}
 }
 
-async function read<T>(identity: Identity, path: string, decoder: Decoder<T>, request: Request = {}) {
+async function read<T>(identity: Identity | null, path: string, decoder: Decoder<T>, request: Request = {}) {
 	const response = await send(identity, path, request);
 	const body: unknown = await response.json();
 	try {
@@ -78,8 +85,31 @@ async function read<T>(identity: Identity, path: string, decoder: Decoder<T>, re
 
 const segment = encodeURIComponent;
 
+export type NewAccount = { username: string; display_name: string; role: Role; password: string };
+export type AccountChange = { display_name?: string; role?: Role; active?: boolean; password?: string };
+
 export const api = {
-	health: (who: Identity, signal?: AbortSignal) => read(who, "/health", contract.health, { signal }),
+	health: (who: Identity | null, signal?: AbortSignal) => read(who, "/health", contract.health, { signal }),
+
+	session: (signal?: AbortSignal) => read(null, "/session", contract.account, { signal }),
+
+	logIn: (username: string, password: string) =>
+		read(null, "/session", contract.account, { method: "POST", body: { username, password } }),
+
+	logOut: () => send(null, "/session", { method: "DELETE" }),
+
+	changePassword: (current: string, next: string) =>
+		send(null, "/session/password", {
+			method: "POST",
+			body: { current_password: current, new_password: next },
+		}),
+
+	accounts: (signal?: AbortSignal) => read(null, "/accounts", contract.accounts, { signal }),
+
+	addAccount: (body: NewAccount) => read(null, "/accounts", contract.account, { method: "POST", body }),
+
+	changeAccount: (username: string, body: AccountChange) =>
+		read(null, `/accounts/${segment(username)}`, contract.account, { method: "PATCH", body }),
 
 	documents: (who: Identity, signal?: AbortSignal) => read(who, "/documents", contract.documents, { signal }),
 

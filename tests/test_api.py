@@ -125,6 +125,8 @@ def error(response) -> tuple[int, str]:  # noqa: ANN001
 def test_health_names_the_active_modes(client: TestClient) -> None:
     assert client.get("/api/health").json() == {
         "status": "ok",
+        "auth": "demo",
+        "needs_first_account": False,
         "judge": "rules",
         "retrieval": "keyword",
         "llm_configured": False,
