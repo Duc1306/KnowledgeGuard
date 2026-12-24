@@ -1,1 +1,87 @@
-# bugpilot
+# KnowledgeGuard
+
+KnowledgeGuard là một AI agent phát hiện mâu thuẫn và hướng dẫn lỗi thời trong tài liệu doanh nghiệp.
+
+Khi HR sửa một chính sách, sổ tay, FAQ và chatbot nội bộ có thể vẫn hướng dẫn theo quy định cũ. KnowledgeGuard nhận bản cập nhật, tìm các đoạn liên quan và đặt hai trích dẫn cạnh nhau. Chủ tài liệu quyết định cần sửa gì và tải bản sửa lên. Sau đó hệ thống quét lại và kiểm tra câu trả lời của chatbot.
+
+## Trạng thái
+
+Bản MVP chạy được trên máy với tài liệu HR tiếng Việt giả lập. Dự án chưa triển khai tại VSF.
+
+- Mặc định, bộ luật viết bằng code (`KG_JUDGE=rules`) đưa ra kết luận. Bộ luật không dùng LLM.
+- Trên 12 cặp thật, bộ luật đúng nhãn 2 cặp và bỏ sót 7 trong 9 cặp có vấn đề. Nó đọc được câu tiếng Việt nêu rõ nhóm và con số, không hiểu câu tiếng Anh hoặc câu diễn đạt tự do. Điểm 6/6 trên tập dev không phải độ chính xác thực tế, vì bộ luật được viết khi đã xem tập đó.
+- Phần gọi LLM đã có code và test bằng LLM giả, nhưng chưa chạy với LLM thật.
+- Trên tập giữ kín gồm 10 cặp, bộ luật đạt Recall 2/4 và Precision 2/4, thấp hơn tỷ lệ 80% mà PRD đặt cho cả bộ demo.
+- Đáp án của 25 cặp giả lập do AI soạn và đã được người phụ trách duyệt. Đáp án của 12 cặp thật chưa được duyệt.
+
+## Cài đặt
+
+Cần Python 3.12 và Node.js 22.6 trở lên. Chạy trong PowerShell tại thư mục gốc:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+npm --prefix web ci
+```
+
+## Chạy demo
+
+1. Mở cửa sổ thứ nhất và chạy API. `KG_TODAY` đặt ngày giả định cho demo.
+
+	```powershell
+	$env:KG_TODAY = "2027-01-04"
+	.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000
+	```
+
+2. Mở cửa sổ thứ hai và chạy giao diện.
+
+	```powershell
+	npm --prefix web run build
+	npm --prefix web run start
+	```
+
+3. Mở địa chỉ mà lệnh trên in ra. Nạp lại kho demo, tải `data/updates/dev/HR-02.md` lên, chọn ngày 04/01/2027 rồi quét.
+4. Mở cảnh báo của Handbook, duyệt, tải bản sửa về, tải lên lại rồi quét lại.
+
+Dữ liệu nằm trong `knowledgeguard.db`. Git bỏ qua file này.
+
+## Cấu hình
+
+| Biến | Mặc định | Ý nghĩa |
+|---|---|---|
+| `KG_JUDGE` | `rules` | `rules` dùng luật, `llm` dùng LLM và cần khóa của nhà cung cấp ở `KG_LLM` |
+| `KG_LLM` | `anthropic` | `anthropic` cần `ANTHROPIC_API_KEY`. `bedrock` cần `AWS_BEARER_TOKEN_BEDROCK` và `AWS_REGION` |
+| `KG_LLM_MODEL` | `claude-opus-5-6` | Tên model không kèm tiền tố, ví dụ `claude-opus-5-5` |
+| `KG_EMBEDDINGS` | `off` | `on` tìm kết hợp embedding, tải mô hình khoảng 1,1 GB ở lần đầu |
+| `KG_TODAY` | ngày thật | Ngày giả định, dạng `YYYY-MM-DD` |
+| `KG_DB` | `knowledgeguard.db` | Đường dẫn cơ sở dữ liệu |
+| `KG_MAX_USD`, `KG_MAX_CALLS`, `KG_MAX_SECONDS` | `1`, `60`, `300` | Giới hạn cho mỗi lượt dùng LLM |
+
+Khi có khóa của nhà cung cấp đang chọn, phần kiểm tra chatbot gọi dịch vụ trả phí, kể cả khi `KG_JUDGE=rules`.
+
+Khi dùng Amazon Bedrock:
+
+- Code gọi tuyến `global.`, nên AWS có thể xử lý dữ liệu ở vùng khác với `AWS_REGION`.
+- `claude-opus-5-6` yêu cầu tài khoản AWS bật lưu dữ liệu 30 ngày, trừ khi AWS hoặc Anthropic đã xác nhận miễn. Nếu không muốn bật, đặt `KG_LLM_MODEL=claude-opus-5-5`.
+- `KG_MAX_USD` tính theo bảng giá của Anthropic. Hóa đơn AWS có thể khác.
+
+## Kiểm tra
+
+```powershell
+.venv\Scripts\python -m pytest -q
+.venv\Scripts\ruff check src tests scripts
+.venv\Scripts\python scripts\check_dataset.py
+.venv\Scripts\python scripts\check_real_dataset.py
+.venv\Scripts\python scripts\eval_judge.py --judge rules
+.venv\Scripts\python scripts\eval_real.py
+```
+
+## Tài liệu
+
+- [Bàn giao](docs/BAN-GIAO.md): dự án đã làm đến đâu, còn thiếu gì và cần quyết định gì.
+- [PRD](PRD.md): bài toán, luồng xử lý, thiết kế MVP, tiêu chí nghiệm thu và kế hoạch 7 ngày.
+- [Kiến trúc MVP](docs/delivery-plan/architecture.md) và [hợp đồng API](docs/delivery-plan/api.md).
+- [Bộ dữ liệu đánh giá](eval/README.md): tài liệu, đáp án và cách chia tập.
+- [Tài liệu thiết kế](docs/delivery-plan/README.md): chương guide cần đọc theo từng phần việc.
+- [Bằng chứng nghiệm thu MVP](docs/evidence/MVP.md): phần đã đạt, chưa đạt và chưa chạy.
+- [Quy tắc làm việc cho AI assistant](docs/delivery-plan/AI-HANDOFF.md): cách nhận việc, kiểm chứng và bàn giao.

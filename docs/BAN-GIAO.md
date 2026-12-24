@@ -1,0 +1,204 @@
+# Bàn giao KnowledgeGuard, ngày 24/12/2026
+
+File này giúp bạn đọc lại và nắm được ba điều: dự án làm gì, đã làm đến đâu, còn thiếu gì. Muốn xem yêu cầu gốc, mở [PRD](../PRD.md).
+
+## 1. Tóm tắt
+
+- **Dự án làm gì.** Khi HR đổi một chính sách, KnowledgeGuard tìm những tài liệu khác vẫn ghi quy định cũ hoặc ghi trái với chính sách mới, rồi đưa cho người phụ trách duyệt và sửa.
+- **Đã có gì.** Một bản chạy được trên máy của bạn, có giao diện web, đi hết luồng tải chính sách, quét, duyệt, sửa và quét lại.
+- **Điểm yếu nhất.** Phần kết luận "có mâu thuẫn hay không" hiện là bộ luật viết bằng code. Nó làm tốt với câu tiếng Việt rõ ràng, nhưng chưa đủ tin cậy với tài liệu mới.
+- **Đang vướng gì.** Phần dùng AI (LLM) đã viết xong nhưng chưa chạy thật lần nào. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
+- **Rủi ro cần xử lý sớm.** Gần như toàn bộ dự án chưa được commit. Tất cả chỉ nằm trên máy này. Nếu hỏng ổ đĩa là mất.
+
+## 2. Dự án giải quyết việc gì
+
+Ví dụ dùng trong demo:
+
+1. Từ 01/01/2027, chính sách mới HR-02 giảm số ngày làm từ xa ở Hà Nội từ 2 xuống 1 ngày mỗi tuần.
+2. Sổ tay nhân viên vẫn ghi 2 ngày. FAQ Hà Nội ghi 3 ngày. FAQ Đà Nẵng ghi 2 ngày.
+3. HR tải HR-02 lên. Hệ thống đọc các tài liệu còn lại và gắn nhãn cho từng đoạn:
+
+| Đoạn | Nhãn | Lý do |
+|---|---|---|
+| Sổ tay ghi 2 ngày | Lỗi thời (`STALE`) | Đây là mức của chính sách cũ đã bị thay |
+| FAQ Hà Nội ghi 3 ngày | Mâu thuẫn (`CONFLICT`) | Cùng nhóm người nhưng khác cả mức cũ lẫn mức mới |
+| FAQ Đà Nẵng ghi 2 ngày | Không mâu thuẫn (`COMPATIBLE`) | Khác địa điểm |
+| Ghi chú onboarding "mỗi tuần được làm tại nhà 2 ngày" | Cần xác minh (`NEEDS_REVIEW`) | Không ghi áp dụng cho ai, ở đâu |
+
+4. Chủ sổ tay xem hai đoạn đặt cạnh nhau, duyệt, tải bản sửa về rồi tải lên lại. Hệ thống quét lại và đóng cảnh báo.
+
+Hệ thống không tự sửa tài liệu gốc. Con người luôn là người quyết định.
+
+## 3. Hệ thống chạy như thế nào
+
+```mermaid
+flowchart LR
+    A["Tải chính sách mới"] --> B["Tìm điều khoản đã đổi"]
+    B --> C["Tìm các đoạn liên quan trong kho"]
+    C --> D["Bộ phán đoán gắn nhãn"]
+    D --> E["Code kiểm tra trích dẫn và ngày hiệu lực"]
+    E --> F["Người phụ trách duyệt"]
+    F --> G["Tải bản sửa lên và quét lại"]
+```
+
+| Phần | Công nghệ | Vị trí |
+|---|---|---|
+| Xử lý và API | Python, FastAPI | `src/knowledgeguard/` |
+| Giao diện | Next.js | `web/` |
+| Lưu trữ | SQLite, một file trên máy | `knowledgeguard.db` |
+
+**Bộ phán đoán** có hai loại, chọn bằng biến `KG_JUDGE`:
+
+- `rules`: bộ luật viết bằng code, miễn phí, không cần mạng. Đây là mặc định và là loại duy nhất đã chạy thật.
+- `llm`: gọi Claude qua Anthropic hoặc Amazon Bedrock. Có tính phí. Mới thử với máy chủ giả.
+
+Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/architecture.md).
+
+## 4. Những việc đã làm
+
+### 4.1. Chức năng
+
+- **Kho tài liệu.** Đọc file Markdown và PDF có chữ (không đọc ảnh scan). Giữ mọi phiên bản cũ, không ghi đè.
+- **Quét khi chính sách đổi.** Tìm điều khoản được sửa, thêm hoặc bỏ, rồi tìm đoạn liên quan trong kho.
+- **Xét ngày hiệu lực.** Sổ tay ghi 2 ngày vẫn đúng vào 23/12/2026 và chỉ lỗi thời từ 01/01/2027. Bạn đổi được ngày kiểm tra trên màn hình.
+- **Trích dẫn hai bên.** Mỗi cảnh báo có hai đoạn nguyên văn. Nếu trích dẫn không khớp tài liệu lưu trữ, hệ thống khóa nút duyệt.
+- **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa, và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
+- **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
+- **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Hiện vai được chọn trên giao diện, chưa có đăng nhập thật.
+- **Che thông tin cá nhân.** Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi cho LLM.
+- **Kiểm tra chatbot.** Có 4 câu hỏi mẫu để chạy trước và sau khi sửa tài liệu. Chưa có khóa LLM nên hiện chỉ hiện được đoạn tìm thấy, chưa có câu trả lời.
+
+### 4.2. Giao diện
+
+Các màn hình gồm kho tài liệu, tải lên và quét, đối chiếu cảnh báo, và kiểm tra chatbot. Giao diện dùng được trên máy tính và điện thoại. Ảnh chụp mới nhất nằm trong `.audit/verify/`.
+
+### 4.3. Dữ liệu và đáp án
+
+| Bộ dữ liệu | Nội dung | Ai duyệt đáp án |
+|---|---|---|
+| 30 tài liệu giả lập, 25 cặp | Chia 15 cặp `dev` để phát triển và 10 cặp giữ kín để chấm cuối | Bạn đã duyệt đủ 25 cặp ngày 24/12/2026, không đổi nhãn nào |
+| 17 trích đoạn thật, 12 cặp | Handbook của GitLab và văn bản pháp luật Việt Nam | **Chưa ai duyệt** |
+
+### 4.4. Kiểm tra chất lượng code
+
+- Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
+- 528 test Python và 34 test giao diện đều đạt.
+- Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
+
+### 4.5. Tài liệu
+
+PRD, README, kiến trúc, hợp đồng API, quy tắc cho AI, bằng chứng nghiệm thu, ghi chép dữ liệu thật và file bàn giao này.
+
+## 5. Kết quả đo, đọc cho đúng
+
+Hai chỉ số chính:
+
+- **Recall**: trong các lỗi có thật, tìm ra được bao nhiêu.
+- **Precision**: trong các cảnh báo đưa ra, bao nhiêu cái đúng.
+
+Tất cả số dưới đây là của bộ luật, chưa phải của LLM.
+
+| Bộ dữ liệu | Recall | Precision | Đáng tin đến đâu |
+|---|---|---|---|
+| 15 cặp `dev` | 6/6 | 6/6 | Thấp. Bộ luật được viết khi đã xem bộ này |
+| 10 cặp giữ kín | 2/4 | 2/4 | Cao nhất hiện có, nhưng chỉ có 10 cặp |
+
+Trên 12 cặp thật, bộ luật gắn đúng nhãn 2 cặp và bỏ sót 7 trong 9 cặp có vấn đề. Cả 7 cặp đều là tiếng Anh, còn bộ luật chỉ có từ khóa tiếng Việt.
+
+**So với ngưỡng trong PRD.** PRD đặt mục tiêu tìm được ít nhất 8/10 lỗi và Precision ít nhất 80%, tính trên cả 10 lỗi của bộ demo. Cộng hai bộ lại thì được đúng 8/10 lỗi và 8/10 cảnh báo đúng, vừa chạm ngưỡng. Nhưng 6 trong 8 kết quả đúng đến từ bộ đã xem khi viết luật. Riêng bộ giữ kín chỉ đạt một nửa. Vì vậy **không nên nói với người khác rằng hệ thống đã đạt yêu cầu về độ chính xác**. Khi báo cáo, hãy nêu riêng từng bộ.
+
+**Bộ luật hay sai ở đâu:**
+
+- Câu tiếng Anh hoặc câu diễn đạt tự do.
+- Số viết bằng chữ như "năm trăm nghìn", hoặc cần quy đổi như "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần.
+- Hai con số gần nhau nhưng nói về hai việc khác nhau.
+- Đôi khi hỏi thừa khi hai câu chỉ khác cách viết.
+
+Số điện thoại hoặc số giấy tờ bị ngắt giữa chừng bằng xuống dòng có thể không được che.
+
+## 6. Những việc chưa làm
+
+Xếp theo thứ tự nên làm.
+
+| Việc | Vì sao cần | Đang chờ gì |
+|---|---|---|
+| Commit và đưa lên GitHub | Tránh mất dữ liệu | Bạn cho phép. Trước đó cần quyết định có đưa file CSV ở mục 7 lên không |
+| Chạy thử LLM trên 12 cặp thật và 15 cặp `dev` | Đây là hướng cải thiện độ chính xác chính | AWS mở Bedrock, hoặc bạn mua API của Anthropic |
+| So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | LLM |
+| Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | LLM |
+| Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
+| Duyệt nhãn 12 cặp thật | 5 cặp do AI tự suy luận | Bạn |
+| Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
+| Quay video hoặc tập demo 3 phút | Kịch bản có ở mục 9 của PRD | Bạn |
+| Đăng nhập thật | Bắt buộc trước khi dùng tài liệu nội bộ | Để sau MVP |
+
+Google Drive, SharePoint, đọc ảnh scan và gửi email nằm ngoài phạm vi MVP.
+
+## 7. Những việc cần bạn quyết định
+
+1. **Commit và push.** Bạn có muốn lưu lên GitHub `Duc1306/KnowledgeGuard` không? Hãy kiểm tra kho đó đang công khai hay riêng tư trước.
+2. **File `KnowledgeGuard-Phieu-duyet-25-cap.csv`** ở thư mục gốc chứa đáp án của bộ giữ kín. Kết quả duyệt đã được ghi vào `eval/answers/LABEL-REVIEW.md`, nên có thể chuyển file này ra ngoài dự án. Tôi chưa động vào vì đó là file của bạn.
+3. **LLM.** Tiếp tục chờ AWS hay mua API trực tiếp từ Anthropic (tối thiểu 5 USD)?
+4. **Tài liệu không ghi ai được xem** hiện mặc định ai cũng xem được. Bạn có muốn đổi thành mặc định ẩn không?
+5. **Hạn xử lý 5 ngày làm việc** và mục tiêu giảm 30% thời gian là số đề xuất. Cần người bên doanh nghiệp xác nhận.
+6. **Pháp lý.** Cần hỏi pháp chế về Luật Bảo vệ dữ liệu cá nhân 91/2025 trước khi gửi tài liệu thật cho LLM ở nước ngoài. Cần xem lại giấy phép nội dung GitLab nếu dùng cho mục đích thương mại.
+
+## 8. Tình trạng AWS Bedrock
+
+- Mọi model đều báo `ValidationException: Operation not allowed`, kể cả Amazon Nova. Nhiều khả năng AWS chặn ở mức tài khoản, vì CloudShell cũng báo tài khoản đang được xác minh.
+- Tài khoản ở gói Free, chỉ dùng được vùng Sydney (`ap-southeast-2`). Đừng nâng cấp gói chỉ để sửa lỗi này.
+- Bước tiếp theo là tạo case hỗ trợ loại **Account and billing**. Tính đến lúc viết file này, chưa rõ bạn đã gửi case hay chưa.
+- Khi AWS mở, thử lại trong playground trước. Sau đó tạo khóa Bedrock ở vùng Sydney và đặt bốn biến `KG_LLM=bedrock`, `KG_LLM_MODEL=claude-opus-5-5`, `AWS_REGION=ap-southeast-2` và `AWS_BEARER_TOKEN_BEDROCK`. Không gửi khóa vào khung chat.
+- Code gọi tuyến toàn cầu của Bedrock. Nếu tài khoản chỉ cho dùng tuyến Úc, cần sửa một dòng trong `llm_judge.py`.
+
+## 9. Tự chạy thử
+
+Mở PowerShell tại thư mục dự án.
+
+Cửa sổ thứ nhất chạy API:
+
+```powershell
+$env:KG_TODAY = "2027-01-04"
+.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000
+```
+
+Cửa sổ thứ hai chạy giao diện:
+
+```powershell
+npm --prefix web run build
+npm --prefix web run start
+```
+
+Mở địa chỉ mà cửa sổ thứ hai in ra, rồi làm theo thứ tự:
+
+1. Nạp lại kho demo.
+2. Tải `data/updates/dev/HR-02.md` lên, chọn ngày 04/01/2027 và quét.
+3. Mở cảnh báo của sổ tay và đọc hai đoạn đặt cạnh nhau.
+4. Đổi ngày về 23/12/2026 để thấy cảnh báo thay đổi.
+5. Duyệt, tải bản sửa về, tải lên lại rồi quét lại.
+
+Lệnh chạy test và chấm điểm nằm trong [README](../README.md).
+
+## 10. Mở phiên làm việc mới
+
+Gửi cho AI câu này:
+
+> Đọc `docs/BAN-GIAO.md` và `docs/delivery-plan/AI-HANDOFF.md`, chạy `git status`, rồi làm tiếp việc: (ghi việc bạn chọn ở mục 6).
+
+Những quy tắc phiên sau phải giữ:
+
+- Không commit, push hoặc gọi dịch vụ trả phí khi bạn chưa cho phép.
+- AI viết code không đọc `data/*/holdout/`, `eval/answers/holdout.jsonl`, `LABEL-REVIEW.md`, `HOLDOUT-RESULT.md` và file CSV ở mục 7.
+- Không sửa bộ luật theo các cặp sai của bộ giữ kín rồi chấm lại trên chính bộ đó.
+- Trả lời bạn bằng tiếng Việt.
+
+## 11. Nên đọc gì tiếp
+
+| Muốn biết | Mở file |
+|---|---|
+| Yêu cầu và kịch bản demo | [PRD](../PRD.md) |
+| Cài đặt, cấu hình | [README](../README.md) |
+| Kết quả từng tiêu chí | [Bằng chứng nghiệm thu MVP](evidence/MVP.md) |
+| Dữ liệu thật và những cặp cần duyệt | [Ghi chép dữ liệu thật](evidence/REAL-DATA.md) |
+| Cách code được tổ chức | [Kiến trúc MVP](delivery-plan/architecture.md) |
+| Chi tiết các cặp sai của bộ giữ kín | [Kết quả tập giữ kín](../eval/answers/HOLDOUT-RESULT.md) |

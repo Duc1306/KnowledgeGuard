@@ -1,0 +1,73 @@
+# Kiến trúc MVP
+
+Code nằm trong `src/knowledgeguard/` và `web/`. Phạm vi và quy tắc lấy từ [PRD](../../PRD.md).
+
+## Các thành phần
+
+```mermaid
+flowchart LR
+    UI["Next.js: kho, cảnh báo, đối chiếu, chatbot"] --> API["FastAPI"]
+    API --> ING["ingest: đọc và chia đoạn"]
+    ING --> DB[("SQLite")]
+    ING --> DIFF["diff: tìm điều khoản thay đổi"]
+    DIFF --> RET["retrieve: từ khóa và embedding"]
+    RET --> AG["agent: trích xuất và đối chiếu"]
+    AG -->|"thiếu phạm vi, tối đa 2 lượt"| RET
+    AG --> VER["verify: ngày, đơn vị, trích dẫn"]
+    VER --> DB
+    DB --> API
+    DB --> BOT["chatbot mẫu"]
+```
+
+| Module | Việc làm | Dùng LLM |
+|---|---|---|
+| `ingest.py` | Đọc Markdown và PDF có lớp văn bản, giữ nguyên văn từng đoạn | Không |
+| `store.py` | Lưu phiên bản, cảnh báo, quyết định và lượt chạy trong SQLite | Không |
+| `diff.py` | Tìm điều khoản đổi, thêm và bỏ | Không |
+| `retrieve.py` | Xếp hạng các đoạn liên quan cho mỗi điều khoản | Embedding tùy chọn, chạy trên máy |
+| `rules_judge.py` | Kết luận bằng luật, dùng cho demo ngoại tuyến | Không |
+| `rule_reader.py` | Đọc phạm vi, giá trị và thời hạn từ câu cho bộ luật | Không |
+| `stance.py` | Nhận ra bắt buộc trái với miễn, và "trước khi" trái với "sau khi" | Không |
+| `llm_judge.py` | Kết luận bằng LLM và phương án cơ sở, có giới hạn chi phí | Có |
+| `privacy.py` | Che dữ liệu cá nhân trước khi gửi cho LLM | Không |
+| `verify.py` | Kiểm tra trích dẫn, hiệu lực và bản sửa đề xuất | Không |
+| `pipeline.py` | Đọc ứng viên theo từng trang 5 đoạn, tối đa 50 đoạn mỗi điều khoản, và liệt kê phần chưa kiểm tra | Theo bộ phán đoán |
+| `chatbot.py` | Trả lời câu hỏi kiểm thử và lưu nguồn | Có |
+| `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
+
+## Dữ liệu lưu trong SQLite
+
+Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã cảnh báo được tính từ hai đoạn và ngày đối chiếu, nên quét lại không tạo cảnh báo trùng và không xóa quyết định của người duyệt.
+
+## Quyết định kiến trúc
+
+### ADR-001: Dùng Python thuần cho luồng xử lý
+
+- **Bối cảnh.** Luồng cố định, chỉ có một vòng lặp tìm thêm ngữ cảnh, tối đa hai lượt.
+- **Lựa chọn khác.** LangGraph phù hợp khi có nhiều nhánh hoặc cần dừng và chạy tiếp giữa chừng.
+- **Đề xuất.** Viết vòng lặp có giới hạn bằng Python. Việc duyệt diễn ra sau khi quét xong và trạng thái nằm trong SQLite, nên không cần checkpointer.
+- **Hệ quả.** Ít thư viện và dễ test. Xem lại quyết định này nếu số nhánh tăng.
+
+### ADR-002: Code kiểm tra trước khi lưu cảnh báo
+
+- **Bối cảnh.** LLM có thể bịa trích dẫn hoặc so sai ngày.
+- **Đề xuất.** `verify` so nguyên văn với `chunks.quote`, so khoảng hiệu lực với `as_of` và quy đổi đơn vị. Cảnh báo không khớp trích dẫn bị khóa duyệt.
+- **Hệ quả.** LLM không tự quyết định cảnh báo có hợp lệ hay không.
+
+### ADR-003: Next.js gọi API FastAPI
+
+- **Bối cảnh.** Người dùng yêu cầu giao diện Next.js. Màn hình đối chiếu cần thước thời gian kéo được và tô khác biệt trong câu, khó làm bằng Streamlit.
+- **Quyết định.** Phần xử lý giữ bằng Python và mở ra qua FastAPI theo [hợp đồng API](api.md). Giao diện nằm trong `web/`.
+- **Hệ quả.** Phải chạy hai tiến trình khi demo. Hướng thiết kế nằm trong skill `knowledgeguard-ui`.
+
+### ADR-004: Mặc định tìm bằng từ khóa, embedding là tùy chọn
+
+- **Bối cảnh.** PRD đề xuất kết hợp từ khóa và embedding. Trên tập `dev`, chỉ từ khóa đưa 14/14 đoạn cần tìm vào 5 kết quả đầu, kết hợp đạt 13/14 và chỉ embedding đạt 11/14.
+- **Quyết định.** Mặc định `KG_EMBEDDINGS=off`. Bật `on` khi cần tìm kết hợp, mô hình chiếm khoảng 1,1 GB.
+- **Hệ quả.** Từ khóa chỉ nhận ra cách nói khác khi có trong danh sách đồng nghĩa. Tập `dev` chỉ có 4 truy vấn và đã được xem khi viết luật, nên phải đo lại trên dữ liệu lớn hơn.
+- **Đo lại.** `python scripts/eval_retrieval.py`
+
+## Cần chốt
+
+- LLM được dùng và ngân sách gọi API. Code hiện mặc định `claude-opus-5-6`.
+- Giới hạn thời gian và chi phí cho mỗi lượt cập nhật.

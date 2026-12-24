@@ -1,0 +1,121 @@
+# Hợp đồng API
+
+FastAPI phục vụ giao diện Next.js trong `web/`. Mọi đường dẫn bắt đầu bằng `/api`. JSON dùng `snake_case`, ngày dạng `YYYY-MM-DD`, thời điểm dạng ISO 8601 UTC.
+
+Người dùng demo được gửi qua hai header `X-KG-User` và `X-KG-Role`. Tên có dấu được mã hóa bằng `encodeURIComponent`. Đây là cách minh họa quyền xem, chưa phải đăng nhập thật. Vai trò: `hr`, `doc_owner`, `ai_team`, `staff`.
+
+| Việc | Vai trò được làm |
+|---|---|
+| Xem danh sách tài liệu, cảnh báo và lượt chạy chatbot | Mọi vai trò, nội dung bị ẩn theo quyền xem |
+| Đối chiếu cảnh báo vào ngày khác (`evaluate`) | Mọi vai trò xem được các nguồn |
+| Tải tài liệu lên, quét, quét lại, chạy bộ câu hỏi chatbot, nạp lại kho demo | `hr`, `doc_owner`, `ai_team` |
+| Xác nhận nguồn chuẩn, quyết định cảnh báo, tải bản sửa | `hr`, `doc_owner` |
+
+Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong khoảng 1900-01-01 đến 2999-12-31.
+
+`doc_id` và `version` được mã hóa bằng `encodeURIComponent` khi nằm trong đường dẫn và có thể chứa dấu `/`.
+
+| Phương thức và đường dẫn | Đầu vào | Đầu ra |
+|---|---|---|
+| `GET /health` | | `{status, judge, retrieval, llm_configured, today}` |
+| `GET /documents` | | `Document[]` |
+| `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
+| `POST /documents` | multipart `file`, `authoritative` (`true` hoặc `false`) | `{document, kind, changed_clauses}`; `kind` là `new`, `new_version` hoặc `unchanged` |
+| `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
+| `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
+| `GET /alerts/{alert_id}` | | `Alert` |
+| `POST /alerts/{alert_id}/evaluate` | `{as_of}` | `Evaluation`, không lưu |
+| `POST /alerts/{alert_id}/decisions` | `{decision, note}` | `Alert` |
+| `GET /alerts/{alert_id}/fix` | | file Markdown dựng từ phiên bản mới nhất, đã áp dụng `proposed_text`, tăng số phiên bản và đặt ngày hiệu lực theo chính sách mới |
+| `POST /rescans` | `{doc_id, as_of}` | `{resolved: Alert[], remaining: Alert[]}` |
+| `POST /chat/runs` | `{as_of, stage}`; `stage` là `before` hoặc `after` | `ChatRun` |
+| `GET /chat/runs` | | `ChatRun[]`, mới nhất trước |
+| `POST /demo/reset` | | `{documents}`; nạp lại kho giả lập, xóa cảnh báo của kho demo |
+
+## Kiểu dữ liệu
+
+```ts
+type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
+type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
+
+type Document = {
+	doc_id: string; version: string; title: string; owner: string;
+	status: "published" | "archived";
+	effective_from: string; effective_to: string | null; supersedes: string | null;
+	versions: string[]; readable: boolean;
+};
+
+// Đoạn mà vai trò không được xem: quote là null và chỉ chunk_id, doc_id, owner có giá trị.
+// Các trường còn lại đều là null. chunk_id khi đó là mã thay thế, đổi mỗi lần khởi động máy chủ.
+type Passage = {
+	chunk_id: string; doc_id: string; version: string; title: string; owner: string;
+	locator: string; heading: string; quote: string | null;
+	status: "published" | "archived"; effective_from: string; effective_to: string | null;
+};
+
+type Decision = { decision: "approve" | "exception" | "verify"; decided_by: string; decided_at: string; note: string };
+
+type Alert = {
+	alert_id: string; label: Label; as_of: string; status: AlertStatus;
+	assignee: string; due_on: string; overdue: boolean; judge: string;
+	hidden: boolean;
+	reason: string | null; question: string | null; ask: string | null; proposed_text: string | null;
+	problems: string[]; can_approve: boolean;
+	source: Passage; target: Passage; superseded: Passage | null;
+	decisions: Decision[];
+};
+
+type Evaluation = { as_of: string; label: Label; reason: string; source: Passage; upcoming: string | null };
+
+type ScanResult = {
+	doc_id: string; as_of: string; judge: string; duration_ms: number; cost_usd: number | null;
+	alerts: Alert[];
+	compatible: { source: Passage; target: Passage; reason: string }[];
+	upcoming: { source: Passage; target: Passage; reason: string }[];
+	unchecked: { passage: Passage; reason: string }[];
+};
+
+type ChatAnswer = {
+	id: string; question: string; expected: string; expected_source: string | null;
+	retrieved: Passage[]; answer: string | null; cited: string[];
+	source_correct: boolean | null; error: string | null; hidden: boolean;
+};
+type ChatRun = { run_id: string; stage: "before" | "after"; as_of: string; model: string | null; created_at: string; answers: ChatAnswer[] };
+```
+
+`hidden` là `true` khi vai trò không được xem một trong hai nguồn điều khoản cũ mà nguồn thay thế, hoặc phiên bản chính sách đã bỏ điều khoản đó. Khi đó `reason`, `question`, `ask` và `proposed_text` đều là `null`, và cả hai đoạn được trả về như đoạn bị ẩn. `compatible`, `upcoming` và `unchecked` theo cùng quy tắc, `reason` được thay bằng câu báo bị ẩn.
+
+`unchecked` liệt kê điều khoản không được quét và đoạn liên quan chưa được đối chiếu, kèm lý do. Giao diện phải hiện danh sách này, vì "không có cảnh báo" không có nghĩa là đã kiểm tra hết.
+
+Lượt quét dùng phiên bản áp dụng vào `as_of` và các phiên bản sẽ áp dụng sau đó. Phiên bản có ngày hiệu lực muộn nhất được áp dụng, thứ tự tải lên chỉ dùng khi trùng ngày. Tài liệu bị thay thế không còn áp dụng, trừ khi tài liệu thay thế nó đã bị rút lại, tức là lưu trữ mà không ghi ngày kết thúc và không có bản nối tiếp. Mỗi điều khoản được đối chiếu với tối đa 50 đoạn.
+
+Khi người dùng đã đánh dấu ngoại lệ cho đúng hai đoạn văn đó, lượt quét sau giữ trạng thái `exception` và chép lại quyết định cũ vào `decisions`. Việc này áp dụng cho ngày đối chiếu khác và cho phiên bản mới còn giữ nguyên văn và tên mục, vì tên mục có thể nêu phạm vi. Quyết định đồng ý không được chép.
+
+Lượt quét lại không đóng cảnh báo vừa có người ghi quyết định trong lúc đối chiếu. Cảnh báo đó giữ quyết định của họ và không nằm trong `resolved`.
+
+Trong `ScanResult`, `upcoming` liệt kê các đoạn sẽ trái chính sách vào ngày chính sách mới, hoặc bản mới đã tải lên của tài liệu đích, bắt đầu có hiệu lực. Trong `Evaluation`, `upcoming` là phần giải thích của các đoạn đó, hoặc `null` khi không có.
+
+Bản mới của một tài liệu bị hạn chế, hoặc tài liệu thay thế nó, phải ghi `visible_to`. Để công khai, liệt kê đủ bốn vai trò. Tài liệu mới không ghi `visible_to` thì mọi vai trò đều xem được.
+
+Người duyệt tự xác nhận câu trả lời của chatbot đúng hay sai về nội dung. API chỉ tự chấm nguồn qua `source_correct`.
+
+`expected_source` luôn có dạng `"<mã tài liệu>, <vị trí>"`, ví dụ `"HR-02, Mục 2.1"`. Giá trị là `null` khi câu hỏi không có nguồn kỳ vọng. Khi vai trò không được xem tài liệu đó, giá trị chỉ còn mã tài liệu, ví dụ `"HR-02"`, và `expected` là câu báo bị ẩn.
+
+Trong `ChatAnswer`, `hidden` là `true` khi chatbot đã trả lời nhưng vai trò không được xem đủ các đoạn đã truy xuất. Khi đó `answer` và `error` đều là `null`. `error` khác `null` chỉ khi chatbot không trả lời được.
+
+## Lỗi
+
+Mọi lỗi trả về `{error: {code, message}}`. `message` là tiếng Việt và nêu cách xử lý.
+
+| Mã HTTP | `code` | Khi nào |
+|---|---|---|
+| 400 | `invalid_document` | File thiếu thông tin hoặc sai định dạng, tài liệu nối tiếp một tài liệu bị hạn chế mà không ghi `visible_to`, hoặc hai tài liệu khai báo thay thế lẫn nhau |
+| 403 | `forbidden` | Vai trò không được xem nguồn hoặc không được duyệt |
+| 404 | `not_found` | Không có tài liệu hoặc cảnh báo |
+| 409 | `version_conflict` | Cùng phiên bản nhưng khác nội dung |
+| 409 | `blocked` | Cảnh báo bị khóa duyệt vì trích dẫn không khớp |
+| 409 | `version_conflict` | Đoạn cần sửa đã đổi ở phiên bản mới hơn |
+| 422 | `invalid_request` | Dữ liệu gửi lên sai kiểu |
+| 500 | `internal` | Lỗi máy chủ, xem log |
+| 503 | `retrieval_unavailable` | Không tải được mô hình embedding |
+| 503 | `llm_not_configured` | Chức năng cần LLM nhưng chưa có khóa |
