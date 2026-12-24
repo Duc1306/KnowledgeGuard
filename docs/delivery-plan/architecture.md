@@ -97,7 +97,9 @@ Tài khoản và phiên đăng nhập nằm cùng file, trong hai bảng do `acc
   - Mật khẩu được băm bằng `hashlib.scrypt` với `n=2^14, r=8, p=5` và salt riêng. Mỗi lần băm dùng 16 MB. API chỉ băm tối đa hai mật khẩu cùng lúc để không hết bộ nhớ.
   - Một lớp chặn chung từ chối mọi yêu cầu chưa có phiên, kể cả đường dẫn được thêm sau này. Chỉ hai đường dẫn được mở là kiểm tra tình trạng và đăng nhập.
   - `SameSite=Strict` không chặn được trang ở cùng máy nhưng khác cổng, nên API còn so `Origin` với địa chỉ đang mở.
-- **Hệ quả.** Không cần thêm thư viện. Biện pháp chặn tạm có thể bị lợi dụng để khóa một người trong 15 phút. Khi đặt thêm máy chủ trung gian trước Next.js, máy chủ đó phải giữ nguyên header `Host`, nếu không mọi thay đổi bị từ chối. Đăng nhập qua `http` gửi mật khẩu không mã hóa trên mạng nội bộ, nên cần `https` khi dùng ngoài một máy.
+  - Kho đã có tài khoản không mở được ở chế độ `demo`. Nếu không, chỉ cần khởi động lại mà quên `KG_AUTH` là ai cũng thành HR.
+  - Mật khẩu do HR đặt chỉ dùng được cho lần đăng nhập đầu. Người dùng phải đổi trước khi xem kho, nên HR không biết mật khẩu đang dùng của ai.
+- **Hệ quả.** Không cần thêm thư viện. Biện pháp chặn tạm có thể bị lợi dụng để khóa một người trong 15 phút. HR gỡ được bằng cách đặt lại mật khẩu. Việc đang chạy của một tài khoản vẫn chạy nốt sau khi tài khoản đó bị khóa. Khi đặt thêm máy chủ trung gian trước Next.js, máy chủ đó phải giữ nguyên header `Host`, nếu không mọi thay đổi bị từ chối. Đăng nhập qua `http` gửi mật khẩu không mã hóa trên mạng nội bộ, nên cần `https` khi dùng ngoài một máy.
 
 ## Cần chốt
 

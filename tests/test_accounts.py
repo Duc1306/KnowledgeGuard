@@ -6,7 +6,8 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from itertools import islice
 from pathlib import Path
 
 import pytest
@@ -120,13 +121,15 @@ def test_every_route_needs_a_session(client: TestClient) -> None:
 def test_identity_comes_only_from_the_session(client: TestClient) -> None:
     log_in(client, "tu")
     who = client.get("/api/session", headers=AS_HR).json()
-    assert who == {"username": "tu", "display_name": "Lê Tú", "role": "staff", "active": True}
+    expected = {"username": "tu", "display_name": "Lê Tú", "role": "staff", "active": True}
+    assert who == {**expected, "must_change_password": False}
     scan = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}, headers=AS_HR)
     assert error(scan) == (403, "forbidden")
     assert error(client.get("/api/accounts", headers=AS_HR)) == (403, "forbidden")
 
 
-def test_decision_is_recorded_under_the_display_name(client: TestClient) -> None:
+def test_decisions_by_two_people_with_one_name_are_both_kept(client: TestClient) -> None:
+    client.app.state.accounts.update("minh", display_name="Nguyễn Thị Lan")
     log_in(client)
     for path in [*sorted((DATA / "docs/dev").glob("*.md")), DATA / "updates/dev/HR-02.md"]:
         files = {"file": (path.name, path.read_bytes(), "text/markdown")}
@@ -134,8 +137,11 @@ def test_decision_is_recorded_under_the_display_name(client: TestClient) -> None
     scanned = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}).json()
     alert_id = scanned["alerts"][0]["alert_id"]
     body = {"decision": "verify", "note": ""}
-    decided = client.post(f"/api/alerts/{alert_id}/decisions", json=body, headers=AS_HR).json()
-    assert [item["decided_by"] for item in decided["decisions"]] == ["Nguyễn Thị Lan"]
+    client.post(f"/api/alerts/{alert_id}/decisions", json=body, headers=AS_HR)
+    log_in(client, "minh")
+    decided = client.post(f"/api/alerts/{alert_id}/decisions", json=body).json()
+    names = [item["decided_by"] for item in decided["decisions"]]
+    assert names == ["Nguyễn Thị Lan (lan)", "Nguyễn Thị Lan (minh)"]
 
 
 def test_demo_reset_is_refused_with_login(client: TestClient) -> None:
@@ -190,6 +196,53 @@ def test_repeated_failures_are_blocked_then_released(
     assert log_in(client).status_code == 200
 
 
+def test_resetting_a_password_from_another_process_releases_the_block(client: TestClient, db: Path) -> None:
+    codes = [log_in(client, "lan", OTHER).status_code for _ in range(6)]
+    assert codes == [401] * 5 + [429]
+    command_line = Accounts(db)
+    command_line.update("lan", password="mật khẩu mới tinh")
+    command_line.close()
+    assert log_in(client, password="mật khẩu mới tinh").status_code == 200
+
+
+def test_waiting_logins_are_capped_so_the_server_keeps_answering(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    release, scrypt = threading.Event(), accounts.hashlib.scrypt
+
+    def stuck(password: bytes, **options: object) -> bytes:
+        assert release.wait(20)
+        return scrypt(password, **options)
+
+    monkeypatch.setattr(accounts.hashlib, "scrypt", stuck)
+    extra = 4
+    with ThreadPoolExecutor(accounts.MAX_WAITING_LOGINS + extra) as pool:
+        jobs = [
+            pool.submit(log_in, client, f"la{n}", OTHER) for n in range(accounts.MAX_WAITING_LOGINS + extra)
+        ]
+        refused = [job.result() for job in islice(as_completed(jobs, timeout=20), extra)]
+        release.set()
+    assert [error(response) for response in refused] == [(503, "busy")] * extra
+    assert [job.result().status_code for job in jobs].count(401) == accounts.MAX_WAITING_LOGINS
+
+
+def test_logging_in_again_ends_the_previous_session_of_this_browser(client: TestClient) -> None:
+    old = log_in(client).cookies["kg_session"]
+    log_in(client, "minh")
+    assert client.app.state.accounts.session(old) is None
+
+
+def test_demo_mode_refuses_a_database_that_has_accounts(db: Path, three_accounts: Path) -> None:
+    shutil.copy(three_accounts, db)
+    with pytest.raises(SettingsError, match="KG_AUTH=password"):
+        create_app(Settings.from_env({"KG_DB": str(db)}))
+
+
+def test_body_of_unknown_length_is_refused(client: TestClient) -> None:
+    sent = client.post("/api/session", content=iter([b"{", b"}"]))
+    assert error(sent) == (411, "length_required")
+
+
 def test_parallel_guesses_do_not_exceed_the_limit(client: TestClient) -> None:
     with ThreadPoolExecutor(12) as pool:
         codes = list(pool.map(lambda _: log_in(client, "lan", OTHER).status_code, range(12)))
@@ -229,7 +282,7 @@ def test_database_never_holds_a_usable_secret(client: TestClient, db: Path) -> N
     hashes = [row[0] for row in sqlite3.connect(db).execute("SELECT password_hash FROM accounts")]
     assert len(set(hashes)) == 3, "ba người cùng mật khẩu vẫn phải có ba giá trị băm khác nhau"
     shown = client.get("/api/accounts").text + client.get("/api/session").text
-    assert not any(value in shown for value in (*hashes, "scrypt", "password"))
+    assert not any(value in shown for value in (*hashes, PASSWORD, "scrypt", "password_hash"))
 
 
 def test_logout_ends_only_this_session(client: TestClient) -> None:
@@ -267,6 +320,28 @@ def test_changing_own_password(client: TestClient) -> None:
     assert error(other.get("/api/session")) == UNAUTHENTICATED
     assert error(log_in(client)) == UNAUTHENTICATED
     assert log_in(client, password=OTHER).status_code == 200
+
+
+@pytest.mark.parametrize("how", ["created", "reset"])
+def test_password_chosen_by_hr_must_be_changed_first(client: TestClient, how: str) -> None:
+    log_in(client)
+    if how == "created":
+        new = {"username": "mai", "display_name": "Mai", "role": "hr", "password": OTHER}
+        assert client.post("/api/accounts", json=new).json()["must_change_password"] is True
+    else:
+        assert client.patch("/api/accounts/minh", json={"password": OTHER}).status_code == 200
+    name = "mai" if how == "created" else "minh"
+    person = signed_in(client, name, OTHER)
+
+    assert person.get("/api/session").json()["must_change_password"] is True
+    for method, path in (("GET", "/api/documents"), ("GET", "/api/accounts"), ("POST", "/api/audits")):
+        assert error(person.request(method, path)) == (403, "password_change_required")
+    same = person.post("/api/session/password", json={"current_password": OTHER, "new_password": OTHER})
+    assert error(same) == (400, "invalid_account")
+    mine = "mật khẩu riêng của tôi"
+    changed = person.post("/api/session/password", json={"current_password": OTHER, "new_password": mine})
+    assert changed.status_code == 204
+    assert signed_in(client, name, mine).get("/api/documents").status_code == 200
 
 
 def test_guessing_the_current_password_is_throttled(client: TestClient) -> None:
@@ -321,6 +396,7 @@ def test_hr_manages_accounts(client: TestClient) -> None:
     log_in(client)
     new = {"username": "Mai.HN", "display_name": "Mai", "role": "doc_owner", "password": OTHER}
     created = {"username": "mai.hn", "display_name": "Mai", "role": "doc_owner", "active": True}
+    created["must_change_password"] = True
     assert client.post("/api/accounts", json=new).json() == created
     assert error(client.post("/api/accounts", json={**new, "username": "MAI.hn"})) == (409, "account_exists")
     assert [item["username"] for item in client.get("/api/accounts").json()] == [
@@ -342,6 +418,11 @@ def test_hr_manages_accounts(client: TestClient) -> None:
         {"display_name": "  "},
         {"display_name": "a\nb"},
         {"password": "123456789"},
+        {"password": "1234567890"},
+        {"password": "aaaaaaaaaaaa"},
+        {"password": "Qwertyuiop"},
+        {"username": "mai.hn", "password": "MAI.HN-2027"},
+        {"username": "minh", "password": "Minh123456"},
     ],
 )
 def test_bad_new_account_is_refused_without_echoing_the_password(client: TestClient, wrong: dict) -> None:
@@ -350,6 +431,15 @@ def test_bad_new_account_is_refused_without_echoing_the_password(client: TestCli
     response = client.post("/api/accounts", json=new)
     assert error(response) == (400, "invalid_account")
     assert new["password"] not in response.text
+
+
+def test_a_long_passphrase_may_contain_the_username(client: TestClient) -> None:
+    log_in(client)
+    new = {"username": "trong", "display_name": "Trong", "role": "staff"}
+    assert (
+        client.post("/api/accounts", json={**new, "password": "ánh trăng trong vườn khuya"}).status_code
+        == 200
+    )
 
 
 def test_only_hr_reaches_account_management(client: TestClient) -> None:
@@ -416,9 +506,6 @@ def test_existing_database_gains_login_and_keeps_its_documents(tmp_path: Path) -
         log_in(client)
         assert len(client.get("/api/documents").json()) == 15
     Store(path).close()
-    with TestClient(create_app(Settings(db=str(path))), headers=AS_HR) as demo:
-        assert demo.post("/api/demo/reset").status_code == 200
-    assert not Accounts(path).is_empty()
 
 
 def run_cli(db: Path, *args: str, password: str = PASSWORD) -> subprocess.CompletedProcess[str]:

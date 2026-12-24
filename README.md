@@ -49,22 +49,30 @@ Dữ liệu nằm trong `knowledgeguard.db`. Git bỏ qua file này.
 
 Bản demo cho mọi người tự chọn vai. Khi có người dùng thật, bật đăng nhập bằng tài khoản và mật khẩu.
 
-1. Tạo tài khoản HR đầu tiên tại thư mục gốc. Lệnh hỏi mật khẩu hai lần và không hiện chữ đang gõ. Mật khẩu cần ít nhất 10 ký tự.
+1. Chọn một file kho mới cho dữ liệu thật, tách khỏi kho demo. Đặt biến này trong mọi cửa sổ PowerShell chạy các bước sau.
+
+	```powershell
+	$env:KG_DB = "kho-that.db"
+	```
+
+2. Tạo tài khoản HR đầu tiên tại thư mục gốc. Lệnh hỏi mật khẩu hai lần và không hiện chữ đang gõ. Mật khẩu cần ít nhất 10 ký tự.
 
 	```powershell
 	.venv\Scripts\python -m knowledgeguard.accounts add lan --name "Nguyễn Thị Lan" --role hr
 	```
 
-2. Chạy API với `KG_AUTH=password`.
+3. Chạy API với `KG_AUTH=password`.
 
 	```powershell
 	$env:KG_AUTH = "password"
 	.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000
 	```
 
-3. Chạy giao diện như phần demo, rồi đăng nhập. HR thêm tài khoản cho người khác ở trang **Tài khoản**.
+4. Chạy giao diện như phần demo, rồi đăng nhập. HR thêm tài khoản cho người khác ở trang **Tài khoản**. Người được thêm phải đổi mật khẩu ở lần đăng nhập đầu tiên.
 
-Lệnh tạo tài khoản dùng kho ở `KG_DB` và in ra đường dẫn của kho. Nếu bạn đặt `KG_DB` cho API, hãy đặt cùng giá trị trước khi chạy lệnh. Lệnh không đọc file `.env`.
+Nên có ít nhất hai tài khoản HR để người này đặt lại mật khẩu được cho người kia. Kho đã có tài khoản không mở được ở chế độ demo.
+
+Lệnh tạo tài khoản in ra đường dẫn của kho đang dùng. Lệnh không đọc file `.env`.
 
 Nếu HR duy nhất quên mật khẩu, chạy `.venv\Scripts\python -m knowledgeguard.accounts reset-password lan`.
 

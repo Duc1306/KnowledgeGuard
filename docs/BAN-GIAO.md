@@ -1,4 +1,4 @@
-# Bàn giao KnowledgeGuard, ngày 24/12/2026
+# Bàn giao KnowledgeGuard, ngày 25/12/2026
 
 File này giúp bạn đọc lại và nắm được ba điều: dự án làm gì, đã làm đến đâu, còn thiếu gì. Muốn xem yêu cầu gốc, mở [PRD](../PRD.md).
 
@@ -8,7 +8,7 @@ File này giúp bạn đọc lại và nắm được ba điều: dự án làm 
 - **Đã có gì.** Một bản chạy được trên máy của bạn, có giao diện web, đi hết luồng tải chính sách, quét, duyệt, sửa và quét lại.
 - **Điểm yếu nhất.** Phần kết luận "có mâu thuẫn hay không" hiện là bộ luật viết bằng code. Nó làm tốt với câu tiếng Việt rõ ràng, nhưng chưa đủ tin cậy với tài liệu mới.
 - **Đang vướng gì.** Phần dùng AI (LLM) đã chạy thật bằng OpenAI, đúng 10/12 nhãn trên bộ thật theo đáp án đã duyệt (8/12 theo đáp án cũ), và đạt Recall 6/6, Precision 6/6 trên `dev` sau một lần sửa prompt theo bộ này. Chưa đo trên bộ giữ kín mới. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
-- **Đã lưu ở đâu.** Nhánh `main` đã được đẩy lên GitHub `Duc1306/KnowledgeGuard` ngày 24/12/2026.
+- **Đã lưu ở đâu.** Nhánh `main` đã được đẩy lên GitHub `Duc1306/KnowledgeGuard` ngày 25/12/2026.
 
 ## 2. Dự án giải quyết việc gì
 
@@ -58,15 +58,16 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 
 ### 4.1. Chức năng
 
-- **Kho tài liệu.** Đọc file Word (.docx), PDF có chữ và Markdown (không đọc ảnh scan). Với Word và PDF, người tải lên nhập mã, phiên bản, ngày hiệu lực và ai được xem. Giữ mọi phiên bản cũ, không ghi đè.
+- **Kho tài liệu.** Đọc file Word (.docx), PDF có chữ và Markdown (không đọc ảnh scan). Với Word và PDF, người tải lên nhập mã, phiên bản, ngày hiệu lực và ai được xem. Giữ mọi phiên bản cũ, không ghi đè. Chọn được nhiều file một lần rồi điền thông tin lần lượt từng file.
 - **Quét khi chính sách đổi.** Tìm điều khoản được sửa, thêm hoặc bỏ, rồi tìm đoạn liên quan trong kho.
-- **Rà soát toàn kho.** Tìm các đoạn đang trái nhau giữa những tài liệu có sẵn mà không cần tải file mới. Khi chưa ai xác nhận bên nào là nguồn chuẩn, cảnh báo nói rõ điều đó và giao cho cả hai người phụ trách.
+- **Rà soát toàn kho.** Tìm các đoạn đang trái nhau giữa những tài liệu có sẵn mà không cần tải file mới. Khi chưa ai xác nhận bên nào là nguồn chuẩn, cảnh báo nói rõ điều đó và giao cho cả hai người phụ trách. Với LLM, lượt rà soát dừng khi hết ngân sách. Bấm lại thì hệ thống làm tiếp phần còn lại mà không trả tiền lần nữa cho phần đã xong.
+- **Xác nhận nguồn chuẩn sau.** Mở một tài liệu trong kho để xác nhận hoặc bỏ xác nhận nó là nguồn chuẩn. Lượt đối chiếu sau sẽ dùng thông tin này.
 - **Xét ngày hiệu lực.** Sổ tay ghi 2 ngày vẫn đúng vào 23/12/2026 và chỉ lỗi thời từ 01/01/2027. Bạn đổi được ngày kiểm tra trên màn hình.
 - **Trích dẫn hai bên.** Mỗi cảnh báo có hai đoạn nguyên văn. Nếu trích dẫn không khớp tài liệu lưu trữ, hệ thống khóa nút duyệt.
 - **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa, và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
 - **Tổng quan và báo cáo.** Màn hình Tổng quan cho biết ai còn bao nhiêu việc và việc nào quá hạn. HR, chủ tài liệu và nhóm AI tải được báo cáo Word để gửi quản lý. Báo cáo không chứa nội dung mà người tải không được xem.
 - **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
-- **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Bản demo cho tự chọn vai. Khi đặt `KG_AUTH=password`, mỗi người đăng nhập bằng tài khoản riêng và HR quản lý tài khoản. Cách bật nằm trong [README](../README.md#chạy-với-đăng-nhập).
+- **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Bản demo cho tự chọn vai. Khi đặt `KG_AUTH=password`, mỗi người đăng nhập bằng tài khoản riêng và HR quản lý tài khoản. Mật khẩu do HR đặt phải được đổi ở lần đăng nhập đầu. Cách bật nằm trong [README](../README.md#chạy-với-đăng-nhập).
 - **Che thông tin cá nhân.** Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi cho LLM.
 - **Kiểm tra chatbot.** Có 4 câu hỏi mẫu để chạy trước và sau khi sửa tài liệu. Đã chạy bằng OpenAI ngày 24/12/2026. Khi hai tài liệu trái nhau, chatbot trả lời theo nguồn chuẩn đã được xác nhận và báo tài liệu nào ghi khác. Phụ lục dành riêng cho nhóm của người hỏi được ưu tiên hơn quy định chung. Nếu không có khóa LLM, màn hình chỉ hiện các đoạn tìm thấy.
 
@@ -84,7 +85,8 @@ Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, rà so
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 684 test Python và 49 test giao diện đều đạt.
+- 708 test Python và 50 test giao diện đều đạt.
+- Phần đăng nhập được soi bảo mật riêng. Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác đã sửa, trừ những giới hạn ghi trong [ADR-006](delivery-plan/architecture.md).
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 
 ### 4.5. Tài liệu
@@ -200,5 +202,6 @@ Những quy tắc phiên sau phải giữ:
 | Cài đặt, cấu hình | [README](../README.md) |
 | Kết quả từng tiêu chí | [Bằng chứng nghiệm thu MVP](evidence/MVP.md) |
 | Dữ liệu thật và kết quả duyệt 12 cặp | [Ghi chép dữ liệu thật](evidence/REAL-DATA.md) |
+| Các dự án và bài báo đã tham khảo | [Nguồn tham khảo](evidence/THAM-KHAO.md) |
 | Cách code được tổ chức | [Kiến trúc MVP](delivery-plan/architecture.md) |
 | Chi tiết các cặp sai của bộ giữ kín | [Kết quả tập giữ kín](../eval/answers/HOLDOUT-RESULT.md) |

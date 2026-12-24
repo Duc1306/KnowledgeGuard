@@ -91,7 +91,9 @@ def _viewer(
 ) -> Viewer:
     if _service(request).settings.auth == "password":
         account = accounts_api.current_account(request)
-        return Viewer(account.display_name, account.role, "Liên hệ HR nếu bạn cần quyền này.")
+        # Tên hiển thị có thể trùng, nên lịch sử quyết định ghi thêm tên đăng nhập.
+        name = f"{account.display_name} ({account.username})"
+        return Viewer(name, account.role, "Liên hệ HR nếu bạn cần quyền này.")
     if x_kg_role not in set(Role):
         raise _forbidden(f"Thiếu header X-KG-Role hợp lệ. Dùng một trong {', '.join(Role)}.")
     return Viewer(unquote(x_kg_user).strip(), Role(x_kg_role))
@@ -838,6 +840,10 @@ def _limit_request_size(app: FastAPI, limit: int) -> None:
     @app.middleware("http")
     async def check_length(request: Request, call_next: Any) -> Response:
         length = request.headers.get("content-length", "")
+        if not length and "transfer-encoding" in request.headers:
+            return _failure(
+                411, "length_required", "Yêu cầu không ghi độ dài nên bị từ chối. Gửi lại cả file."
+            )
         if length.isdigit() and int(length) > limit + MULTIPART_OVERHEAD:
             error = _too_large(limit)
             return _failure(error.status, error.code, error.message)
@@ -873,9 +879,20 @@ def create_app(settings: Settings, client: LLMClient | None = None) -> FastAPI:
     embedder = _load_embedder(settings)
     try:
         store = Store(settings.db)
-        accounts = Accounts(settings.db) if settings.auth == "password" else None
+        accounts = Accounts(settings.db)
     except sqlite3.OperationalError as error:
         raise SettingsError(f"Không mở được kho KG_DB={settings.db}: {error}") from error
+    if settings.auth == "demo":
+        # Quên đặt KG_AUTH thì không được mở kho thật cho bất kỳ ai tự chọn vai.
+        is_real = not accounts.is_empty()
+        accounts.close()
+        accounts = None
+        if is_real:
+            store.close()
+            raise SettingsError(
+                f"Kho {settings.db} đã có tài khoản đăng nhập nên không mở được ở chế độ demo."
+                " Đặt KG_AUTH=password, hoặc đặt KG_DB sang một file khác để chạy thử."
+            )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:

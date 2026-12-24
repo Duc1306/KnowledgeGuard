@@ -43,6 +43,9 @@ export function PasswordScreen() {
 				</Notice>
 			) : (
 				<form method="post" className={styles.form} noValidate onSubmit={(event) => void change(event)}>
+					{identity.mustChangePassword ? (
+						<p>Mật khẩu bạn vừa dùng do HR đặt. Hãy đổi sang mật khẩu chỉ mình bạn biết rồi mới dùng tiếp.</p>
+					) : null}
 					<p>Sau khi đổi, bạn cần đăng nhập lại trên mọi thiết bị.</p>
 					{/* Trình quản lý mật khẩu cần ô này để biết lưu cho tài khoản nào. */}
 					<input type="text" name="username" autoComplete="username" value={identity.id} readOnly hidden />

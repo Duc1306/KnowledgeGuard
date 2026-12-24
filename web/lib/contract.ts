@@ -38,7 +38,13 @@ export const health = object({
 });
 export type Health = Decoded<typeof health>;
 
-export const account = object({ username: string, display_name: string, role, active: boolean });
+export const account = object({
+	username: string,
+	display_name: string,
+	role,
+	active: boolean,
+	must_change_password: boolean,
+});
 export type Account = Decoded<typeof account>;
 export const accounts = array(account);
 

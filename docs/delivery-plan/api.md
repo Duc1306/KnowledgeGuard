@@ -42,7 +42,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 
 ## Đăng nhập
 
-Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_AUTH=demo`, chúng trả 404.
+Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_AUTH=demo`, chúng trả 404. API cũng từ chối khởi động ở chế độ `demo` khi kho đã có tài khoản, để quên một biến môi trường không mở kho thật cho mọi người.
 
 | Phương thức và đường dẫn | Đầu vào | Đầu ra |
 |---|---|---|
@@ -56,18 +56,21 @@ Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_A
 
 - Mọi đường dẫn đều trả 401 khi chưa có phiên, trừ `GET /health` và `POST /session`.
 - Phiên hết hạn sau 12 giờ. Đổi mật khẩu, đổi vai trò hoặc khóa tài khoản sẽ kết thúc mọi phiên của tài khoản đó.
-- Tên đăng nhập không phân biệt chữ hoa và chữ thường. Mật khẩu cần từ 10 đến 200 ký tự.
-- Nhập sai 5 lần trong 15 phút thì tên đăng nhập đó bị chặn tạm. Bộ đếm nằm trong bộ nhớ, nên khởi động lại API sẽ xóa nó.
+- Tên đăng nhập không phân biệt chữ hoa và chữ thường. Mật khẩu cần từ 10 đến 200 ký tự. Dãy phím liền nhau, một ký tự lặp lại hoặc tên đăng nhập kèm vài ký tự bị từ chối.
+- `must_change_password` là `true` khi mật khẩu do HR đặt qua `POST /accounts` hoặc `PATCH`. Khi đó tài khoản chỉ gọi được `GET /session`, `DELETE /session` và `POST /session/password`. Đường dẫn khác trả 403 `password_change_required`. Mật khẩu mới phải khác mật khẩu đang dùng.
+- Đăng nhập lại trên cùng trình duyệt sẽ kết thúc phiên cũ của trình duyệt đó.
+- Nhập sai 5 lần trong 15 phút thì tên đăng nhập đó bị chặn tạm. Bộ đếm nằm trong bộ nhớ, nên khởi động lại API sẽ xóa nó. Đặt lại mật khẩu, kể cả bằng dòng lệnh, cũng bắt đầu đếm lại.
+- Tối đa 16 lượt đăng nhập được chờ cùng lúc. Lượt thừa nhận 503 `busy`, nhờ đó người đã đăng nhập vẫn dùng được khi có người gửi dồn dập.
 - Yêu cầu khác `GET` bị từ chối khi header `Origin` không khớp địa chỉ người dùng đang mở. API so với `X-Forwarded-Host` do Next.js ghi, hoặc với `Host` khi được gọi thẳng.
 - API không cho khóa hoặc đổi vai trò tài khoản HR cuối cùng còn dùng được.
 - HR không đặt lại được mật khẩu của chính mình qua `PATCH`. Họ dùng `POST /session/password`, vì đường dẫn này hỏi mật khẩu hiện tại.
-- `decided_by` của quyết định là tên hiển thị của tài khoản.
+- `decided_by` của quyết định là tên hiển thị kèm tên đăng nhập, ví dụ `Nguyễn Thị Lan (lan)`, vì hai người có thể trùng tên.
 
 ## Kiểu dữ liệu
 
 ```ts
 type Role = "hr" | "doc_owner" | "ai_team" | "staff";
-type Account = { username: string; display_name: string; role: Role; active: boolean };
+type Account = { username: string; display_name: string; role: Role; active: boolean; must_change_password: boolean };
 
 type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
 type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
@@ -179,6 +182,7 @@ Mọi lỗi trả về `{error: {code, message}}`. `message` là tiếng Việt 
 | 400 | `wrong_password` | Mật khẩu hiện tại không đúng khi đổi mật khẩu |
 | 401 | `unauthenticated` | Chưa đăng nhập, phiên đã hết hạn hoặc đăng nhập sai |
 | 403 | `forbidden` | Vai trò không được xem nguồn hoặc không được duyệt |
+| 403 | `password_change_required` | Tài khoản còn dùng mật khẩu do HR đặt |
 | 403 | `wrong_origin` | Yêu cầu thay đổi dữ liệu đến từ một trang khác |
 | 404 | `not_found` | Không có tài liệu hoặc cảnh báo |
 | 409 | `version_conflict` | Cùng phiên bản nhưng khác nội dung |
@@ -186,8 +190,10 @@ Mọi lỗi trả về `{error: {code, message}}`. `message` là tiếng Việt 
 | 409 | `last_hr` | Thay đổi làm mất tài khoản HR cuối cùng còn dùng được |
 | 409 | `blocked` | Cảnh báo bị khóa duyệt vì trích dẫn không khớp |
 | 409 | `version_conflict` | Đoạn cần sửa đã đổi ở phiên bản mới hơn |
+| 411 | `length_required` | Yêu cầu không ghi `Content-Length` |
 | 422 | `invalid_request` | Dữ liệu gửi lên sai kiểu |
 | 429 | `too_many_attempts` | Nhập sai mật khẩu 5 lần trong 15 phút |
 | 500 | `internal` | Lỗi máy chủ, xem log |
+| 503 | `busy` | Quá nhiều lượt đăng nhập cùng lúc |
 | 503 | `retrieval_unavailable` | Không tải được mô hình embedding |
 | 503 | `llm_not_configured` | Chức năng cần LLM nhưng chưa có khóa |

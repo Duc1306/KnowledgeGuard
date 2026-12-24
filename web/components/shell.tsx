@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
 import { IDENTITIES, ROLE_NAMES, type Identity } from "@/lib/identity";
 import { LOGIN_PATH, openFresh } from "@/lib/return-path";
+import { PasswordScreen } from "./account/password-screen";
 import { IdentityProvider, selectIdentity, useAccess } from "./identity-context";
 import { ErrorNotice, Loading } from "./notice";
 import { toApiError } from "./use-resource";
@@ -48,7 +49,9 @@ export function Shell({ children }: { children: ReactNode }) {
 				)}
 			</header>
 			<main id="noi-dung" tabIndex={-1} className={styles.main}>
-				{isLogin || identity !== null ? (
+				{identity?.mustChangePassword ? (
+					<PasswordScreen />
+				) : isLogin || identity !== null ? (
 					children
 				) : error === null ? (
 					<Loading>Đang mở KnowledgeGuard…</Loading>
@@ -62,7 +65,8 @@ export function Shell({ children }: { children: ReactNode }) {
 	);
 }
 
-function pagesFor({ demo, role }: Identity) {
+function pagesFor({ demo, role, mustChangePassword }: Identity) {
+	if (mustChangePassword) return [];
 	return !demo && role === "hr" ? [...PAGES, { href: "/tai-khoan", name: "Tài khoản" }] : PAGES;
 }
 
@@ -93,7 +97,7 @@ function SignedIn({ identity }: { identity: Identity }) {
 			<p>
 				<strong>{identity.user}</strong> ({ROLE_NAMES[identity.role]})
 			</p>
-			<Link href="/doi-mat-khau">Đổi mật khẩu</Link>
+			{identity.mustChangePassword ? null : <Link href="/doi-mat-khau">Đổi mật khẩu</Link>}
 			<button type="button" onClick={() => void logOut()}>
 				Đăng xuất
 			</button>

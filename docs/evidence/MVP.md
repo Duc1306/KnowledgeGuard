@@ -21,6 +21,8 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | So sánh agent với cách hỏi LLM một lần trên tập `dev` | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng bộ truy xuất và cách chấm như `scripts/eval_judge.py --judge baseline`, 50 lần gọi, 0,18 USD | Hỏi một lần: Recall 3/6, Precision 3/6, xác minh 3/3. Agent trước khi sửa prompt: 6/6, 6/7, 2/3. Xem mục So sánh | Đã có báo cáo PRD yêu cầu. Chỉ có 15 cặp, mỗi phiên bản chạy một lần |
 | Chatbot bằng LLM, trước và sau khi sửa tài liệu | Ngày 24/12/2026 với `gpt-6.2-sol`, 4 câu trong `eval/chatbot_questions.jsonl`, chạy qua `chatbot.run_questions` | Lần 3: cả 4 câu đúng kỳ vọng, trước và sau khi sửa tài liệu. Hai lần đầu chưa đạt. Xem mục Chatbot | Đạt trên 4 câu này. Không phải số đo độc lập, vì prompt đã sửa theo chính 4 câu |
 | Chatbot bằng LLM, 10 câu mới do người phụ trách soạn | Ngày 24/12/2026 với `gpt-6.2-sol`, AI viết code chưa xem nội dung trước khi chấm. Người phụ trách chấm trên phiếu | Đúng 7/10, đúng một phần 2/10, sai 1/10, giống nhau trước và sau khi sửa tài liệu. Dẫn đúng nguồn 8/8 | Tham khảo, chỉ có 10 câu. PRD không đặt ngưỡng cho chatbot |
+| Rà soát toàn kho bằng LLM trên tài liệu `dev` | Ngày 25/12/2026 với `gpt-6.2-sol`, ngày đối chiếu 04/01/2027, chạy hai lượt liên tiếp | Hai lượt so được 33/96 cặp liên quan rồi dừng vì hết ngân sách. Có 3 cảnh báo `CONFLICT` và 11 `NEEDS_REVIEW`. Xem mục Rà soát | Chạy được và chạy tiếp được. Chưa có đáp án để tính Recall, Precision |
+| Đăng nhập, phân quyền, đổi mật khẩu lần đầu | `verify.mjs`, `tests/test_accounts.py`, một lượt soi bảo mật do AI không viết phần này thực hiện | Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác tìm thấy đã sửa, trừ giới hạn ở mục dưới | Đạt trên một máy, chưa thử qua `https` |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
@@ -92,16 +94,35 @@ Người phụ trách soạn câu hỏi và đáp án. Prompt đã chốt ở co
 
 Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 câu khớp đáp án. AI viết code tự đối chiếu, người phụ trách chưa chấm. Hai lượt chạy lại tốn khoảng 0,09 USD: lượt đầu chỉ sửa prompt, M03 vẫn kể thừa phụ lục, nên có thêm phần tên tài liệu. Bảy câu còn lại của bộ mới cũng được chạy lại với bản này ở cả hai trạng thái, tốn khoảng 0,04 USD. Người phụ trách chấm đúng 7/7, nên bản sửa không làm hỏng câu nào. AI viết code vẫn chưa đọc nội dung bảy câu đó. **Điểm độc lập vẫn là 7/10**, vì bản sửa dựa trên ba câu của chính bộ này. Muốn có điểm mới cần câu hỏi mới.
 
+## Rà soát toàn kho bằng LLM
+
+Kho gồm tài liệu `dev`, chưa ai xác nhận nguồn chuẩn. Mỗi lượt có trần 40 lần gọi và 0,30 USD.
+
+| | Lượt 1 | Lượt 2 |
+|---|---|---|
+| Cặp đã so, cộng dồn | 15/96 | 33/96 |
+| Lần gọi LLM trong lượt | 26 | 28 |
+| Chi phí của lượt | 0,130 USD | 0,129 USD |
+| Thời gian của lượt | 97 giây | 88 giây |
+| Cảnh báo, cộng dồn | 3 `CONFLICT`, 6 `NEEDS_REVIEW` | 3 `CONFLICT`, 11 `NEEDS_REVIEW` |
+
+- **Chạy tiếp.** Lượt 2 không trả tiền lại cho 15 cặp của lượt 1.
+- **Vì sao dừng sớm.** Trước mỗi lần gọi, hệ thống giữ chỗ cho chi phí cao nhất có thể xảy ra. Vì vậy lượt chạy dừng khi mới tiêu khoảng 0,13 USD trong trần 0,30 USD.
+- **Ước tính.** Theo tốc độ này, so hết 96 cặp cần khoảng 0,75 USD. Đây là ước tính, chưa chạy đủ.
+- **Hỏi lại nhiều.** 8 trong 11 cảnh báo `NEEDS_REVIEW` liên quan đến hai ghi chú onboarding không nêu áp dụng cho ai. Sửa hai ghi chú này sẽ bớt được phần lớn việc phải xem.
+
 ## Thay đổi và cách chạy lại
 
 - Cài đặt và chạy: xem [README](../../README.md).
 - Test: `python -m pytest -q`, `ruff check .`, và `npm run typecheck`, `npm run lint`, `npm test` trong `web/`.
 - Đi hết demo trên trình duyệt: `npm --prefix web run build`, rồi `node .claude/skills/verify/scripts/verify.mjs <thư mục>`. Script dùng cơ sở dữ liệu tạm và lưu ảnh vào thư mục đó.
-- Phần thật: FastAPI, SQLite, giao diện, bộ luật, tìm kiếm từ khóa. Phần giả lập: 30 tài liệu HR, vai người dùng gửi qua header, LLM trong test.
+- Phần thật: FastAPI, SQLite, giao diện, bộ luật, tìm kiếm từ khóa. Phần giả lập: 30 tài liệu HR, vai người dùng gửi qua header ở chế độ demo, LLM trong test.
 
 ## Giới hạn đã biết
 
 - Bộ luật không đọc được số hàng trăm viết bằng chữ ("năm trăm nghìn"), không quy đổi "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần, và không coi "miễn phí" là trái với một mức phí. Phần lớn các ca này được chuyển người xác minh.
+- Rà soát vào ngày khác tạo cảnh báo mới cho cặp đã được đồng ý mà tài liệu chưa sửa, và phải trả tiền LLM lại.
+- Kho chưa ghi ai là người xác nhận nguồn chuẩn.
 - Bộ luật có thể bỏ sót khi một bên nêu tần suất cụ thể còn bên kia chỉ viết "thường xuyên".
 - Bộ luật đôi khi hỏi thừa khi hai câu chỉ khác cách diễn đạt.
 - Số điện thoại hoặc giấy tờ bị ngắt giữa chừng bằng xuống dòng có thể không được che.
@@ -110,4 +131,4 @@ Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 c
 
 - Soạn tập giữ kín mới trước lần cải tiến tiếp theo. Tập hiện tại đã được xem kết quả với bộ luật.
 - Chọn LLM và ngân sách. Một lượt quét tập dev gọi bộ đối chiếu 13 đến 22 lần cho mỗi chính sách, giới hạn mặc định là 60 lần.
-- Thay header vai người dùng bằng đăng nhập thật trước khi dùng với tài liệu nội bộ.
+- Chạy qua `https` trước khi cho người dùng mở từ máy khác.

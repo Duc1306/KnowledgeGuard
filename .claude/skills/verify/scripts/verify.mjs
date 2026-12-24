@@ -64,7 +64,9 @@ try {
 	await requireFree(API_PORT);
 	await requireFree(WEB_PORT);
 
-	const env = { ...process.env, KG_DB: join(scratch, "verify.db"), KG_TODAY: "2027-01-04" };
+	// Luôn chạy mã nguồn cạnh script, kể cả khi môi trường Python cài bản ở thư mục khác.
+	const source = { PYTHONPATH: join(ROOT, "src") };
+	const env = { ...process.env, ...source, KG_DB: join(scratch, "verify.db"), KG_TODAY: "2027-01-04" };
 	Object.assign(env, { KG_JUDGE: "rules", KG_EMBEDDINGS: "off", PYTHONUTF8: "1" });
 	// Không có khóa thì phần chatbot không thể gọi dịch vụ trả phí.
 	delete env.ANTHROPIC_API_KEY;
@@ -313,6 +315,17 @@ try {
 	await page.waitForURL(/dang-nhap/);
 	await page.getByLabel("Tên đăng nhập").fill("minh");
 	await page.getByLabel("Mật khẩu", { exact: true }).fill("một mật khẩu khác");
+	await click("button", "Đăng nhập");
+	await see("Mật khẩu bạn vừa dùng do HR đặt");
+	assert.equal(await page.getByRole("link", { name: "Hàng chờ" }).count(), 0);
+	await shot("doi-mat-khau-lan-dau");
+	await page.getByLabel("Mật khẩu hiện tại", { exact: true }).fill("một mật khẩu khác");
+	await page.getByLabel("Mật khẩu mới", { exact: true }).fill("mật khẩu riêng của minh họa");
+	await page.getByLabel("Nhập lại mật khẩu mới", { exact: true }).fill("mật khẩu riêng của minh họa");
+	await page.locator("form button[type=submit]").first().click();
+	await page.waitForURL(/dang-nhap/);
+	await page.getByLabel("Tên đăng nhập").fill("minh");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill("mật khẩu riêng của minh họa");
 	await click("button", "Đăng nhập");
 	await see("Người xem thử");
 	assert.equal(await page.getByRole("link", { name: "Tài khoản" }).count(), 0);

@@ -21,9 +21,14 @@ STATUS: dict[ErrorCode, int] = {
     "account_exists": 409,
     "last_hr": 409,
     "not_found": 404,
+    "busy": 503,
 }
 # Mọi đường dẫn khác, kể cả đường dẫn được thêm sau này, đều cần phiên đăng nhập.
 OPEN_ROUTES = frozenset({("GET", "/api/health"), ("POST", "/api/session")})
+# Người đang dùng mật khẩu do HR đặt chỉ xem được mình là ai, đổi mật khẩu và đăng xuất.
+FIRST_LOGIN_ROUTES = frozenset(
+    {("GET", "/api/session"), ("DELETE", "/api/session"), ("POST", "/api/session/password")}
+)
 
 Password = Annotated[SecretStr, Field(max_length=1000)]
 
@@ -76,6 +81,8 @@ router = APIRouter(prefix="/api")
 @router.post("/session")
 def log_in(body: LoginRequest, request: Request, accounts: AccountsDep) -> JSONResponse:
     token, account = accounts.login(body.username, body.password.get_secret_value())
+    if previous := request.cookies.get(COOKIE):
+        accounts.logout(previous)
     response = JSONResponse(asdict(account))
     response.set_cookie(
         COOKIE,
@@ -116,7 +123,7 @@ def list_accounts(_: HrDep, accounts: AccountsDep) -> list[dict[str, Any]]:
 @router.post("/accounts")
 def add_account(body: NewAccount, _: HrDep, accounts: AccountsDep) -> dict[str, Any]:
     password = body.password.get_secret_value()
-    return asdict(accounts.add(body.username, body.display_name, body.role, password))
+    return asdict(accounts.add(body.username, body.display_name, body.role, password, temporary=True))
 
 
 @router.patch("/accounts/{username}")
@@ -131,6 +138,7 @@ def change_account(username: str, body: AccountChange, hr: HrDep, accounts: Acco
         role=body.role,
         active=body.active,
         password=body.password and body.password.get_secret_value(),
+        temporary=True,
     )
     return asdict(account)
 
@@ -172,12 +180,17 @@ def install(app: FastAPI, accounts: Accounts) -> None:
         if request.method != "GET" and _is_from_another_site(request):
             message = "Yêu cầu đến từ một trang khác nên bị từ chối. Mở lại KnowledgeGuard rồi thử lại."
             return ApiError(403, "wrong_origin", message).response()
-        if (request.method, request.url.path) in OPEN_ROUTES:
+        # `request.url` được ghép từ header Host do bên gọi gửi, nên lấy đường dẫn từ chính yêu cầu.
+        route = request.method, request.scope["path"]
+        if route in OPEN_ROUTES:
             return await call_next(request)
         token = request.cookies.get(COOKIE)
         account = await run_in_threadpool(accounts.session, token) if token else None
         if account is None:
             message = "Bạn chưa đăng nhập hoặc phiên đã hết hạn. Đăng nhập lại để tiếp tục."
             return ApiError(401, "unauthenticated", message).response()
+        if account.must_change_password and route not in FIRST_LOGIN_ROUTES:
+            message = "Mật khẩu của bạn do HR đặt. Đổi sang mật khẩu riêng để tiếp tục."
+            return ApiError(403, "password_change_required", message).response()
         request.state.account = account
         return await call_next(request)

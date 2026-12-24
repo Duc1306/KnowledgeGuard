@@ -8,6 +8,8 @@ export type Identity = {
 	readonly user: string;
 	readonly role: Role;
 	readonly demo: boolean;
+	/** Đang dùng mật khẩu do HR đặt. API từ chối mọi việc khác cho tới khi người dùng đổi. */
+	readonly mustChangePassword?: boolean;
 };
 
 export const HR: Identity = { id: "hr", user: "Phòng Nhân sự", role: "hr", demo: true };

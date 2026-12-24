@@ -167,7 +167,7 @@ function AddAccount({ onSaved }: { onSaved: (message: string) => void }) {
 				password: textOf(form, "new-password"),
 			});
 			element.reset();
-			onSaved(`Đã thêm tài khoản ${added.username}. Báo tên đăng nhập và mật khẩu cho người dùng.`);
+			onSaved(`Đã thêm tài khoản ${added.username}. Báo tên đăng nhập và mật khẩu cho người dùng. Họ sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên.`);
 		} catch (cause) {
 			setError(toApiError(cause));
 		} finally {
@@ -244,7 +244,7 @@ function EditAccount({ account, onSaved, onClose }: EditAccountProps) {
 	const resetPassword = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const password = textOf(new FormData(event.currentTarget), "new-password");
-		void save({ password }, `Đã đặt lại mật khẩu của ${username}. Báo mật khẩu mới cho người dùng.`);
+		void save({ password }, `Đã đặt lại mật khẩu của ${username}. Báo mật khẩu mới cho người dùng. Họ sẽ phải đổi lại khi đăng nhập.`);
 	};
 
 	return (

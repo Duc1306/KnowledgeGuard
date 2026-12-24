@@ -31,13 +31,17 @@ MAX_PASSWORD = 200
 SESSION_SECONDS = 12 * 60 * 60
 MAX_FAILURES = 5
 FAILURE_SECONDS = 15 * 60
+MAX_WAITING_LOGINS = 16  # ít hơn hẳn 40 luồng của máy chủ, để người đã đăng nhập luôn còn luồng dùng
 _MAX_TRACKED_NAMES = 10_000
+_MIN_DIFFERENT = 5
+_EASY_RUNS = ("01234567890123456789", "abcdefghijklmnopqrstuvwxyz", "qwertyuiopasdfghjklzxcvbnm")
 _USERNAME = re.compile(r"[a-z0-9][a-z0-9._@+-]{1,63}")
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     username TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL,
-    password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1
+    password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
+    must_change_password INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts (username),
@@ -53,6 +57,7 @@ ErrorCode = Literal[
     "account_exists",
     "last_hr",
     "not_found",
+    "busy",
 ]
 
 
@@ -71,6 +76,7 @@ class Account:
     display_name: str
     role: Role
     active: bool
+    must_change_password: bool  # mật khẩu do HR đặt chỉ dùng để vào lần đầu
 
 
 def _now() -> float:
@@ -137,24 +143,34 @@ def _checked_name(display_name: str) -> str:
     return name
 
 
-def _checked_password(password: str) -> str:
-    if not MIN_PASSWORD <= len(unicodedata.normalize("NFKC", password)) <= MAX_PASSWORD:
+def _checked_password(password: str, username: str) -> str:
+    text = unicodedata.normalize("NFKC", password).lower()
+    if not MIN_PASSWORD <= len(text) <= MAX_PASSWORD:
         raise AccountError(
             "invalid_account", f"Mật khẩu cần từ {MIN_PASSWORD} đến {MAX_PASSWORD} ký tự. Chọn mật khẩu khác."
+        )
+    rest = text.replace(username, "")  # tên như "minh" là tiếng thông dụng, nên chỉ xét phần còn lại
+    if len(set(rest)) < _MIN_DIFFERENT or any(rest in run for run in _EASY_RUNS):
+        raise AccountError(
+            "invalid_account",
+            "Mật khẩu này quá dễ đoán. Đừng dùng tên đăng nhập, dãy phím liền nhau hoặc một ký tự lặp lại.",
         )
     return password
 
 
 class _Throttle:
-    """Đếm số lần nhập sai theo tên đăng nhập, trong bộ nhớ và có giới hạn số tên."""
+    """Đếm số lần nhập sai, trong bộ nhớ và có giới hạn số tên.
+
+    Khóa gồm cả giá trị băm của mật khẩu, nên đặt lại mật khẩu ở bất cứ đâu cũng bắt đầu đếm lại.
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._attempts: OrderedDict[str, list[float]] = OrderedDict()
 
-    def start(self, name: str) -> None:
+    def start(self, name: str, stored: str) -> None:
         """Ghi một lần thử trước khi kiểm tra mật khẩu, để các yêu cầu song song không vượt giới hạn."""
-        now = _now()
+        now, name = _now(), f"{name} {stored}"
         with self._lock:
             recent = [at for at in self._attempts.pop(name, []) if at > now - FAILURE_SECONDS]
             self._attempts[name] = recent
@@ -166,9 +182,9 @@ class _Throttle:
             while len(self._attempts) > _MAX_TRACKED_NAMES:
                 self._attempts.popitem(last=False)
 
-    def clear(self, name: str) -> None:
+    def clear(self, name: str, stored: str) -> None:
         with self._lock:
-            self._attempts.pop(name, None)
+            self._attempts.pop(f"{name} {stored}", None)
 
 
 class Accounts:
@@ -177,6 +193,7 @@ class Accounts:
     def __init__(self, path: str | Path) -> None:
         self._lock = threading.RLock()
         self._throttle = _Throttle()
+        self._login_slots = threading.BoundedSemaphore(MAX_WAITING_LOGINS)
         self._db = sqlite3.connect(str(path), check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
@@ -205,14 +222,18 @@ class Accounts:
     def all(self) -> list[Account]:
         return [_account(row) for row in self._rows("SELECT * FROM accounts ORDER BY username")]
 
-    def add(self, username: str, display_name: str, role: Role, password: str) -> Account:
-        account = Account(_checked_username(username), _checked_name(display_name), role, True)
-        password_hash = _hash_password(_checked_password(password))
+    def add(
+        self, username: str, display_name: str, role: Role, password: str, *, temporary: bool = False
+    ) -> Account:
+        """`temporary` là mật khẩu do người khác đặt, phải đổi ở lần đăng nhập đầu tiên."""
+        account = Account(_checked_username(username), _checked_name(display_name), role, True, temporary)
+        password_hash = _hash_password(_checked_password(password, account.username))
         try:
             with self._transaction() as db:
                 db.execute(
-                    "INSERT INTO accounts (username, display_name, role, password_hash) VALUES (?, ?, ?, ?)",
-                    (account.username, account.display_name, role.value, password_hash),
+                    "INSERT INTO accounts (username, display_name, role, password_hash, must_change_password)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (account.username, account.display_name, role.value, password_hash, temporary),
                 )
         except sqlite3.IntegrityError as error:
             message = f"Đã có tài khoản {account.username}. Chọn tên đăng nhập khác."
@@ -227,27 +248,26 @@ class Accounts:
         role: Role | None = None,
         active: bool | None = None,
         password: str | None = None,
+        temporary: bool = False,
     ) -> Account:
         """Đổi các trường khác None. Đổi vai trò, khóa hoặc đặt lại mật khẩu thì kết thúc mọi phiên."""
         name = _key(username)
         shown = None if display_name is None else _checked_name(display_name)
-        password_hash = None if password is None else _hash_password(_checked_password(password))
+        password_hash = None if password is None else _hash_password(_checked_password(password, name))
         with self._transaction() as db:
             before = self._row(name)
             if before is None:
                 raise AccountError("not_found", f"Không có tài khoản {name}. Tải lại danh sách tài khoản.")
             db.execute(
                 "UPDATE accounts SET display_name = COALESCE(?, display_name), role = COALESCE(?, role),"
-                " active = COALESCE(?, active), password_hash = COALESCE(?, password_hash)"
-                " WHERE username = ?",
-                (shown, role and role.value, active, password_hash, name),
+                " active = COALESCE(?, active), password_hash = COALESCE(?, password_hash),"
+                " must_change_password = COALESCE(?, must_change_password) WHERE username = ?",
+                (shown, role and role.value, active, password_hash, temporary if password else None, name),
             )
             after = _account(self._row(name))
             self._require_active_hr(before)
             if password_hash or not after.active or after.role != before["role"]:
                 db.execute("DELETE FROM sessions WHERE username = ?", (name,))
-        if password_hash:
-            self._throttle.clear(name)
         return after
 
     def _require_active_hr(self, before: sqlite3.Row) -> None:
@@ -262,10 +282,19 @@ class Accounts:
 
     def login(self, username: str, password: str) -> tuple[str, Account]:
         """Trả về mã phiên mới. Tên sai, mật khẩu sai và tài khoản bị khóa cho cùng một lỗi."""
-        name = _key(username)
-        self._throttle.start(name)
+        if not self._login_slots.acquire(blocking=False):
+            raise AccountError(
+                "busy", "Đang có quá nhiều người đăng nhập cùng lúc. Đợi vài giây rồi thử lại."
+            )
+        try:
+            return self._log_in(_key(username), password)
+        finally:
+            self._login_slots.release()
+
+    def _log_in(self, name: str, password: str) -> tuple[str, Account]:
         row = self._row(name)
         stored = row["password_hash"] if row else _NO_ACCOUNT
+        self._throttle.start(name, stored)
         token = secrets.token_urlsafe(32)
         if not _matches(password, stored) or not self._open_session(name, stored, token):
             raise AccountError(
@@ -273,7 +302,7 @@ class Accounts:
                 "Tên đăng nhập hoặc mật khẩu không đúng, hoặc tài khoản đã bị khóa."
                 " Kiểm tra lại hoặc liên hệ HR.",
             )
-        self._throttle.clear(name)
+        self._throttle.clear(name, stored)
         return token, _account(row)
 
     def _open_session(self, name: str, checked_hash: str, token: str) -> bool:
@@ -304,16 +333,21 @@ class Accounts:
 
     def change_password(self, username: str, current: str, new: str) -> None:
         """Đổi mật khẩu của chính mình rồi kết thúc mọi phiên, kể cả phiên đang dùng."""
-        _checked_password(new)
-        self._throttle.start(username)
+        _checked_password(new, username)
         row = self._row(username)
         stored = row["password_hash"] if row else _NO_ACCOUNT
+        self._throttle.start(username, stored)
         if not _matches(current, stored):
             raise AccountError("wrong_password", "Mật khẩu hiện tại không đúng. Nhập lại mật khẩu đang dùng.")
+        if _matches(new, stored):
+            raise AccountError(
+                "invalid_account", "Mật khẩu mới trùng mật khẩu đang dùng. Chọn mật khẩu khác."
+            )
         password_hash = _hash_password(new)
         with self._transaction() as db:
             changed = db.execute(
-                "UPDATE accounts SET password_hash = ? WHERE username = ? AND password_hash = ?",
+                "UPDATE accounts SET password_hash = ?, must_change_password = 0"
+                " WHERE username = ? AND password_hash = ?",
                 (password_hash, username, stored),
             )
             if changed.rowcount != 1:
@@ -321,11 +355,16 @@ class Accounts:
                     "wrong_password", "Mật khẩu vừa được đổi ở nơi khác. Đăng nhập lại rồi thử lần nữa."
                 )
             db.execute("DELETE FROM sessions WHERE username = ?", (username,))
-        self._throttle.clear(username)
 
 
 def _account(row: sqlite3.Row) -> Account:
-    return Account(row["username"], row["display_name"], Role(row["role"]), bool(row["active"]))
+    return Account(
+        row["username"],
+        row["display_name"],
+        Role(row["role"]),
+        bool(row["active"]),
+        bool(row["must_change_password"]),
+    )
 
 
 def _read_password(from_stdin: bool) -> str:
