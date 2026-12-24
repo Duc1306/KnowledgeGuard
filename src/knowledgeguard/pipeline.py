@@ -36,7 +36,7 @@ OPEN_STATUSES = frozenset({AlertStatus.PENDING, AlertStatus.APPROVED, AlertStatu
 
 _REPEAT_OVERLAP = 0.6  # tỷ lệ từ của điều khoản đã bỏ mà một đoạn phải có để được coi là nhắc lại nó
 _REPEAT_OVERLAP_OTHER_VALUE = 0.8  # khi hai bên ghi mức khác nhau
-_ON_TOPIC = 0.5  # tỷ lệ từ của điều khoản mà một đoạn phải có để được coi là cùng chủ đề
+ON_TOPIC = 0.5  # tỷ lệ từ của điều khoản mà một đoạn phải có để được coi là cùng chủ đề
 _SCOPE_HEADING = re.compile(r"phạm vi|hiệu lực|đối tượng|thi hành")
 _EXCEPTION_HEADING = re.compile(r"ngoại lệ")
 _APPENDIX = re.compile(r"phụ lục")
@@ -50,7 +50,7 @@ _PATTERN_WORDS = frozenset(
 )
 _STATEMENT = re.compile(r"\n+|(?<=[.;!?])\s+")
 _POLICY_TITLE = re.compile(r"^(?:chính sách|quy định|quy chế|nội quy)")
-_LABEL_ORDER = (Label.STALE, Label.CONFLICT, Label.NEEDS_REVIEW)
+LABEL_ORDER = (Label.STALE, Label.CONFLICT, Label.NEEDS_REVIEW)
 
 
 class ScanError(Exception):
@@ -147,7 +147,7 @@ class RescanResult:
 
 
 @dataclass
-class _Run:
+class Run:
     """Ghi một lượt chạy, gồm cả các cặp bị lỗi."""
 
     kind: str
@@ -195,20 +195,20 @@ def scan(
     với cùng ngày. Cặp mà `judge` không trả lời được trở thành cảnh báo NEEDS_REVIEW bị khóa duyệt và được
     ghi vào lượt chạy.
     """
-    run = _Run("scan", judge, budget)
+    run = Run("scan", judge, budget)
     try:
         assessments = list(_scan_assessments(store, retriever, judge, doc_id, as_of, run))
     except (ScanError, RetrievalError) as error:
         run.finish(store, str(error))
         raise
-    alerts = _save_alerts(store, judge, assessments)
+    alerts = save_alerts(store, judge, assessments)
     return ScanResult(
         doc_id=doc_id,
         as_of=as_of,
         judge=judge.name,
         duration_ms=run.finish(store),
         cost_usd=run.cost,
-        alerts=tuple(sorted(alerts, key=lambda a: _LABEL_ORDER.index(a.verdict.label))),
+        alerts=tuple(sorted(alerts, key=lambda a: LABEL_ORDER.index(a.verdict.label))),
         compatible=tuple(
             Finding(a.source, a.target, a.verdict.reason, a.cited)
             for a in assessments
@@ -227,11 +227,11 @@ def scan(
 
 
 def _scan_assessments(
-    store: Store, retriever: Retriever, judge: Judge, doc_id: str, as_of: date, run: _Run
+    store: Store, retriever: Retriever, judge: Judge, doc_id: str, as_of: date, run: Run
 ) -> Iterable[Assessment]:
     """Mỗi cặp đoạn chỉ có một kết luận. Kết luận kèm việc cần chuẩn bị được ưu tiên giữ lại."""
     lineage = Lineage(store)
-    assessor = _Assessor(store, judge, as_of, run, lineage)
+    assessor = Assessor(store, judge, as_of, run, lineage)
     active = assessor.in_force.get(doc_id)
     pairs: dict[tuple[str, str], Assessment] = {}
     for doc in _versions_to_scan(store, doc_id, as_of):
@@ -243,7 +243,7 @@ def _scan_assessments(
                 if rule.old_doc != active or doc == active:
                     run.unchecked.append(_unchanged(rule))
                 continue
-            if _is_context_only(rule.anchor):
+            if is_context_only(rule.anchor):
                 reason = "Điều khoản chỉ nêu phạm vi hoặc hiệu lực, không đặt ra quy định để đối chiếu."
                 run.unchecked.append(Unchecked(rule.anchor, reason))
                 continue
@@ -281,7 +281,7 @@ def _unchanged(rule: Rule) -> Unchecked:
 def evaluate(store: Store, judge: Judge, alert: Alert, as_of: date) -> Assessment:
     """Đối chiếu lại một cảnh báo vào ngày khác. Không lưu gì vào kho."""
     lineage = Lineage(store)
-    assessor = _Assessor(store, judge, as_of, _Run("evaluate", judge, None), lineage)
+    assessor = Assessor(store, judge, as_of, Run("evaluate", judge, None), lineage)
     return assessor.assess(lineage.trace(alert.source, as_of), alert.target)
 
 
@@ -290,37 +290,45 @@ def rescan(
 ) -> RescanResult:
     """Đối chiếu lại các cảnh báo còn mở của tài liệu vừa sửa.
 
+    Khi chưa ai xác nhận nguồn chuẩn, bên được sửa có thể là bên đang làm nguồn, nên xét cả cảnh báo đó.
+
     Cảnh báo chỉ được đóng khi mọi đoạn đã sửa hoặc thêm trong phiên bản mới đều phù hợp và không ai ghi
     quyết định trong lúc đối chiếu. Đoạn mới vẫn sai tạo cảnh báo riêng, để lịch sử duyệt của cảnh báo cũ
     giữ nguyên bằng chứng.
     """
     if store.current_version(doc_id) is None:
         raise ScanError(f"Không có tài liệu {doc_id} trong kho")
-    run = _Run("rescan", judge, budget)
+    run = Run("rescan", judge, budget)
     lineage = Lineage(store)
-    affected = [a for a in store.list_alerts() if a.target.doc_id == doc_id and a.status in OPEN_STATUSES]
+    affected = [
+        alert
+        for alert in store.list_alerts()
+        if alert.status in OPEN_STATUSES
+        and (alert.target.doc_id == doc_id or _is_doubtful_source(store, alert, doc_id))
+    ]
     decisions = {alert.alert_id: store.decision_count(alert.alert_id) for alert in affected}
     resolved: dict[str, Alert] = {}
     remaining: dict[str, Alert] = {}
     for alert in affected:
-        assessor = _Assessor(store, judge, max(as_of, alert.as_of), run, lineage)
-        still_wrong = _recheck(store, assessor, lineage, alert)
+        assessor = Assessor(store, judge, max(as_of, alert.as_of), run, lineage)
+        if alert.target.doc_id == doc_id:
+            still_wrong = _recheck(store, assessor, lineage, alert)
+        else:
+            still_wrong = _recheck_source(store, assessor, lineage, alert)
         if still_wrong == [] and store.resolve_alert(alert, decisions[alert.alert_id]):
             resolved[alert.alert_id] = replace(alert, status=AlertStatus.RESOLVED)
             continue
         latest = store.get_alert(alert.alert_id)
         if latest and latest.status in OPEN_STATUSES:
             remaining[alert.alert_id] = latest
-        remaining.update({new.alert_id: new for new in _save_alerts(store, judge, still_wrong or [])})
+        remaining.update({new.alert_id: new for new in save_alerts(store, judge, still_wrong or [])})
     run.finish(store)
     return RescanResult(
         tuple(resolved.values()), tuple(a for a in remaining.values() if a.alert_id not in resolved)
     )
 
 
-def _recheck(
-    store: Store, assessor: "_Assessor", lineage: "Lineage", alert: Alert
-) -> list[Assessment] | None:
+def _recheck(store: Store, assessor: "Assessor", lineage: "Lineage", alert: Alert) -> list[Assessment] | None:
     """Trả về các đoạn mới vẫn còn vấn đề. None khi tài liệu chưa có phiên bản khác để đối chiếu."""
     target, on = alert.target, assessor.as_of
     current = assessor.in_force.get(target.doc_id)
@@ -335,6 +343,23 @@ def _recheck(
     return [result for result in results if result.is_alert]
 
 
+def _is_doubtful_source(store: Store, alert: Alert, doc_id: str) -> bool:
+    return alert.source.doc_id == doc_id and not store.is_official(_document_of(store, alert.source))
+
+
+def _recheck_source(
+    store: Store, assessor: "Assessor", lineage: "Lineage", alert: Alert
+) -> list[Assessment] | None:
+    """Như `_recheck` khi bên được sửa là nguồn. None khi nguồn chưa đổi hoặc đích đã có bản khác."""
+    rule = lineage.trace(alert.source, assessor.as_of)
+    if rule.new == alert.source or not assessor.applies(_document_of(store, alert.target)):
+        return None
+    if rule.new is None:
+        return [] if assessor.applies(rule.new_doc) else None
+    result = assessor.assess(rule, alert.target)
+    return [result] if result.is_alert else []
+
+
 def _replacements(store: Store, target: Chunk, current: DocVersion) -> list[Chunk]:
     """Đoạn thay cho `target` và mọi đoạn đã sửa hoặc thêm, vì câu sai có thể đã chuyển sang mục khác."""
     before = store.chunks(target.doc_id, target.version)
@@ -342,17 +367,17 @@ def _replacements(store: Store, target: Chunk, current: DocVersion) -> list[Chun
     return [pair.new for pair in pairs if pair.new and (pair.changed or pair.old == target)]
 
 
-class _Assessor:
+class Assessor:
     """Đối chiếu các đoạn với một điều khoản vào một ngày cố định."""
 
-    def __init__(self, store: Store, judge: Judge, as_of: date, run: _Run, lineage: "Lineage") -> None:
+    def __init__(self, store: Store, judge: Judge, as_of: date, run: Run, lineage: "Lineage") -> None:
         self._store = store
         self._judge = judge
         self.as_of = as_of
         self._run = run
         self._lineage = lineage
         self.in_force = store.versions_in_force(as_of)
-        self._later: dict[date, _Assessor] = {}
+        self._later: dict[date, Assessor] = {}
         self._inactive = {doc.doc_id for doc in store.list_documents()} - self.in_force.keys()
 
     @cached_property
@@ -383,7 +408,7 @@ class _Assessor:
                 break
             results = [self.assess(rule, chunk) for chunk in page]
             yield from results
-            failed = [_has_failed(result.problems) for result in results]
+            failed = [has_failed(result.problems) for result in results]
             is_failing = all(failed)
             is_useful = any(
                 (result.is_alert and not has_failed) or result.upcoming
@@ -432,13 +457,22 @@ class _Assessor:
         standard = source_doc if rule.new or not started else rule.new_doc
         for doc in (target_doc, standard):
             if not self.applies(doc):
-                return self._conclude(pair, Verdict(Label.COMPATIBLE, self._why_not_in_force(doc)))
+                return self._conclude(pair, Verdict(Label.COMPATIBLE, self.why_not_in_force(doc)))
         if started and rule.new is None:
             return replace(self._conclude(pair, _removed_verdict(rule, target)), dropped_by=rule.new_doc)
         key = (source, target, self.as_of)
         if key not in self._run.judged:
-            self._run.judged[key] = self._judge_pair(pair)
+            try:
+                self._run.judged[key] = self._judge_pair(pair)
+            except BudgetExceeded as error:
+                self._run.judged[key] = self._fail(pair, error)
         return self._run.judged[key]
+
+    def compare(self, source: Chunk, target: Chunk) -> Assessment:
+        """Đối chiếu hai đoạn cùng áp dụng vào ngày này. Ném BudgetExceeded để nơi gọi dừng lượt chạy."""
+        docs = self._document(source), self._document(target)
+        superseded = self._lineage.superseded(source)
+        return self._judge_pair(JudgeInput(source, docs[0], target, docs[1], self.as_of, superseded))
 
     def _look_ahead(self, rule: Rule, target: Chunk, target_doc: DocVersion) -> tuple[Upcoming, ...]:
         """Kết luận vào ngày chính sách mới bắt đầu và vào ngày từng bản mới của đoạn đích bắt đầu."""
@@ -469,22 +503,27 @@ class _Assessor:
                 return coming
         return ()
 
-    def _at(self, day: date) -> "_Assessor":
+    def _at(self, day: date) -> "Assessor":
         if day not in self._later:
-            self._later[day] = _Assessor(self._store, self._judge, day, self._run, self._lineage)
+            self._later[day] = Assessor(self._store, self._judge, day, self._run, self._lineage)
         return self._later[day]
 
     def _judge_pair(self, pair: JudgeInput) -> Assessment:
         try:
             verdict, pair = _ask_judge(self._store, self._judge, pair)
-        except (JudgeError, BudgetExceeded, ValueError) as error:
-            self._run.failures.append(f"{pair.source.chunk_id} và {pair.target.chunk_id}: {error}")
-            return self._conclude(pair, _failed_verdict(pair), f"{JUDGE_FAILED}: {error}")
+        except (JudgeError, ValueError) as error:
+            return self._fail(pair, error)
         problems = verify.check_label(verdict, pair)
         verdict = self._limit_proposal(verdict, pair)
         if note := verify.caution(verdict, pair):
             verdict = replace(verdict, reason=f"{verdict.reason} {note}")
+        if verdict.label in verify.ALERT_LABELS and not self._has_official_side(pair):
+            verdict = replace(verdict, reason=f"{verdict.reason} {_unconfirmed_note(pair.source)}")
         return self._conclude(pair, verdict, *problems)
+
+    def _fail(self, pair: JudgeInput, error: Exception) -> Assessment:
+        self._run.failures.append(f"{pair.source.chunk_id} và {pair.target.chunk_id}: {error}")
+        return self._conclude(pair, _failed_verdict(pair), f"{JUDGE_FAILED}: {error}")
 
     def _conclude(self, pair: JudgeInput, verdict: Verdict, *problems: str) -> Assessment:
         problems = (*problems, *verify.check(verdict, pair, self._store.get_chunk))
@@ -502,14 +541,17 @@ class _Assessor:
         if not self._store.is_authoritative(pair.source.doc_id, pair.source.version):
             note = "Chưa có người xác nhận nguồn chuẩn nên không đề xuất nội dung thay thế."
             return replace(verdict, proposed_text=None, reason=f"{verdict.reason} {note}")
-        if verdict.label is Label.CONFLICT and _is_policy(self._store, pair.target_doc):
+        if verdict.label is Label.CONFLICT and is_policy(self._store, pair.target_doc):
             return replace(verdict, proposed_text=None)
         return verdict
+
+    def _has_official_side(self, pair: JudgeInput) -> bool:
+        return any(map(self._store.is_official, (pair.source_doc, pair.target_doc)))
 
     def _document(self, chunk: Chunk) -> DocVersion:
         return _document_of(self._store, chunk)
 
-    def _why_not_in_force(self, doc: DocVersion) -> str:
+    def why_not_in_force(self, doc: DocVersion) -> str:
         on = f"{self.as_of:%d/%m/%Y}"
         if self.as_of < doc.effective_from:
             return f"{doc.doc_id} đến {doc.effective_from:%d/%m/%Y} mới có hiệu lực, sau ngày đối chiếu {on}."
@@ -575,7 +617,7 @@ def _is_parent(chunk: Chunk, target: Chunk) -> bool:
     return chunk.doc_id == target.doc_id and target.locator.startswith(f"{chunk.locator}.")
 
 
-def _is_context_only(chunk: Chunk) -> bool:
+def is_context_only(chunk: Chunk) -> bool:
     """Điều khoản chỉ nêu phạm vi, hiệu lực hoặc dẫn sang phụ lục, không đặt ra mức hay quy định nào."""
     return _is_background(chunk) and not _STATES_RULE.search(normalize(chunk.quote).lower())
 
@@ -598,15 +640,26 @@ def _names_scope(chunk: Chunk) -> bool:
 
 def _on_topic(query: str, chunks: Iterable[Chunk]) -> set[Chunk]:
     """Các đoạn có đủ nhiều từ của điều khoản, hoặc của một câu hay gạch đầu dòng trong đó."""
-    return {chunk for chunk in chunks if _coverage(query, chunk) >= _ON_TOPIC}
+    return {chunk for chunk in chunks if _coverage(query, chunk) >= ON_TOPIC}
 
 
 def _coverage(clause: str, passage: Chunk) -> float:
-    """Tỷ lệ từ của điều khoản có trong đoạn, lấy câu được nhắc lại nhiều nhất."""
-    found = set(tokenize(f"{passage.heading}\n{passage.quote}"))
+    return topic_coverage(topics_of(clause), passage_words(passage))
+
+
+def topics_of(clause: str) -> list[set[str]]:
+    """Từ chỉ nội dung của cả điều khoản, rồi của từng câu hay gạch đầu dòng đủ dài."""
     whole, *statements = map(_topic_words, (clause, *_STATEMENT.split(clause)))
-    topics = [whole, *(words for words in statements if len(words) >= MIN_TOPIC_WORDS)]
-    return max((len(words & found) / len(words) for words in topics if words), default=0.0)
+    return [words for words in (whole, *(w for w in statements if len(w) >= MIN_TOPIC_WORDS)) if words]
+
+
+def passage_words(passage: Chunk) -> set[str]:
+    return set(tokenize(f"{passage.heading}\n{passage.quote}"))
+
+
+def topic_coverage(topics: Iterable[set[str]], found: set[str]) -> float:
+    """Tỷ lệ từ của điều khoản có trong đoạn, lấy câu được nhắc lại nhiều nhất."""
+    return max((len(words & found) / len(words) for words in topics), default=0.0)
 
 
 def _topic_words(text: str) -> set[str]:
@@ -648,26 +701,35 @@ def _failed_verdict(pair: JudgeInput) -> Verdict:
     )
 
 
+def _unconfirmed_note(source: Chunk) -> str:
+    """Bộ đối chiếu luôn gọi một bên là nguồn chuẩn, nên phải nói rõ khi chưa ai xác nhận bên đó."""
+    return (
+        "Chưa ai xác nhận bên nào là nguồn chuẩn nên chưa biết đoạn nào đúng."
+        f" Phần giải thích trên tạm coi {source.locator} của {source.doc_id} là nguồn chuẩn."
+    )
+
+
 def _default_question(pair: JudgeInput) -> str:
     source, target = pair.source, pair.target
     return f"{target.locator} của {target.doc_id} có trái với {source.locator} của {source.doc_id} không?"
 
 
-def _save_alerts(store: Store, judge: Judge, assessments: Iterable[Assessment]) -> list[Alert]:
+def save_alerts(store: Store, judge: Judge, assessments: Iterable[Assessment]) -> list[Alert]:
     """Lưu cảnh báo và trả về bản đang có trong kho, gồm cả trạng thái đã duyệt trước đó."""
     saved: list[Alert] = []
     known: dict[tuple[str, ...], list[Alert]] = {}
     for alert in store.list_alerts():
-        known.setdefault(_text_key(alert.source, alert.target), []).append(alert)
+        known.setdefault(text_key(alert.source, alert.target), []).append(alert)
     for item in assessments:
         alert_id = _alert_id(item.source, item.target, item.as_of)
         if not item.is_alert:
             stored = store.get_alert(alert_id)
-            if stored and stored.status is AlertStatus.PENDING and _has_failed(stored.problems):
+            if stored and stored.status is AlertStatus.PENDING and has_failed(stored.problems):
                 store.resolve_alert(stored, store.decision_count(alert_id))
             continue
         store.save_alert(_new_alert(store, judge, alert_id, item))
-        if exception := _past_exception(store, known.get(_text_key(item.source, item.target), []), item):
+        same_text = known.get(text_key(item.source, item.target), [])
+        if exception := past_exception(store, same_text, item.source, item.target):
             store.carry_exception(exception, alert_id)
         alert = store.get_alert(alert_id)
         if alert is not None:
@@ -675,17 +737,17 @@ def _save_alerts(store: Store, judge: Judge, assessments: Iterable[Assessment]) 
     return saved
 
 
-def _text_key(source: Chunk, target: Chunk) -> tuple[str, ...]:
+def text_key(source: Chunk, target: Chunk) -> tuple[str, ...]:
     return source.doc_id, title_of(source), source.quote, target.doc_id, title_of(target), target.quote
 
 
-def _past_exception(store: Store, same_text: list[Alert], item: Assessment) -> str | None:
+def past_exception(store: Store, same_text: list[Alert], source: Chunk, target: Chunk) -> str | None:
     """Mã cảnh báo có quyết định mới nhất về đúng hai đoạn này, nếu quyết định đó là ngoại lệ."""
     latest = [
         (history[-1].decided_at, alert)
         for alert in same_text
-        if _is_same_place(store, alert.source, item.source)
-        and _is_same_place(store, alert.target, item.target)
+        if _is_same_place(store, alert.source, source)
+        and _is_same_place(store, alert.target, target)
         and (history := store.decisions(alert.alert_id))
     ]
     if not latest:
@@ -702,7 +764,7 @@ def _is_same_place(store: Store, before: Chunk, after: Chunk) -> bool:
     return in_old_place is None or in_old_place.quote != before.quote
 
 
-def _has_failed(problems: Iterable[str]) -> bool:
+def has_failed(problems: Iterable[str]) -> bool:
     return any(problem.startswith(JUDGE_FAILED) for problem in problems)
 
 
@@ -730,7 +792,9 @@ def _assignee(store: Store, item: Assessment) -> str:
     owner = item.target_doc.owner
     if item.verdict.label is Label.NEEDS_REVIEW:
         return item.verdict.ask or owner
-    if item.verdict.label is Label.CONFLICT and _is_policy(store, item.target_doc):
+    if item.verdict.label is Label.CONFLICT and (
+        is_policy(store, item.target_doc) or not store.is_official(item.source_doc)
+    ):
         return " và ".join(dict.fromkeys((item.source_doc.owner, owner)))
     return owner
 
@@ -745,7 +809,7 @@ def add_working_days(start: date, days: int) -> date:
     return current
 
 
-def _is_policy(store: Store, doc: DocVersion) -> bool:
+def is_policy(store: Store, doc: DocVersion) -> bool:
     """Tài liệu cùng cấp với chính sách, nên không được mặc định là bên phải sửa."""
     return (
         store.is_authoritative(doc.doc_id, doc.version)

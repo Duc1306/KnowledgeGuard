@@ -28,6 +28,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
 from knowledgeguard import chatbot, pipeline
+from knowledgeguard.audit import audit
 from knowledgeguard.ingest import IngestError, Role, parse_dir, parse_file
 from knowledgeguard.llm_judge import (
     Budget,
@@ -105,6 +106,10 @@ AsOf = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2999, 12, 31))]
 
 class ScanRequest(BaseModel):
     doc_id: str
+    as_of: AsOf
+
+
+class AuditRequest(BaseModel):
     as_of: AsOf
 
 
@@ -496,6 +501,33 @@ def scan(body: ScanRequest, service: ServiceDep, viewer: ViewerDep) -> dict[str,
             "compatible": service.finding_views(result.compatible, viewer, lineage),
             "upcoming": service.finding_views(result.upcoming, viewer, lineage),
             "unchecked": [service.unchecked_view(item, viewer) for item in result.unchecked],
+        }
+
+
+@router.post("/audits")
+def audit_library(body: AuditRequest, service: ServiceDep, viewer: ViewerDep) -> dict[str, Any]:
+    viewer.require_role(EDITORS, "rà soát toàn kho")
+    with service.writing:
+        budget = service.budget()
+        result = audit(
+            service.store, service.retriever(body.as_of), service.judge(budget), body.as_of, budget
+        )
+        return {
+            "as_of": result.as_of,
+            "judge": result.judge,
+            "duration_ms": result.duration_ms,
+            "cost_usd": result.cost_usd,
+            "documents": result.documents,
+            "clauses": result.clauses,
+            "pairs": result.pairs,
+            "related_pairs": result.related_pairs,
+            "alerts": service.alert_views(result.alerts, viewer),
+            "compatible": service.finding_views(result.compatible, viewer, Lineage(service.store)),
+            "unchecked": [service.unchecked_view(item, viewer) for item in result.unchecked],
+            "skipped": [
+                {"document": service.document_view(item.doc, viewer), "reason": item.reason}
+                for item in result.skipped
+            ],
         }
 
 
