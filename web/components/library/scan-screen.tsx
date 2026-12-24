@@ -10,7 +10,7 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, RescanResult, ScanResult, Upload } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
-import { draftFor, EMPTY_META, needsMeta, readMeta, type MetaProblems } from "@/lib/document-meta";
+import { draftFor, EMPTY_META, needsMeta, readMeta, type MetaDraft, type MetaProblems } from "@/lib/document-meta";
 import { canDecide, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
 import { MetaFields } from "./meta-fields";
@@ -139,9 +139,13 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 	const [chosen] = files;
 	const isMany = files.length > 1;
 	const asksMeta = needsMeta(chosen?.name ?? "");
-	const [draft, setDraft] = useState(chosen === undefined ? EMPTY_META : draftFor(chosen.name, rest.owner));
+	const [owner, setOwner] = useState(rest.owner);
+	const [edited, setEdited] = useState<MetaDraft | null>(null);
 	const [problems, setProblems] = useState<MetaProblems>({});
 	const documents = useResource(identity.id, (signal) => api.documents(identity, signal));
+	// Tính lại khi danh sách tài liệu về, vì người dùng có thể chọn file trước lúc đó.
+	const suggested = chosen === undefined ? EMPTY_META : draftFor(chosen.name, owner, documents.data ?? []);
+	const draft = edited ?? suggested;
 	const mayConfirm = canDecide(identity);
 	const [picked, setJob] = useState<Purpose | null>(null);
 	// Hai việc kia mở kết quả ngay sau khi tải, nên chỉ làm với từng file.
@@ -199,7 +203,8 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 						setFiles(next);
 						setProblems({});
 						setError(null);
-						if (next[0] !== undefined) setDraft(draftFor(next[0].name, draft.owner, documents.data ?? []));
+						setOwner(draft.owner);
+						setEdited(null);
 					}}
 				/>
 				<small className={styles.soft}>Bạn có thể chọn nhiều file, rồi điền thông tin lần lượt từng file.</small>
@@ -220,7 +225,7 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 				</div>
 			) : null}
 			{asksMeta ? (
-				<MetaFields draft={draft} problems={problems} documents={documents.data ?? []} onChange={setDraft} />
+				<MetaFields draft={draft} problems={problems} documents={documents.data ?? []} onChange={setEdited} />
 			) : null}
 			<fieldset>
 				<legend>File này là gì?</legend>

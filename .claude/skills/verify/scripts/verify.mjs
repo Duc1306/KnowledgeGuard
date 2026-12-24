@@ -219,8 +219,14 @@ try {
 	await word.saveAs(wordFix);
 	await see("Chỗ sửa được đánh dấu bằng Track Changes");
 	await shot("ban-sua-word");
+	// Chọn file trước khi danh sách tài liệu tải xong thì thông tin vẫn phải được điền sẵn.
+	await page.route("**/api/documents", async (route) => {
+		await new Promise((done) => setTimeout(done, 1500));
+		await route.continue();
+	});
 	await upload(wordFix, /Bản đã sửa theo cảnh báo/);
-	assert.equal(await page.getByLabel("Phiên bản").inputValue(), "v2");
+	await page.waitForFunction(() => document.querySelector("input[name=version]").value === "v2", null, { timeout: 5000 });
+	await page.unroute("**/api/documents");
 	await page.getByLabel("Có hiệu lực từ ngày").fill("01/01/2027");
 	await click("button", "Tải tài liệu lên");
 	await see("chấp nhận hoặc từ chối mọi thay đổi");
