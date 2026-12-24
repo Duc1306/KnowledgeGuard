@@ -8,7 +8,7 @@ File này giúp bạn đọc lại và nắm được ba điều: dự án làm 
 - **Đã có gì.** Một bản chạy được trên máy của bạn, có giao diện web, đi hết luồng tải chính sách, quét, duyệt, sửa và quét lại.
 - **Điểm yếu nhất.** Phần kết luận "có mâu thuẫn hay không" hiện là bộ luật viết bằng code. Nó làm tốt với câu tiếng Việt rõ ràng, nhưng chưa đủ tin cậy với tài liệu mới.
 - **Đang vướng gì.** Phần dùng AI (LLM) đã viết xong nhưng chưa chạy thật lần nào. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
-- **Rủi ro cần xử lý sớm.** Dự án đã được commit vào `main` trên máy này nhưng chưa đẩy lên GitHub. Nếu hỏng ổ đĩa là mất.
+- **Đã lưu ở đâu.** Nhánh `main` đã được đẩy lên GitHub `Duc1306/KnowledgeGuard` ngày 24/12/2026.
 
 ## 2. Dự án giải quyết việc gì
 
@@ -122,7 +122,6 @@ Xếp theo thứ tự nên làm.
 
 | Việc | Vì sao cần | Đang chờ gì |
 |---|---|---|
-| Đẩy lên GitHub | Tránh mất dữ liệu | Bạn quyết định ở mục 7, vì kho đang công khai |
 | Chạy thử LLM trên 12 cặp thật và 15 cặp `dev` | Đây là hướng cải thiện độ chính xác chính | AWS mở Bedrock, hoặc bạn mua API của Anthropic |
 | So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | LLM |
 | Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | LLM |
@@ -136,7 +135,7 @@ Google Drive, SharePoint, đọc ảnh scan và gửi email nằm ngoài phạm 
 
 ## 7. Những việc cần bạn quyết định
 
-1. **Đẩy lên GitHub.** Kho `Duc1306/KnowledgeGuard` đang công khai (kiểm tra ngày 24/12/2026). Nếu đẩy lên, ai cũng đọc được đáp án của bộ giữ kín và toàn bộ `docs/guide/`. Nên chuyển kho sang riêng tư trước.
+1. **Kho công khai hay riêng tư.** Kho `Duc1306/KnowledgeGuard` đang công khai (kiểm tra ngày 24/12/2026). Ai cũng đọc được đáp án của bộ giữ kín trong đó. Bạn có muốn chuyển kho sang riêng tư không? Dù thế nào, lần chấm cuối tiếp theo cần bộ giữ kín mới và không đưa đáp án lên kho công khai.
 2. **File `KnowledgeGuard-Phieu-duyet-25-cap.csv`** ở thư mục gốc chứa đáp án của bộ giữ kín. Kết quả duyệt đã được ghi vào `eval/answers/LABEL-REVIEW.md`, nên có thể chuyển file này ra ngoài dự án. File không nằm trong commit. Tôi chưa động vào vì đó là file của bạn.
 3. **LLM.** Tiếp tục chờ AWS hay mua API trực tiếp từ Anthropic (tối thiểu 5 USD)?
 4. **Tài liệu không ghi ai được xem** hiện mặc định ai cũng xem được. Bạn có muốn đổi thành mặc định ẩn không?

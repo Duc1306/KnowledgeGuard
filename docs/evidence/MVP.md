@@ -1,7 +1,7 @@
 # MVP: Quét, duyệt, sửa và quét lại
 
 Trạng thái: Chờ review
-Commit: `7201e57` đến `4e7ca0c`, trên máy, chưa đẩy lên GitHub
+Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 
 ## Bằng chứng nghiệm thu
 
