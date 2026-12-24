@@ -61,7 +61,7 @@ Người phụ trách soạn câu hỏi và đáp án. Prompt đã chốt ở co
 - Prompt yêu cầu xét phạm vi và ngoại lệ trước, rồi mới xét nguồn chuẩn.
 - Mỗi đoạn gửi kèm tên tài liệu. Trước đó chatbot chỉ thấy mã, nên không biết một phụ lục dành cho ai.
 
-Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 câu khớp đáp án. AI viết code tự đối chiếu, người phụ trách chưa chấm. Hai lượt chạy lại tốn khoảng 0,09 USD: lượt đầu chỉ sửa prompt, M03 vẫn kể thừa phụ lục, nên có thêm phần tên tài liệu. Bảy câu còn lại của bộ mới chưa được chạy lại với bản này. **Điểm độc lập vẫn là 7/10**, muốn có điểm mới cần câu hỏi mới.
+Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 câu khớp đáp án. AI viết code tự đối chiếu, người phụ trách chưa chấm. Hai lượt chạy lại tốn khoảng 0,09 USD: lượt đầu chỉ sửa prompt, M03 vẫn kể thừa phụ lục, nên có thêm phần tên tài liệu. Bảy câu còn lại của bộ mới cũng được chạy lại với bản này ở cả hai trạng thái, tốn khoảng 0,04 USD. Người phụ trách chấm đúng 7/7, nên bản sửa không làm hỏng câu nào. AI viết code vẫn chưa đọc nội dung bảy câu đó. **Điểm độc lập vẫn là 7/10**, vì bản sửa dựa trên ba câu của chính bộ này. Muốn có điểm mới cần câu hỏi mới.
 
 ## Thay đổi và cách chạy lại
 
