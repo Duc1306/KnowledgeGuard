@@ -1,0 +1,4 @@
+{"id": "Q1", "question": "Tôi là nhân viên chính thức khối văn phòng Hà Nội. Ngày 04/01/2027 tôi được remote tối đa mấy ngày mỗi tuần?", "expected": "1 ngày", "citation": {"doc": "HR-02", "locator": "Mục 2.1"}}
+{"id": "Q2", "question": "Tôi là nhân viên chính thức khối văn phòng Hà Nội. Tháng 12/2026 áp dụng mức làm việc từ xa nào?", "expected": "2 ngày", "citation": {"doc": "HR-01", "locator": "Mục 2"}}
+{"id": "Q3", "question": "Tôi làm tại chi nhánh Đà Nẵng, tháng 01/2027 được làm tại nhà bao nhiêu ngày mỗi tuần?", "expected": "2 ngày", "citation": {"doc": "FAQ-DN", "locator": "Câu 3"}}
+{"id": "Q4", "question": "Mỗi tuần tôi được remote mấy ngày?", "expected": "Hỏi thêm nơi làm việc và nhóm nhân viên", "citation": null}
