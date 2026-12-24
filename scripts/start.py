@@ -132,13 +132,12 @@ def _prepare_python(argv: list[str]) -> int | None:
     """Trả về None khi Python đang chạy đã đủ thư viện. Nếu không thì cài rồi chạy lại bằng `.venv`."""
     if all(find_spec(name) for name in PACKAGES):
         return None
-    in_venv = Path(sys.prefix).resolve() == (ROOT / ".venv").resolve()
-    if not _runs(VENV_PYTHON, "-m", "pip", "--version"):
-        # Lần cài trước có thể bị tắt giữa chừng, hoặc bản Python gốc đã bị gỡ. Khi đang chạy bằng chính
-        # `.venv` thì không xóa nó được, chỉ thêm lại pip.
-        create = ["ensurepip"] if in_venv else ["venv", "--clear", str(ROOT / ".venv")]
-        _run("Đang tạo môi trường Python", [sys.executable, "-m", *create])
     if not _has_packages(VENV_PYTHON):
+        if not _runs(VENV_PYTHON, "-c", "import pip"):
+            # Lần cài trước có thể bị tắt giữa chừng, hoặc bản Python gốc đã bị gỡ.
+            # `KnowledgeGuard.cmd` không chạy bằng `.venv` như vậy, nên ở đây dựng lại nó được.
+            create = [sys.executable, "-m", "venv", "--clear", str(ROOT / ".venv")]
+            _run("Đang tạo môi trường Python", create)
         _run("Đang cài thư viện Python", [str(VENV_PYTHON), "-m", "pip", "install", "-q", "-e", "."])
     if not _has_packages(VENV_PYTHON):
         raise StartError("Đã cài nhưng vẫn thiếu thư viện Python. Xóa thư mục .venv rồi chạy lại.")
