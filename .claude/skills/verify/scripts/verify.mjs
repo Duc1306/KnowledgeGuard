@@ -208,6 +208,24 @@ try {
 	await shot("da-duyet");
 	step("Duyệt và tải bản nháp: ghi 1 ngày/tuần, bản v4, hiệu lực từ 01/01/2027");
 
+	await page.goto(WEB);
+	await page.getByRole("link", { name: /QC-LH/ }).first().click();
+	await see("Lỗi thời vào ngày 04/01/2027");
+	await click("button", "Đồng ý sửa");
+	await see("Tải bản nháp đã sửa");
+	const [word] = await Promise.all([page.waitForEvent("download"), click("button", "Tải bản nháp đã sửa")]);
+	assert.equal(word.suggestedFilename(), "QC-LH-ban-sua.docx");
+	const wordFix = join(OUT, "QC-LH-ban-sua.docx");
+	await word.saveAs(wordFix);
+	await see("Chỗ sửa được đánh dấu bằng Track Changes");
+	await shot("ban-sua-word");
+	await upload(wordFix, /Bản đã sửa theo cảnh báo/);
+	assert.equal(await page.getByLabel("Phiên bản").inputValue(), "v2");
+	await page.getByLabel("Có hiệu lực từ ngày").fill("01/01/2027");
+	await click("button", "Tải tài liệu lên");
+	await see("chấp nhận hoặc từ chối mọi thay đổi");
+	step("Tài liệu Word nhận bản sửa Word, và phải duyệt Track Changes trước khi tải lên lại");
+
 	await page.goto(`${WEB}/tong-quan`);
 	await see(/cảnh báo chưa xử lý xong/);
 	const [report] = await Promise.all([page.waitForEvent("download"), click("button", "Tải báo cáo Word")]);

@@ -23,13 +23,14 @@ from urllib.parse import unquote
 import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, PlainTextResponse, Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
 from knowledgeguard import accounts_api, chatbot, pipeline, report
 from knowledgeguard.accounts import Accounts
 from knowledgeguard.audit import audit
+from knowledgeguard.docx_fix import tracked_fix
 from knowledgeguard.errors import ApiError
 from knowledgeguard.ingest import NEEDS_META, IngestError, Role, meta_text, parse_dir, parse_file
 from knowledgeguard.llm_judge import (
@@ -48,6 +49,7 @@ from knowledgeguard.settings import Settings, SettingsError
 from knowledgeguard.store import Decision, Store, StoreError
 
 HIDDEN_REASON = "Nội dung bị ẩn vì vai trò này không được xem đủ các nguồn."
+WORD = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 MULTIPART_OVERHEAD = 10_000
 
 
@@ -456,6 +458,9 @@ def upload_document(
     parsed = _read_upload(file, meta, service.settings.max_upload_bytes)
     with service.writing:
         kind = _add_document(service, viewer, parsed, authoritative)
+        if Path(file.filename or "").suffix.lower() == ".docx":
+            file.file.seek(0)
+            service.store.save_original(parsed.version.doc_id, parsed.version.version, file.file.read())
     return {
         "document": service.document_view(parsed.version, viewer),
         "kind": kind,
@@ -661,7 +666,7 @@ def download_report(service: ServiceDep, viewer: ViewerDep) -> Response:
     overview = report.summarize(alerts, len(service.store.list_documents()), service.today)
     return Response(
         report.build_docx(alerts, overview, viewer.user),
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        media_type=WORD,
         headers={"Content-Disposition": f'attachment; filename="bao-cao-{service.today}.docx"'},
     )
 
@@ -724,17 +729,21 @@ def download_fix(alert_id: str, service: ServiceDep, viewer: ViewerDep) -> Respo
         raise ApiError(409, "blocked", f"Cảnh báo bị khóa nên không có bản sửa. {problems}")
     if alert.verdict.proposed_text is None:
         raise ApiError(404, "not_found", "Cảnh báo này không có nội dung đề xuất. Sửa trực tiếp file gốc.")
-    draft = fix_draft(service.store, alert.source, alert.target, alert.verdict.proposed_text)
-    name = url_quote(f"{alert.target.doc_id}.md", safe="")
-    return PlainTextResponse(
-        draft,
-        media_type="text/markdown",
+    content, suffix = fix_draft(service.store, alert.source, alert.target, alert.verdict.proposed_text)
+    name = url_quote(f"{alert.target.doc_id}{suffix}", safe="")
+    return Response(
+        content,
+        media_type=WORD if suffix == ".docx" else "text/markdown",
         headers={"Content-Disposition": f"attachment; filename*=UTF-8''{name}"},
     )
 
 
-def fix_draft(store: Store, source: Chunk, target: Chunk, proposed: str) -> str:
-    """Bản nháp dựng từ phiên bản mới nhất, đã tăng số phiên bản để tải lên lại được ngay."""
+def fix_draft(store: Store, source: Chunk, target: Chunk, proposed: str) -> tuple[bytes | str, str]:
+    """Bản nháp dựng từ phiên bản mới nhất, kèm đuôi file.
+
+    Tài liệu tải lên bằng Word thì nhận lại chính file đó, chỗ sửa nằm trong Track Changes. Nếu không thì
+    nhận file Markdown đã tăng số phiên bản để tải lên lại được ngay.
+    """
     current = store.current_version(target.doc_id)
     standard = store.get_version(source.doc_id, source.version)
     if current is None or standard is None:
@@ -744,11 +753,14 @@ def fix_draft(store: Store, source: Chunk, target: Chunk, proposed: str) -> str:
         raise ApiError(
             409, "version_conflict", "Đoạn này đã đổi ở phiên bản mới hơn. Quét lại tài liệu trước."
         )
+    original = store.original(current.doc_id, current.version)
+    if original and (word := tracked_fix(original, kept.heading, kept.quote, proposed)):
+        return word, ".docx"
     used = {version.version for version in store.versions(target.doc_id)}
     raw = apply_fix(store.raw_text(current.doc_id, current.version), kept, proposed)
     starts = max(current.effective_from, standard.effective_from)
     raw = re.sub(r"(?m)^version:.*$", f"version: {next_version(current.version, used)}", raw, count=1)
-    return re.sub(r"(?m)^effective_from:.*$", f"effective_from: {starts}", raw, count=1)
+    return re.sub(r"(?m)^effective_from:.*$", f"effective_from: {starts}", raw, count=1), ".md"
 
 
 def next_version(version: str, used: set[str]) -> str:

@@ -9,7 +9,7 @@ import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple
+from typing import BinaryIO, NamedTuple
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
@@ -56,7 +56,7 @@ class _Node:
     is_numbered: bool = True
 
 
-def read_docx(path: Path) -> DocxContent:
+def read_docx(path: Path | BinaryIO) -> DocxContent:
     try:
         with zipfile.ZipFile(path) as archive:
             document = _xml(archive, "word/document.xml")

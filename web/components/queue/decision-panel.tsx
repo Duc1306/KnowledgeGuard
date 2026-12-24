@@ -9,6 +9,7 @@ import type { Alert, Decision, DecisionKind, OpenAlert } from "@/lib/contract";
 import { formatTime } from "@/lib/dates";
 import { trackedChanges, type Edit } from "@/lib/diff";
 import { canDecide, viewOnlyNote } from "@/lib/identity";
+import { fixedFileName } from "@/lib/document-meta";
 import { saveFile } from "@/lib/save-file";
 import { DECISIONS, exceptionNote, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./decision-panel.module.css";
@@ -212,11 +213,14 @@ function Blocked({ alert }: { alert: OpenAlert }) {
 function NextSteps({ alert }: { alert: OpenAlert }) {
 	const identity = useIdentity();
 	const [error, setError] = useState<ApiError | null>(null);
+	const [isWord, setIsWord] = useState<boolean | null>(null);
 
 	const download = async () => {
 		setError(null);
 		try {
-			saveFile(await api.fixDraft(identity, alert.alert_id), `${alert.target.doc_id}-ban-sua.md`);
+			const draft = await api.fixDraft(identity, alert.alert_id);
+			saveFile(draft.content, fixedFileName(alert.target.doc_id, draft.isWord ? ".docx" : ".md"));
+			setIsWord(draft.isWord);
 		} catch (cause) {
 			setError(toApiError(cause));
 		}
@@ -230,9 +234,16 @@ function NextSteps({ alert }: { alert: OpenAlert }) {
 						Tải bản nháp đã sửa
 					</button>
 				</li>
-				<li>Đọc lại file. Số phiên bản và ngày hiệu lực đã được đặt sẵn.</li>
 				<li>
-					<Link href="/kho/quet">Tải bản đã sửa lên kho</Link> để kiểm tra lại cảnh báo.
+					{isWord === null
+						? "Đọc lại file trước khi dùng."
+						: isWord
+							? "Mở file bằng Word. Chỗ sửa được đánh dấu bằng Track Changes. Chấp nhận các thay đổi rồi lưu lại."
+							: "Đọc lại file. Số phiên bản và ngày hiệu lực đã được đặt sẵn."}
+				</li>
+				<li>
+					<Link href="/kho/quet">Tải bản đã sửa lên kho</Link>
+					{isWord ? ", điền ngày bản mới có hiệu lực," : null} để kiểm tra lại cảnh báo.
 				</li>
 			</ol>
 			{error === null ? null : (

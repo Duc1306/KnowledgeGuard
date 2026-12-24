@@ -7,6 +7,7 @@ dependencies = [
     "anthropic>=2.7",
     "fastapi>=0.115",
     "fastembed>=0.9",
+    "lxml>=5.2",
     "openai>=3.76",
     "pydantic>=2.14",
     "pypdf>=7.0",

@@ -199,7 +199,7 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 						setFiles(next);
 						setProblems({});
 						setError(null);
-						if (next[0] !== undefined) setDraft(draftFor(next[0].name, draft.owner));
+						if (next[0] !== undefined) setDraft(draftFor(next[0].name, draft.owner, documents.data ?? []));
 					}}
 				/>
 				<small className={styles.soft}>Bạn có thể chọn nhiều file, rồi điền thông tin lần lượt từng file.</small>

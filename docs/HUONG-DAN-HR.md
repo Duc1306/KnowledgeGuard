@@ -60,7 +60,13 @@ Mở **Hàng chờ** và chọn một cảnh báo. Đọc hai đoạn đặt c�
 | Yêu cầu xác minh | Bạn chưa chắc và cần hỏi người phụ trách |
 | Đánh dấu ngoại lệ | Khác nhau nhưng hợp lệ. Ghi rõ căn cứ, vì lần quét sau sẽ dùng lại quyết định này |
 
-Bản nháp là file Markdown. Nếu tài liệu gốc là Word, hãy sửa trong file Word gốc theo bản nháp, rồi tải file Word đó lên với phiên bản mới.
+Nếu bạn đã tải tài liệu lên bằng Word, bản nháp là chính file Word đó, với chỗ sửa được đánh dấu bằng Track Changes:
+
+1. Mở bản nháp bằng Word và đọc chỗ được đánh dấu.
+2. Trong thẻ **Review** (Xem lại), chọn **Accept All Changes** (Chấp nhận tất cả thay đổi), rồi lưu.
+3. Tải file lên, giữ nguyên tên file để công cụ tự điền mã và phiên bản. Điền ngày bản mới có hiệu lực.
+
+Đôi khi công cụ không tìm được đúng chỗ trong file Word. Khi đó bản nháp là file Markdown. Hãy sửa file Word gốc theo nội dung trong bản nháp rồi tải lên.
 
 ## Báo cáo cho quản lý
 

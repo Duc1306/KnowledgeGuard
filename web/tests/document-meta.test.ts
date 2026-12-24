@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { documentInfo } from "../lib/contract.ts";
-import { ALL_ROLES, draftFor, EMPTY_META, needsMeta, nextVersion, readMeta, withDocument } from "../lib/document-meta.ts";
+import { ALL_ROLES, draftFor, EMPTY_META, fixedFileName, needsMeta, nextVersion, readMeta, withDocument } from "../lib/document-meta.ts";
 
 const handbook = documentInfo(
 	{
@@ -32,6 +32,13 @@ test("mã đã có thì điền sẵn và giữ nguyên giới hạn người xe
 	assert.equal(draft.owner, "Chủ tài liệu Handbook");
 	assert.deepEqual(draft.visibleTo, ["hr"]);
 	assert.deepEqual(withDocument(EMPTY_META, "HB-9", [handbook]), { ...EMPTY_META, docId: "HB-9" });
+});
+
+test("tải lại bản sửa thì thông tin của tài liệu được điền sẵn", () => {
+	const draft = draftFor(fixedFileName("HB-04", ".docx").replace(".docx", " (1).docx"), "", [handbook]);
+	assert.deepEqual([draft.docId, draft.version, draft.title, draft.visibleTo], ["HB-04", "v5", "Sổ tay nhân viên", ["hr"]]);
+	assert.equal(draft.from, "", "ngày hiệu lực của bản mới phải do người dùng nhập");
+	assert.equal(draftFor("HB-04.docx", "", [handbook]).version, "v1");
 });
 
 test("tên file gợi ý tên và mã, nhưng không gợi ý ai được xem", () => {

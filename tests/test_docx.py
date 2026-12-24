@@ -1,6 +1,7 @@
 """Đọc file Word và tải Word, PDF lên qua API."""
 
 import json
+import re
 import zipfile
 from collections.abc import Iterator
 from datetime import date
@@ -184,7 +185,17 @@ def send(client: TestClient, path: Path, meta: dict | None, **data: str):  # noq
     return client.post("/api/documents", files={"file": (path.name, path.read_bytes())}, data=fields)
 
 
-def test_tai_word_len_quet_va_nhan_ban_sua(client: TestClient) -> None:
+def accept_changes(path: Path) -> None:
+    """Như nút Chấp nhận tất cả của Word."""
+    with zipfile.ZipFile(path) as archive:
+        parts = {name: archive.read(name) for name in archive.namelist()}
+    xml = re.sub(r"<w:del .*?</w:del>|</?w:ins\b[^>]*>", "", parts["word/document.xml"].decode())
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, content in (parts | {"word/document.xml": xml.encode()}).items():
+            archive.writestr(name, content)
+
+
+def test_tai_word_len_quet_va_nhan_ban_sua(client: TestClient, tmp_path: Path) -> None:
     uploaded = send(client, WORD_FILE, META).json()
     assert uploaded["document"]["title"] == 'Quy chế "linh hoạt"'
     assert uploaded["kind"] == "new" and len(uploaded["warnings"]) == 2
@@ -198,10 +209,19 @@ def test_tai_word_len_quet_va_nhan_ban_sua(client: TestClient) -> None:
     assert alert["label"] == "STALE" and alert["target"]["locator"] == "Mục 2.1"
 
     client.post(f"/api/alerts/{alert['alert_id']}/decisions", json={"decision": "approve"})
-    draft = client.get(f"/api/alerts/{alert['alert_id']}/fix").text
-    assert "version: v2" in draft and "tối đa 1 ngày/tuần" in draft and "Đăng ký trước 1 ngày" in draft
-    again = client.post("/api/documents", files={"file": ("QC-LH.md", draft.encode())})
+    draft = client.get(f"/api/alerts/{alert['alert_id']}/fix")
+    assert "wordprocessingml" in draft.headers["content-type"]
+    assert draft.headers["content-disposition"].endswith("QC-LH.docx")
+
+    fixed = tmp_path / "QC-LH.docx"
+    fixed.write_bytes(draft.content)
+    waiting = send(client, fixed, META | {"version": "v2"})
+    assert "chấp nhận hoặc từ chối" in waiting.json()["error"]["message"]
+    accept_changes(fixed)
+    again = send(client, fixed, META | {"version": "v2", "effective_from": "2027-01-01"})
     assert again.status_code == 200 and again.json()["changed_clauses"] == ["Mục 2.1"]
+    result = client.post("/api/rescans", json={"doc_id": "QC-LH", "as_of": "2027-01-04"}).json()
+    assert alert["alert_id"] in [closed["alert_id"] for closed in result["resolved"]]
 
 
 def test_tai_lai_cung_file_word_khong_tao_ban_moi(client: TestClient) -> None:

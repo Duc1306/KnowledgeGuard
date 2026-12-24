@@ -168,7 +168,8 @@ export const api = {
 
 	fixDraft: async (who: Identity, alertId: string) => {
 		const response = await send(who, `/alerts/${segment(alertId)}/fix`, {});
-		return response.blob();
+		const isWord = response.headers.get("Content-Type")?.includes("wordprocessingml") ?? false;
+		return { content: await response.blob(), isWord };
 	},
 
 	runChat: (who: Identity, asOf: IsoDate, stage: Stage) =>

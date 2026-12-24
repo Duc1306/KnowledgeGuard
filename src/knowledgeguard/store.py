@@ -56,6 +56,11 @@ CREATE TABLE IF NOT EXISTS chat_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS llm_replies (key TEXT PRIMARY KEY, reply TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS originals (
+    doc_id TEXT NOT NULL, version TEXT NOT NULL, content BLOB NOT NULL,
+    PRIMARY KEY (doc_id, version),
+    FOREIGN KEY (doc_id, version) REFERENCES documents (doc_id, version)
+);
 CREATE TABLE IF NOT EXISTS demo_marker (id INTEGER PRIMARY KEY CHECK (id = 1));
 """
 
@@ -66,6 +71,7 @@ _DEMO_TABLES = (
     "alerts",
     "runs",
     "authorities",
+    "originals",
     "chunks",
     "documents",
     "demo_marker",
@@ -279,6 +285,15 @@ class Store:
         if not rows:
             raise StoreError(f"Không có tài liệu {doc_id} phiên bản {version}")
         return rows[0]["raw_text"]
+
+    def save_original(self, doc_id: str, version: str, content: bytes) -> None:
+        """Giữ file Word gốc để dựng bản sửa trong chính file đó."""
+        with self._transaction() as db:
+            db.execute("INSERT OR IGNORE INTO originals VALUES (?, ?, ?)", (doc_id, version, content))
+
+    def original(self, doc_id: str, version: str) -> bytes | None:
+        rows = self._rows("SELECT content FROM originals WHERE doc_id = ? AND version = ?", doc_id, version)
+        return rows[0]["content"] if rows else None
 
     def save_alert(self, alert: Alert) -> None:
         """Lưu cảnh báo theo `alert_id`.

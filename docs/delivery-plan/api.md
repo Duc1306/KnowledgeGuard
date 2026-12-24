@@ -34,7 +34,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /alerts/{alert_id}` | | `Alert` |
 | `POST /alerts/{alert_id}/evaluate` | `{as_of}` | `Evaluation`, không lưu |
 | `POST /alerts/{alert_id}/decisions` | `{decision, note}` | `Alert` |
-| `GET /alerts/{alert_id}/fix` | | file Markdown dựng từ phiên bản mới nhất, đã áp dụng `proposed_text`, tăng số phiên bản và đặt ngày hiệu lực theo chính sách mới |
+| `GET /alerts/{alert_id}/fix` | | Bản sửa dựng từ phiên bản mới nhất. Tài liệu tải lên bằng Word nhận lại file `.docx` đó, chỗ sửa nằm trong Track Changes. Các trường hợp còn lại nhận file Markdown đã áp dụng `proposed_text`, tăng số phiên bản và đặt ngày hiệu lực theo chính sách mới. Phân biệt bằng `Content-Type` |
 | `POST /rescans` | `{doc_id, as_of}` | `{resolved: Alert[], remaining: Alert[]}` |
 | `POST /chat/runs` | `{as_of, stage}`; `stage` là `before` hoặc `after` | `ChatRun` |
 | `GET /chat/runs` | | `ChatRun[]`, mới nhất trước |

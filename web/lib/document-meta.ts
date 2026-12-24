@@ -46,8 +46,17 @@ export function needsMeta(fileName: string): boolean {
 	return /\.(docx|pdf)$/i.test(fileName);
 }
 
-/** Gợi ý từ tên file. Ai được xem thì luôn phải chọn, vì đoán sai sẽ làm lộ tài liệu hạn chế. */
-export function draftFor(fileName: string, owner: string): MetaDraft {
+const FIXED = "-ban-sua";
+
+/** Tên của bản sửa giữ mã tài liệu, để lúc tải lên lại không phải nhập thông tin lần nữa. */
+export function fixedFileName(docId: string, suffix: string): string {
+	return `${docId}${FIXED}${suffix}`;
+}
+
+/** Gợi ý từ tên file. Chỉ bản sửa của tài liệu đã có trong kho mới được điền sẵn ai được xem. */
+export function draftFor(fileName: string, owner: string, documents: readonly DocumentInfo[] = []): MetaDraft {
+	const known = documents.find((item) => fileName.startsWith(`${item.doc_id}${FIXED}`));
+	if (known !== undefined) return withDocument({ ...EMPTY_META, owner }, known.doc_id, documents);
 	const name = fileName
 		.replace(/\.[^.]*$/, "")
 		.normalize("NFC")

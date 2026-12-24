@@ -64,7 +64,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 - **Xác nhận nguồn chuẩn sau.** Mở một tài liệu trong kho để xác nhận hoặc bỏ xác nhận nó là nguồn chuẩn. Lượt đối chiếu sau sẽ dùng thông tin này.
 - **Xét ngày hiệu lực.** Sổ tay ghi 2 ngày vẫn đúng vào 23/12/2026 và chỉ lỗi thời từ 01/01/2027. Bạn đổi được ngày kiểm tra trên màn hình.
 - **Trích dẫn hai bên.** Mỗi cảnh báo có hai đoạn nguyên văn. Nếu trích dẫn không khớp tài liệu lưu trữ, hệ thống khóa nút duyệt.
-- **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa, và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
+- **Duyệt và sửa.** Lưu quyết định của người duyệt, tạo bản nháp sửa. Với tài liệu Word, bản nháp là chính file đó và chỗ sửa nằm trong Track Changes. Sau đó hệ thống nhận bản đã sửa và đóng cảnh báo sau khi quét lại. Quét lại không làm mất quyết định cũ.
 - **Tổng quan và báo cáo.** Màn hình Tổng quan cho biết ai còn bao nhiêu việc và việc nào quá hạn. HR, chủ tài liệu và nhóm AI tải được báo cáo Word để gửi quản lý. Báo cáo không chứa nội dung mà người tải không được xem.
 - **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
 - **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Bản demo cho tự chọn vai. Khi đặt `KG_AUTH=password`, mỗi người đăng nhập bằng tài khoản riêng và HR quản lý tài khoản. Mật khẩu do HR đặt phải được đổi ở lần đăng nhập đầu. Cách bật nằm trong [README](../README.md#chạy-với-đăng-nhập).
@@ -85,7 +85,7 @@ Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, rà so
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 716 test Python và 50 test giao diện đều đạt.
+- 722 test Python và 51 test giao diện đều đạt.
 - Phần đăng nhập được soi bảo mật riêng. Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác đã sửa, trừ những giới hạn ghi trong [ADR-006](delivery-plan/architecture.md).
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 
