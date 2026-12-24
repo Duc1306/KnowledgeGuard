@@ -9,6 +9,7 @@ import pytest
 from knowledgeguard.chatbot import (
     Chatbot,
     ChatRun,
+    Passage,
     Question,
     asked_date,
     list_runs,
@@ -126,6 +127,22 @@ def test_model_knows_the_asked_date_and_when_each_passage_applies(store: Store) 
     assert dates["HR-01"][1] == "2026-12-31"
 
 
+def test_model_knows_which_passages_come_from_a_confirmed_policy(store: Store) -> None:
+    unconfirmed, confirmed = FakeClient(cite("HR-02")), FakeClient(cite("HR-02"))
+
+    ask(store, unconfirmed)
+    store.confirm_authority("HR-02", "v2")
+    ask(store, confirmed)
+
+    def official(request: LLMRequest) -> set[str]:
+        return {block["tai_lieu"] for block in blocks(request) if block["nguon_chuan"]}
+
+    assert [official(request) for request in unconfirmed.requests] == [set()] * 4
+    january, december, *_ = confirmed.requests
+    assert official(january) == {"HR-02"}
+    assert official(december) == {"HR-01"}
+
+
 def test_source_is_correct_only_when_the_expected_clause_is_cited(store: Store) -> None:
     right, *_, clarifying = ask(store, FakeClient(cite("HR-02"))).answers
     wrong = ask(store, FakeClient(cite("HB-04"))).answers[0]
@@ -175,7 +192,9 @@ def test_thong_tin_ca_nhan_dau_dong_khong_toi_mo_hinh() -> None:
     client = FakeClient(lambda request: json.dumps({"answer": f"Số {request.user[-11:]}", "cited": [1]}))
     doc = DocVersion("HB-01", "v1", "Sổ tay", "Phòng Nhân sự", DocStatus.PUBLISHED, date(2026, 1, 1))
     chatbot = Chatbot(client, Budget(1, 1.0, 60))
-    answer, cited = chatbot.reply("Hộ chiếu của tôi là B7654321", AS_OF, [(passage, doc)])
+    answer, cited = chatbot.reply(
+        "Hộ chiếu của tôi là B7654321", AS_OF, [Passage(passage, doc, official=False)]
+    )
     [request] = client.requests
     for secret in ("7654321", "lan@", "vsf.vn", "0912345678"):
         assert secret not in request.user

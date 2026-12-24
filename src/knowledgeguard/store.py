@@ -210,6 +210,26 @@ class Store:
     def is_authoritative(self, doc_id: str, version: str) -> bool:
         return bool(self._rows("SELECT 1 FROM authorities WHERE doc_id = ? AND version = ?", doc_id, version))
 
+    def is_official(self, doc: DocVersion) -> bool:
+        """`doc` là nguồn chuẩn trong thời gian nó có hiệu lực.
+
+        Đúng khi người dùng đã xác nhận chính `doc`, hoặc đã xác nhận bản nối tiếp nó: một phiên bản sau của
+        cùng tài liệu, hay một tài liệu khai báo thay thế nó, trực tiếp hoặc qua tài liệu khác.
+        """
+        versions = [_version(row) for row in self._rows("SELECT * FROM documents")]
+        for confirmed in versions:
+            if not self.is_authoritative(confirmed.doc_id, confirmed.version):
+                continue
+            if confirmed.doc_id == doc.doc_id:
+                if confirmed.version == doc.version or doc.effective_from < confirmed.effective_from:
+                    return True
+            elif confirmed.supersedes and (
+                doc.doc_id == confirmed.supersedes
+                or doc.doc_id in _predecessors(versions, confirmed.supersedes)
+            ):
+                return True
+        return False
+
     def list_documents(self) -> list[DocVersion]:
         return [_version(row) for row in self._rows(f"{_CURRENT} ORDER BY doc_id")]
 

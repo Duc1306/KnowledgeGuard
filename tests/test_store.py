@@ -213,6 +213,33 @@ def dated(doc: ParsedDoc, version: str, starts: date, **fields: object) -> Parse
     return replace(made, version=replace(made.version, effective_from=starts, **fields))
 
 
+def test_confirming_a_policy_makes_what_it_replaced_official_for_its_own_time(handbook: ParsedDoc) -> None:
+    store = Store(":memory:")
+    oldest, old = policy(handbook, "P0", date(2025, 1, 1)), policy(handbook, "P1", date(2026, 1, 1), "P0")
+    first, confirmed = (
+        policy(handbook, "P2", date(2026, 6, 1)),
+        policy(handbook, "P2", date(2027, 1, 1), "P1", "v2"),
+    )
+    later = policy(handbook, "P2", date(2027, 6, 1), "FAQ", "v3")
+    faq = policy(handbook, "FAQ", date(2026, 1, 1))
+    for doc in (oldest, old, first, confirmed, later, faq):
+        store.add_document(doc)
+
+    assert not any(store.is_official(doc.version) for doc in (oldest, old, first, confirmed, later, faq))
+    store.confirm_authority("P2", "v2")
+
+    assert all(store.is_official(doc.version) for doc in (oldest, old, first, confirmed))
+    assert not store.is_official(later.version), "bản mới hơn phải được xác nhận riêng"
+    assert not store.is_official(faq.version), "bản chưa xác nhận không trao quyền cho tài liệu khác"
+
+
+def policy(
+    doc: ParsedDoc, doc_id: str, starts: date, supersedes: str | None = None, version: str = "v1"
+) -> ParsedDoc:
+    made = dated(doc, version, starts, doc_id=doc_id, supersedes=supersedes)
+    return replace(made, chunks=tuple(replace(chunk, doc_id=doc_id) for chunk in made.chunks))
+
+
 def test_older_version_uploaded_later_does_not_take_over(handbook: ParsedDoc) -> None:
     store = Store(":memory:")
     newer = dated(handbook, "v5", date(2026, 6, 1))

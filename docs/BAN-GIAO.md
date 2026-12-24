@@ -66,7 +66,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 - **Báo phần chưa kiểm tra.** Đoạn nào hệ thống chưa so được sẽ được liệt kê kèm lý do, thay vì im lặng.
 - **Quyền xem.** Có bốn vai: HR, chủ tài liệu, nhóm AI và nhân viên. Tài liệu chỉ dành cho HR sẽ bị ẩn nội dung với nhân viên. Hiện vai được chọn trên giao diện, chưa có đăng nhập thật.
 - **Che thông tin cá nhân.** Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi cho LLM.
-- **Kiểm tra chatbot.** Có 4 câu hỏi mẫu để chạy trước và sau khi sửa tài liệu. Chưa có khóa LLM nên hiện chỉ hiện được đoạn tìm thấy, chưa có câu trả lời.
+- **Kiểm tra chatbot.** Có 4 câu hỏi mẫu để chạy trước và sau khi sửa tài liệu. Đã chạy bằng OpenAI ngày 24/12/2026. Khi hai tài liệu trái nhau, chatbot trả lời theo nguồn chuẩn đã được xác nhận và báo tài liệu nào ghi khác. Nếu không có khóa LLM, màn hình chỉ hiện các đoạn tìm thấy.
 
 ### 4.2. Giao diện
 
@@ -123,7 +123,7 @@ Xếp theo thứ tự nên làm.
 | Việc | Vì sao cần | Đang chờ gì |
 |---|---|---|
 | So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | Bạn cho phép chi phí |
-| Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | Bạn cho phép chi phí |
+| Thử chatbot với bộ câu hỏi mới | 4 câu hiện có đều đúng kỳ vọng, nhưng prompt đã sửa theo chính 4 câu đó. Kết quả từng câu nằm trong [MVP](evidence/MVP.md) | Bạn hoặc người khác soạn câu hỏi |
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
 | Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
 | Quay video hoặc tập demo 3 phút | Kịch bản có ở mục 9 của PRD | Bạn |

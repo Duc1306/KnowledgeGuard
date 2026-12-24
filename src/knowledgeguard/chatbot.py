@@ -40,6 +40,9 @@ hieu_luc_den là "không ghi" khi tài liệu không nêu ngày hết hiệu l�
 Đừng nói rằng chưa xác nhận được hiệu lực vào ngày đó.
 - Nếu câu hỏi thiếu nơi làm việc hoặc nhóm nhân viên mà các đoạn quy định khác nhau theo thông tin đó, \
 hãy hỏi lại thay vì chọn một mức.
+- nguon_chuan là true khi tài liệu đó đã được xác nhận là nguồn chuẩn. Khi các đoạn cùng áp dụng cho \
+người hỏi mà ghi trái nhau, trả lời theo nguồn chuẩn và nói ngắn gọn tài liệu nào đang ghi khác. Nếu không \
+đoạn nào là nguồn chuẩn, hoặc chính các nguồn chuẩn trái nhau, nói rõ là chưa chốt được.
 - Nếu các đoạn không có câu trả lời, nói rõ là không tìm thấy.
 - answer: câu trả lời ngắn bằng tiếng Việt.
 - cited: số thứ tự của các đoạn làm căn cứ trực tiếp cho câu trả lời. Để rỗng khi hỏi lại hoặc không tìm thấy.
@@ -82,6 +85,13 @@ class ChatRun:
     answers: tuple[ChatAnswer, ...]
 
 
+@dataclass(frozen=True)
+class Passage:
+    chunk: Chunk
+    doc: DocVersion  # phải có hiệu lực vào ngày được hỏi
+    official: bool
+
+
 class _Reply(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -94,13 +104,12 @@ class Chatbot:
     client: LLMClient | None
     budget: Budget
 
-    def reply(
-        self, question: str, on: date, passages: list[tuple[Chunk, DocVersion]]
-    ) -> tuple[str, tuple[str, ...]]:
-        """Trả về câu trả lời và các chunk_id được dẫn. Mọi đoạn phải có hiệu lực vào ngày `on`."""
+    def reply(self, question: str, on: date, passages: list[Passage]) -> tuple[str, tuple[str, ...]]:
+        """Trả về câu trả lời và các chunk_id được dẫn."""
         if self.client is None:
             raise ChatbotError(NO_KEY)
-        texts = [text for chunk, _ in passages for text in (chunk.doc_id, chunk.heading, chunk.quote)]
+        chunks = [passage.chunk for passage in passages]
+        texts = [text for chunk in chunks for text in (chunk.doc_id, chunk.heading, chunk.quote)]
         masked, mapping = mask_all([*texts, question])
         fields = iter(masked)
         blocks = [
@@ -108,11 +117,12 @@ class Chatbot:
                 "so": number,
                 "tai_lieu": next(fields),
                 "muc": next(fields),
-                "hieu_luc_tu": doc.effective_from.isoformat(),
-                "hieu_luc_den": doc.effective_to.isoformat() if doc.effective_to else "không ghi",
+                "hieu_luc_tu": passage.doc.effective_from.isoformat(),
+                "hieu_luc_den": _end(passage.doc),
+                "nguon_chuan": passage.official,
                 "nguyen_van": next(fields),
             }
-            for number, (_, doc) in enumerate(passages, 1)
+            for number, passage in enumerate(passages, 1)
         ]
         data = json.dumps(blocks, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
         prompt = (
@@ -127,7 +137,7 @@ class Chatbot:
             raise ChatbotError("Chatbot trả về đầu ra sai định dạng.") from error
         if any(not 1 <= number <= len(passages) for number in reply.cited):
             raise ChatbotError("Chatbot dẫn một nguồn không nằm trong các đoạn đã truy xuất.")
-        cited = dict.fromkeys(passages[number - 1][0].chunk_id for number in reply.cited)
+        cited = dict.fromkeys(chunks[number - 1].chunk_id for number in reply.cited)
         return restore(reply.answer, mapping), tuple(cited)
 
     def _call(self, client: LLMClient, prompt: str) -> LLMReply:
@@ -200,7 +210,7 @@ def _answer(
     answer, cited, error = None, (), None
     try:
         answer, cited = chatbot.reply(
-            question.question, on, [(chunk, in_force[chunk.doc_id]) for chunk in passages]
+            question.question, on, [_passage(store, chunk, in_force[chunk.doc_id]) for chunk in passages]
         )
     except (ChatbotError, JudgeError, BudgetExceeded) as problem:
         error = str(problem)
@@ -215,6 +225,14 @@ def _answer(
         source_correct=None if answer is None else _is_source_correct(passages, cited, question.source),
         error=error,
     )
+
+
+def _passage(store: Store, chunk: Chunk, doc: DocVersion) -> Passage:
+    return Passage(chunk, doc, store.is_official(doc))
+
+
+def _end(doc: DocVersion) -> str:
+    return doc.effective_to.isoformat() if doc.effective_to else "không ghi"
 
 
 def _is_source_correct(
