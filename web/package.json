@@ -1,0 +1,33 @@
+{
+  "name": "knowledgeguard-web",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "scripts": {
+    "dev": "node --import ./scripts/no-telemetry.mjs node_modules/next/dist/bin/next dev -p 3100",
+    "build": "node --import ./scripts/no-telemetry.mjs node_modules/next/dist/bin/next build",
+    "start": "node --import ./scripts/no-telemetry.mjs node_modules/next/dist/bin/next start -p 3100",
+    "typegen": "node --import ./scripts/no-telemetry.mjs node_modules/next/dist/bin/next typegen",
+    "typecheck": "npm run --silent typegen && tsc --noEmit",
+    "lint": "eslint .",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --test \"tests/*.test.ts\"",
+    "mock": "node mock/server.mjs",
+    "shots": "node scripts/shots.mjs"
+  },
+  "dependencies": {
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^16.5.3",
+    "playwright-core": "^1.66.1",
+    "typescript": "^6.0.3"
+  }
+}

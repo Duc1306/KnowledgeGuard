@@ -1,0 +1,158 @@
+.screen {
+	display: grid;
+	gap: 1.75rem;
+	max-width: 92rem;
+}
+
+.intro {
+	display: grid;
+	gap: 0.4rem;
+	max-width: 44rem;
+}
+
+.row,
+.head {
+	display: grid;
+	grid-template-columns: minmax(14rem, 19rem) repeat(2, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+
+.head {
+	align-items: end;
+}
+
+.stage {
+	display: grid;
+	gap: 0.4rem;
+	justify-items: start;
+	padding: 0 1.25rem;
+}
+
+.stage p,
+.soft {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.rows {
+	display: grid;
+	gap: 1.5rem;
+}
+
+.question {
+	display: grid;
+	align-content: start;
+	gap: 0.6rem;
+	padding: 1rem 1.25rem 0 0;
+}
+
+.question h3 {
+	font-size: 1.0625rem;
+	font-weight: 650;
+	line-height: 1.4;
+	text-wrap: pretty;
+}
+
+.question dt {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.question dl {
+	display: grid;
+	gap: 0.4rem;
+}
+
+.answer {
+	display: grid;
+	align-content: start;
+	gap: 0.75rem;
+	min-width: 0;
+	padding: 1rem 1.25rem;
+	background: var(--paper);
+}
+
+.answer h4 {
+	display: none;
+	margin: 0;
+	font-size: 0.875rem;
+}
+
+.text {
+	font-size: 1.125rem;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
+.right {
+	color: var(--compatible);
+	font-weight: 650;
+}
+
+.wrong {
+	color: var(--stamp);
+	font-weight: 650;
+}
+
+.retrieved {
+	display: grid;
+	gap: 0.15rem;
+	padding-left: 1.3rem;
+	list-style: decimal;
+}
+
+.concealed {
+	padding: 0.2rem 0;
+	color: var(--ink-soft);
+}
+
+.retrieved summary {
+	padding: 0.2rem 0;
+	cursor: pointer;
+}
+
+.retrieved summary:hover {
+	text-decoration: underline;
+}
+
+.retrieved b {
+	font-weight: 650;
+}
+
+.retrieved blockquote {
+	padding: 0.25rem 0 0.6rem;
+	font: 400 1.0625rem/1.5 var(--quote);
+	overflow-wrap: anywhere;
+}
+
+.missing {
+	background: transparent;
+	color: var(--ink-soft);
+}
+
+@media (max-width: 960px) {
+	.row {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.head {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		row-gap: 1.25rem;
+	}
+
+	.head > :first-child {
+		grid-column: 1 / -1;
+	}
+
+	.stage {
+		padding: 0;
+	}
+
+	.question {
+		padding: 0;
+	}
+
+	.answer h4 {
+		display: block;
+	}
+}

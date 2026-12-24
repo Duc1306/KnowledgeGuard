@@ -1,0 +1,131 @@
+.panel {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(18rem, 28rem);
+	gap: 1.25rem 2.5rem;
+}
+
+.proposal,
+.decide,
+.form,
+.history {
+	display: grid;
+	align-content: start;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.tracked {
+	font: 400 1.25rem/1.55 var(--quote);
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.tracked del {
+	color: var(--ink-soft);
+	text-decoration: line-through;
+	text-decoration-color: var(--ink);
+}
+
+.tracked ins {
+	color: var(--pen);
+	font-weight: 700;
+	text-decoration: underline;
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.15em;
+}
+
+.legend {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.legend del {
+	color: var(--ink-soft);
+}
+
+.legend ins {
+	color: var(--pen);
+}
+
+.question {
+	font-size: 1.125rem;
+	line-height: 1.45;
+}
+
+.blocked {
+	display: grid;
+	gap: 0.35rem;
+	justify-items: start;
+	padding: 0.75rem 1rem;
+	background: var(--paper);
+	overflow-wrap: anywhere;
+}
+
+.blocked h3 {
+	color: var(--stamp);
+}
+
+.decide label {
+	font-weight: 600;
+}
+
+.decide textarea {
+	width: 100%;
+	min-height: 4.5rem;
+	resize: vertical;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.decide h2:focus {
+	outline: none;
+}
+
+.decide summary {
+	padding: 0.4rem 0;
+	color: var(--pen);
+	cursor: pointer;
+}
+
+.error {
+	color: var(--stamp);
+}
+
+.next {
+	display: grid;
+	gap: 0.4rem;
+	justify-items: start;
+	padding-left: 1.2rem;
+	list-style: decimal;
+}
+
+.history {
+	grid-column: 1 / -1;
+}
+
+.history li {
+	max-width: 44rem;
+	padding: 0.35rem 0;
+}
+
+.note {
+	color: var(--pen);
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+@media (max-width: 1080px) {
+	.panel {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}
+
+@media (max-width: 480px) {
+	.buttons {
+		display: grid;
+	}
+}

@@ -1,0 +1,103 @@
+.header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.5rem 2rem;
+	padding: 0.75rem var(--gutter);
+	background: var(--desk-deep);
+}
+
+.name {
+	color: var(--ink);
+	font-size: 1.0625rem;
+	font-weight: 700;
+	text-decoration: none;
+}
+
+.nav {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
+}
+
+.nav a {
+	padding: 0.4rem 0;
+	color: var(--ink);
+	text-decoration: none;
+	box-shadow: inset 0 -2px transparent;
+}
+
+.nav a:hover {
+	box-shadow: inset 0 -2px var(--ink-soft);
+}
+
+.nav a[aria-current="page"] {
+	font-weight: 650;
+	box-shadow: inset 0 -3px var(--ink);
+}
+
+.persona {
+	display: grid;
+	grid-template-columns: auto auto;
+	align-items: center;
+	gap: 0 0.6rem;
+	margin-left: auto;
+	font-size: 0.875rem;
+}
+
+.persona small {
+	grid-column: 1 / -1;
+	color: var(--ink-soft);
+	padding-top: 0.15rem;
+	font-size: 0.8125rem;
+	text-align: right;
+}
+
+.persona select {
+	min-height: 2.25rem;
+	max-width: 17rem;
+}
+
+.skip {
+	position: absolute;
+	left: var(--gutter);
+	top: -4rem;
+	z-index: 2;
+	padding: 0.5rem 1rem;
+	background: var(--paper);
+}
+
+.skip:focus {
+	top: 0.5rem;
+}
+
+.main {
+	padding: 1.25rem var(--gutter) 4rem;
+}
+
+@media (max-width: 760px) {
+	.header {
+		gap: 0.25rem 1rem;
+	}
+
+	.nav {
+		order: 3;
+		width: 100%;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.persona {
+		grid-template-columns: auto minmax(0, 1fr);
+		width: 100%;
+	}
+
+	.persona small {
+		text-align: left;
+	}
+
+	.persona select {
+		width: 100%;
+		max-width: none;
+	}
+}

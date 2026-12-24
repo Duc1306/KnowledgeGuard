@@ -1,0 +1,192 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useIdentity } from "@/components/identity-context";
+import { ErrorNotice } from "@/components/notice";
+import { PassageSheet } from "@/components/passage-sheet";
+import { useResource } from "@/components/use-resource";
+import { Verdict } from "@/components/verdict";
+import { api } from "@/lib/api";
+import type { Alert, HiddenAlert, OpenAlert } from "@/lib/contract";
+import { formatDate, fromDay, toDay, type IsoDate } from "@/lib/dates";
+import { highlightDifferences } from "@/lib/diff";
+import { domainAround, domainIncluding, type Validity } from "@/lib/timescale";
+import { LABELS, passageHref, placeOf, STATUSES } from "@/lib/wording";
+import styles from "./comparison.module.css";
+import { DecisionPanel } from "./decision-panel";
+import { ValidityRuler, type Lane } from "./validity-ruler";
+
+const SETTLE_MS = 180;
+
+type ComparisonProps = {
+	alert: Alert;
+	/** Người dùng đã mở đúng cảnh báo này, khác với cảnh báo đầu danh sách được mở sẵn. */
+	opened: boolean;
+	initialDate: IsoDate | null;
+	backHref: string;
+	/** Ngày xem thử, `null` khi trùng ngày của cảnh báo. */
+	onDate: (asOf: IsoDate | null) => void;
+	onDecided: (alert: Alert) => void;
+};
+
+export function Comparison(props: ComparisonProps) {
+	const { alert } = props;
+	return alert.hidden ? <HiddenComparison {...props} alert={alert} /> : <OpenComparison {...props} alert={alert} />;
+}
+
+function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
+	const { alert, opened, initialDate, backHref, onDate, onDecided } = props;
+	const identity = useIdentity();
+	const [asOf, setAsOf] = useState(initialDate ?? alert.as_of);
+	// Con chạy đi theo tay ngay, còn API chỉ được hỏi khi con chạy dừng lại.
+	const [settled, setSettled] = useState(asOf);
+	const [domain, setDomain] = useState(() =>
+		domainIncluding(domainAround(alert.as_of, alert.source.effective_from), toDay(asOf)),
+	);
+	const timer = useRef<number>(undefined);
+	useEffect(() => () => window.clearTimeout(timer.current), []);
+
+	const previewing = asOf !== alert.as_of;
+	const preview = useResource(settled === alert.as_of ? null : `${alert.alert_id} ${settled}`, (signal) =>
+		api.evaluate(identity, alert.alert_id, settled, signal),
+	);
+	const waiting = previewing && (asOf !== settled || preview.loading);
+	const shown = previewing ? (preview.data ?? preview.last ?? alert) : alert;
+	const upcoming = "upcoming" in shown ? shown.upcoming : null;
+
+	const changeDate = (next: IsoDate) => {
+		setAsOf(next);
+		setDomain((current) => domainIncluding(current, toDay(next)));
+		window.clearTimeout(timer.current);
+		timer.current = window.setTimeout(() => {
+			setSettled(next);
+			onDate(next === alert.as_of ? null : next);
+		}, SETTLE_MS);
+	};
+
+	const difference = useMemo(
+		() => highlightDifferences(shown.source.quote, alert.target.quote),
+		[shown.source.quote, alert.target.quote],
+	);
+	const lanes = useMemo(() => lanesOf(alert), [alert]);
+
+	return (
+		<div className={styles.comparison}>
+			<Top
+				alert={alert}
+				opened={opened}
+				backHref={backHref}
+				title={`${placeOf(alert.target)} so với ${placeOf(shown.source)}`}
+			/>
+			<ValidityRuler
+				lanes={lanes}
+				domain={domain}
+				asOf={asOf}
+				conclusion={waiting ? "đang đối chiếu" : LABELS[shown.label]}
+				onChange={changeDate}
+			/>
+			{previewing && preview.error !== null && !waiting ? (
+				<ErrorNotice
+					title={`Chưa đối chiếu được ngày ${formatDate(asOf)}`}
+					error={preview.error}
+					onRetry={preview.reload}
+				/>
+			) : (
+				<div className={styles.conclusion} aria-live="polite" aria-busy={waiting}>
+					{waiting ? (
+						<p>Đang đối chiếu ngày {formatDate(asOf)}…</p>
+					) : (
+						<p>
+							<Verdict label={shown.label} /> vào ngày {formatDate(asOf)}
+						</p>
+					)}
+					<p className={styles.reason}>{shown.reason}</p>
+					{upcoming === null ? null : <p className={styles.reason}>{upcoming}</p>}
+				</div>
+			)}
+			<div className={styles.sheets}>
+				<PassageSheet role="Nguồn chuẩn" passage={shown.source} segments={difference.left}>
+					{alert.superseded !== null && shown.source.chunk_id === alert.source.chunk_id ? (
+						<Link href={passageHref(alert.superseded)}>Xem bản bị thay thế: {placeOf(alert.superseded)}</Link>
+					) : null}
+				</PassageSheet>
+				<PassageSheet role="Đang công bố" passage={alert.target} segments={difference.right} />
+			</div>
+			{difference.scope === "numbers" ? (
+				<p className={styles.scope}>Hai đoạn viết khác nhau nhiều, nên chỉ con số được tô.</p>
+			) : null}
+			{previewing ? (
+				<div className={styles.preview}>
+					<p>
+						Bạn đang xem thử ngày {formatDate(asOf)}. Bản sửa và quyết định gắn với ngày đối chiếu{" "}
+						{formatDate(alert.as_of)}.
+					</p>
+					<button type="button" onClick={() => changeDate(alert.as_of)}>
+						Về ngày {formatDate(alert.as_of)} để quyết định
+					</button>
+				</div>
+			) : (
+				<DecisionPanel alert={alert} onDecided={onDecided} />
+			)}
+		</div>
+	);
+}
+
+function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert: HiddenAlert }) {
+	return (
+		<div className={styles.comparison}>
+			<Top alert={alert} opened={opened} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`} />
+			<p>Vai đang chọn không được xem một trong hai tài liệu. Liên hệ người phụ trách để xin quyền xem.</p>
+			<ul className={styles.hiddenList}>
+				{[alert.source, alert.target].map((passage, index) => (
+					<li key={index}>
+						<b translate="no">{placeOf(passage)}</b>, người phụ trách: {passage.owner}
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+type TopProps = Pick<ComparisonProps, "alert" | "opened" | "backHref"> & { title: string };
+
+function Top({ alert, opened, title, backHref }: TopProps) {
+	const heading = useRef<HTMLHeadingElement>(null);
+	useEffect(() => {
+		// Trên màn hình hẹp, danh sách biến mất khi mở cảnh báo nên tiêu điểm phải chuyển theo.
+		if (!opened || !window.matchMedia("(max-width: 760px)").matches) return;
+		heading.current?.focus({ preventScroll: true });
+		window.scrollTo({ top: 0 });
+	}, [opened]);
+	return (
+		<header className={styles.top}>
+			<Link href={backHref} className={styles.back}>
+				Về hàng chờ
+			</Link>
+			<h1 ref={heading} tabIndex={-1}>
+				{title}
+			</h1>
+			<p>
+				{STATUSES[alert.status]}. {alert.overdue ? "Đã quá hạn" : "Hạn xử lý"} {formatDate(alert.due_on)}. Giao cho{" "}
+				{alert.assignee}.
+			</p>
+		</header>
+	);
+}
+
+function lanesOf({ source, superseded, target }: OpenAlert): Lane[] {
+	const replaced = superseded === null ? [] : [{ ...superseded, effective_to: endOfReplaced(superseded, source) }];
+	return [
+		{ name: "Nguồn chuẩn", documents: [...replaced, source] },
+		{ name: "Đang công bố", documents: [target] },
+	];
+}
+
+/** Bản bị thay thế ngừng áp dụng muộn nhất là một ngày trước khi bản mới có hiệu lực. */
+function endOfReplaced(superseded: Validity, source: Validity): IsoDate {
+	const dayBefore = fromDay(toDay(source.effective_from) - 1);
+	return superseded.effective_to !== null && superseded.effective_to < dayBefore
+		? superseded.effective_to
+		: dayBefore;
+}

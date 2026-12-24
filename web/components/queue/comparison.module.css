@@ -1,0 +1,80 @@
+.comparison {
+	display: grid;
+	gap: 1.5rem;
+	min-width: 0;
+}
+
+.top {
+	display: grid;
+	gap: 0.25rem;
+}
+
+.top h1:focus {
+	outline: none;
+}
+
+.top p {
+	color: var(--ink-soft);
+}
+
+.back {
+	display: none;
+	justify-self: start;
+	padding: 0.5rem 0;
+}
+
+.conclusion {
+	display: grid;
+	gap: 0.35rem;
+	max-width: 52rem;
+}
+
+.conclusion > p:first-child {
+	font-size: 1.375rem;
+	line-height: 1.3;
+}
+
+.conclusion[aria-busy="true"] {
+	color: var(--ink-soft);
+}
+
+.reason {
+	font-size: 1.0625rem;
+}
+
+.sheets {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.5rem;
+}
+
+.scope {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.preview {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.75rem 1.25rem;
+}
+
+.preview p {
+	max-width: 36rem;
+}
+
+.hiddenList {
+	display: grid;
+	gap: 0.4rem;
+}
+
+@media (max-width: 760px) {
+	.back {
+		display: block;
+	}
+
+	.sheets {
+		grid-template-columns: minmax(0, 1fr);
+	}
+}

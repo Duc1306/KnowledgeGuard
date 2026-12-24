@@ -1,0 +1,55 @@
+.sheet {
+	min-width: 0;
+	padding: 1.25rem 1.5rem 1rem;
+	background: var(--paper);
+}
+
+/* Đoạn ngắn bám theo khi người đọc cuộn hết đoạn dài bên cạnh. */
+.content {
+	position: sticky;
+	top: 1rem;
+	display: grid;
+	gap: 1rem;
+}
+
+.sheet header {
+	display: grid;
+	gap: 0.15rem;
+}
+
+.sheet header p {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.quote {
+	font: 400 1.25rem/1.55 var(--quote);
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.quote p:first-child {
+	margin-bottom: 0.35rem;
+	font-weight: 700;
+}
+
+.short {
+	white-space: nowrap;
+}
+
+.foot {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
+	font-size: 0.875rem;
+}
+
+@media (max-width: 760px) {
+	.sheet {
+		padding: 1rem;
+	}
+
+	.quote {
+		font-size: 1.1875rem;
+	}
+}

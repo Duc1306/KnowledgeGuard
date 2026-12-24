@@ -1,0 +1,73 @@
+.report {
+	display: grid;
+	gap: 1.75rem;
+}
+
+.report section {
+	display: grid;
+	gap: 0.6rem;
+}
+
+.lead {
+	font-size: 1.0625rem;
+}
+
+.soft {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.note {
+	color: var(--pen);
+	overflow-wrap: anywhere;
+}
+
+.alerts li {
+	display: grid;
+	grid-template-columns: 9rem 12rem minmax(0, 1fr);
+	gap: 0 1rem;
+	padding: 0.5rem 0;
+	border-top: 1px solid var(--desk-deep);
+}
+
+.report summary {
+	cursor: pointer;
+	color: var(--pen);
+}
+
+.report details[open] > summary {
+	margin-bottom: 0.6rem;
+}
+
+.kept {
+	display: grid;
+	gap: 0.5rem;
+}
+
+.kept li {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 0.25rem 1.5rem;
+	padding: 0.9rem 1.25rem;
+	background: var(--paper);
+}
+
+.kept blockquote {
+	font: 400 1.125rem/1.5 var(--quote);
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 760px) {
+	.alerts li {
+		grid-template-columns: auto minmax(0, 1fr);
+	}
+
+	.alerts li > :last-child {
+		grid-column: 1 / -1;
+	}
+
+	.kept li {
+		grid-template-columns: minmax(0, 1fr);
+		padding: 0.9rem 1rem;
+	}
+}

@@ -1,0 +1,118 @@
+.library {
+	display: grid;
+	gap: 1.75rem;
+	max-width: 76rem;
+}
+
+.top {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0.5rem 2rem;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	text-align: left;
+}
+
+.table th,
+.table td {
+	padding: 0.6rem 1.25rem 0.6rem 0;
+	vertical-align: baseline;
+}
+
+.table thead th {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.table tbody tr {
+	border-top: 1px solid var(--desk-deep);
+}
+
+.table tbody th {
+	font-weight: 650;
+	white-space: nowrap;
+}
+
+.table .groupName {
+	border-top: 0;
+}
+
+.table .groupName th {
+	padding-top: 1.25rem;
+	font-size: 1.125rem;
+}
+
+.soft {
+	color: var(--ink-soft);
+}
+
+.reset {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: start;
+	max-width: 40rem;
+}
+
+.dialog {
+	max-width: 28rem;
+	padding: 1.5rem;
+	border: 2px solid var(--ink);
+	background: var(--paper);
+	color: var(--ink);
+	overscroll-behavior: contain;
+}
+
+.dialog::backdrop {
+	background: rgb(26 37 48 / 45%);
+}
+
+.dialog form {
+	display: grid;
+	gap: 1rem;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+@media (max-width: 760px) {
+	.table thead {
+		display: none;
+	}
+
+	.table tbody tr {
+		display: block;
+		padding: 0.6rem 0;
+	}
+
+	.table tbody th,
+	.table tbody td {
+		display: inline;
+		padding: 0 0.6rem 0 0;
+	}
+
+	.table tbody td:nth-child(3)::before {
+		content: "\a";
+		white-space: pre;
+	}
+
+	.table td.wide {
+		color: var(--ink-soft);
+		font-size: 0.875rem;
+	}
+
+	.table tbody td:last-child {
+		display: inline-block;
+	}
+
+	.table .groupName {
+		padding: 1.25rem 0 0.4rem;
+	}
+}

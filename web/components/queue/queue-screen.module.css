@@ -1,0 +1,67 @@
+.desk {
+	display: grid;
+	grid-template-columns: 19.5rem minmax(0, 1fr);
+	gap: 2.5rem;
+	align-items: start;
+	max-width: 100rem;
+}
+
+.queue {
+	position: sticky;
+	top: 0;
+	display: grid;
+	gap: 1.25rem;
+	max-height: 100dvh;
+	padding: 0.25rem 0.75rem 1rem;
+	margin: -0.25rem -0.75rem 0;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.title {
+	font-size: 1.375rem;
+	font-weight: 650;
+}
+
+.filters {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 0.75rem;
+}
+
+.filters label {
+	display: grid;
+	gap: 0.2rem;
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.filters select {
+	width: 100%;
+	font-weight: 400;
+}
+
+@media (max-width: 1080px) {
+	.desk {
+		grid-template-columns: 16rem minmax(0, 1fr);
+		gap: 1.75rem;
+	}
+}
+
+@media (max-width: 760px) {
+	.desk {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.queue {
+		position: static;
+		max-height: none;
+		overflow: visible;
+	}
+
+	/* Màn hình hẹp chỉ đủ chỗ cho một việc: chọn cảnh báo, hoặc đọc cảnh báo đã chọn. */
+	.desk[data-opened="true"] .queue,
+	.desk[data-opened="false"] .reading {
+		display: none;
+	}
+}

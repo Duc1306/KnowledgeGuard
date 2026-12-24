@@ -1,0 +1,52 @@
+.list {
+	display: grid;
+	gap: 1.25rem;
+}
+
+.group h2 {
+	padding: 0.15rem 0.5rem;
+	margin-left: -0.5rem;
+	width: fit-content;
+	font-size: 0.875rem;
+}
+
+.group[data-overdue="true"] h2 {
+	background: var(--ink);
+	color: var(--paper);
+}
+
+.group ul {
+	margin-top: 0.25rem;
+}
+
+.item {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 0 0.75rem;
+	margin: 0 -0.75rem;
+	padding: 0.6rem 0.75rem;
+	color: var(--ink);
+	text-decoration: none;
+}
+
+.item:hover {
+	background: var(--desk-deep);
+	color: var(--ink);
+}
+
+.item[aria-current="true"] {
+	background: var(--paper);
+}
+
+.place {
+	font-weight: 650;
+}
+
+.detail {
+	grid-column: 1 / -1;
+	overflow: hidden;
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

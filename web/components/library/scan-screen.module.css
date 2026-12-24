@@ -1,0 +1,105 @@
+.scan {
+	display: grid;
+	gap: 2rem;
+	max-width: 68rem;
+}
+
+.steps {
+	display: grid;
+	gap: 2rem;
+	counter-reset: step;
+}
+
+.step {
+	display: grid;
+	grid-template-columns: 2rem minmax(0, 1fr);
+	counter-increment: step;
+}
+
+.step::before {
+	content: counter(step) ".";
+	font-size: 1.125rem;
+	font-weight: 650;
+	line-height: 1.25;
+}
+
+.step[data-ready="false"] {
+	color: var(--ink-soft);
+}
+
+.body,
+.form {
+	display: grid;
+	gap: 0.9rem;
+	justify-items: start;
+	min-width: 0;
+}
+
+.body {
+	justify-items: stretch;
+}
+
+.form {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.form fieldset {
+	display: grid;
+	gap: 0.6rem;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.form legend,
+.fileLabel {
+	padding: 0 0 0.35rem;
+	font-weight: 600;
+}
+
+.choice {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	gap: 0 0.6rem;
+	align-items: baseline;
+	max-width: 40rem;
+	cursor: pointer;
+}
+
+.choice:has(:disabled) {
+	color: var(--ink-soft);
+	cursor: not-allowed;
+}
+
+.choice small {
+	grid-column: 2;
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.file {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0.2rem;
+	max-width: 100%;
+}
+
+.file input {
+	max-width: 100%;
+}
+
+.run {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: end;
+	gap: 0.75rem;
+}
+
+.soft {
+	color: var(--ink-soft);
+}
+
+.error {
+	max-width: 44rem;
+	color: var(--stamp);
+}

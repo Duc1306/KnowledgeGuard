@@ -1,0 +1,19 @@
+.verdict {
+	font-weight: 650;
+}
+
+.CONFLICT {
+	color: var(--stamp);
+}
+
+.STALE {
+	color: var(--stale);
+}
+
+.COMPATIBLE {
+	color: var(--compatible);
+}
+
+.NEEDS_REVIEW {
+	color: var(--pen);
+}

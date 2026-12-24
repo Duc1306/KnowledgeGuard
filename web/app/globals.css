@@ -1,0 +1,202 @@
+:root {
+	--paper: #ffffff;
+	--desk: #e6ebee;
+	--desk-deep: #d3dbe0;
+	--ink: #1a2530;
+	--ink-soft: #52616d;
+	--pen: #1b46a5;
+	--pen-deep: #12327a;
+	--stamp: #b01e2b;
+	--marker: #ffe066;
+	--stale: #7a5200;
+	--compatible: #22623f;
+
+	--quote: var(--font-tinos), "Times New Roman", serif;
+	--ui: var(--font-archivo), system-ui, sans-serif;
+
+	--gutter: clamp(1rem, 2.5vw, 2.25rem);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+html {
+	color-scheme: light;
+	background: var(--desk);
+	-webkit-text-size-adjust: 100%;
+}
+
+body {
+	margin: 0;
+	color: var(--ink);
+	font: 400 1rem/1.5 var(--ui);
+	font-variant-numeric: tabular-nums;
+	-webkit-tap-highlight-color: transparent;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+dl,
+dd,
+figure,
+blockquote {
+	margin: 0;
+	padding: 0;
+}
+
+ul,
+ol {
+	list-style: none;
+}
+
+h1,
+h2,
+h3 {
+	font-weight: 650;
+	line-height: 1.25;
+	text-wrap: balance;
+}
+
+h1 {
+	font-size: 1.625rem;
+}
+
+h2 {
+	font-size: 1.125rem;
+}
+
+h3 {
+	font-size: 1rem;
+}
+
+a {
+	color: var(--pen);
+	text-underline-offset: 0.18em;
+	text-decoration-thickness: 1px;
+}
+
+a:hover {
+	color: var(--pen-deep);
+	text-decoration-thickness: 2px;
+}
+
+:focus-visible {
+	outline: 3px solid var(--pen);
+	outline-offset: 2px;
+}
+
+button,
+input,
+select,
+textarea {
+	font: inherit;
+	color: inherit;
+}
+
+button,
+select,
+a {
+	touch-action: manipulation;
+}
+
+button {
+	min-height: 2.5rem;
+	padding: 0.4rem 0.9rem;
+	border: 1px solid var(--pen);
+	border-radius: 2px;
+	background: transparent;
+	color: var(--pen);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+	background: var(--pen);
+	color: var(--paper);
+}
+
+button[data-primary] {
+	background: var(--pen);
+	color: var(--paper);
+}
+
+button[data-primary]:hover:not(:disabled) {
+	background: var(--pen-deep);
+}
+
+button:disabled {
+	border-color: var(--ink-soft);
+	background: transparent;
+	color: var(--ink-soft);
+	cursor: not-allowed;
+}
+
+input[type="text"],
+input[type="file"],
+select,
+textarea {
+	min-height: 2.5rem;
+	padding: 0.35rem 0.6rem;
+	border: 1px solid var(--ink-soft);
+	border-radius: 2px;
+	background-color: var(--paper);
+	color: var(--ink);
+}
+
+input[type="file"]::file-selector-button {
+	margin-right: 0.75rem;
+	padding: 0.2rem 0.6rem;
+	border: 1px solid var(--pen);
+	border-radius: 2px;
+	background: transparent;
+	color: var(--pen);
+	font: inherit;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+input[aria-invalid="true"] {
+	border: 2px solid var(--stamp);
+}
+
+input[type="radio"] {
+	accent-color: var(--pen);
+}
+
+mark {
+	background: var(--marker);
+	color: inherit;
+	padding: 0.08em 0.12em;
+	margin: 0 -0.12em;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+.visuallyHidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+	h1 {
+		font-size: 1.375rem;
+	}
+
+	/* iOS phóng to trang khi ô nhập nhỏ hơn 16px. */
+	input,
+	select,
+	textarea {
+		font-size: 1rem;
+	}
+}
