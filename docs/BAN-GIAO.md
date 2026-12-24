@@ -7,7 +7,7 @@ File này giúp bạn đọc lại và nắm được ba điều: dự án làm 
 - **Dự án làm gì.** Khi HR đổi một chính sách, KnowledgeGuard tìm những tài liệu khác vẫn ghi quy định cũ hoặc ghi trái với chính sách mới, rồi đưa cho người phụ trách duyệt và sửa.
 - **Đã có gì.** Một bản chạy được trên máy của bạn, có giao diện web, đi hết luồng tải chính sách, quét, duyệt, sửa và quét lại.
 - **Điểm yếu nhất.** Phần kết luận "có mâu thuẫn hay không" hiện là bộ luật viết bằng code. Nó làm tốt với câu tiếng Việt rõ ràng, nhưng chưa đủ tin cậy với tài liệu mới.
-- **Đang vướng gì.** Phần dùng AI (LLM) đã chạy thật bằng OpenAI, đúng 8/12 nhãn trên bộ thật, và đạt Recall 6/6, Precision 6/6 trên `dev` sau một lần sửa prompt theo bộ này. Chưa đo trên bộ giữ kín mới. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
+- **Đang vướng gì.** Phần dùng AI (LLM) đã chạy thật bằng OpenAI, đúng 10/12 nhãn trên bộ thật theo đáp án đã duyệt (8/12 theo đáp án cũ), và đạt Recall 6/6, Precision 6/6 trên `dev` sau một lần sửa prompt theo bộ này. Chưa đo trên bộ giữ kín mới. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
 - **Đã lưu ở đâu.** Nhánh `main` đã được đẩy lên GitHub `Duc1306/KnowledgeGuard` ngày 24/12/2026.
 
 ## 2. Dự án giải quyết việc gì
@@ -77,7 +77,7 @@ Các màn hình gồm kho tài liệu, tải lên và quét, đối chiếu cả
 | Bộ dữ liệu | Nội dung | Ai duyệt đáp án |
 |---|---|---|
 | 30 tài liệu giả lập, 25 cặp | Chia 15 cặp `dev` để phát triển và 10 cặp giữ kín để chấm cuối | Bạn đã duyệt đủ 25 cặp ngày 24/12/2026, không đổi nhãn nào |
-| 17 trích đoạn thật, 12 cặp | Handbook của GitLab và văn bản pháp luật Việt Nam | **Chưa ai duyệt** |
+| 17 trích đoạn thật, 12 cặp | Handbook của GitLab và văn bản pháp luật Việt Nam | Bạn đã duyệt đủ 12 cặp ngày 24/12/2026, đổi nhãn R02 và R05. Ở 10 cặp, bạn xem đáp án cũ và ý kiến LLM trước khi chọn |
 
 ### 4.4. Kiểm tra chất lượng code
 
@@ -103,7 +103,7 @@ Tất cả số dưới đây là của bộ luật, chưa phải của LLM.
 | 15 cặp `dev` | 6/6 | 6/6 | Thấp. Bộ luật được viết khi đã xem bộ này |
 | 10 cặp giữ kín | 2/4 | 2/4 | Cao nhất hiện có, nhưng chỉ có 10 cặp |
 
-Trên 12 cặp thật, bộ luật gắn đúng nhãn 2 cặp và bỏ sót 7 trong 9 cặp có vấn đề. Cả 7 cặp đều là tiếng Anh, còn bộ luật chỉ có từ khóa tiếng Việt.
+Trên 12 cặp thật, bộ luật gắn đúng nhãn 3 cặp và bỏ sót 6 trong 8 cặp có vấn đề, tính theo đáp án đã duyệt. Cả 6 cặp đều là tiếng Anh, còn bộ luật chỉ có từ khóa tiếng Việt. Theo đáp án cũ, bộ luật đúng 2 cặp và bỏ sót 7 trong 9.
 
 **So với ngưỡng trong PRD.** PRD đặt mục tiêu tìm được ít nhất 8/10 lỗi và Precision ít nhất 80%, tính trên cả 10 lỗi của bộ demo. Cộng hai bộ lại thì được đúng 8/10 lỗi và 8/10 cảnh báo đúng, vừa chạm ngưỡng. Nhưng 6 trong 8 kết quả đúng đến từ bộ đã xem khi viết luật. Riêng bộ giữ kín chỉ đạt một nửa. Vì vậy **không nên nói với người khác rằng hệ thống đã đạt yêu cầu về độ chính xác**. Khi báo cáo, hãy nêu riêng từng bộ.
 
@@ -125,7 +125,6 @@ Xếp theo thứ tự nên làm.
 | So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | Bạn cho phép chi phí |
 | Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | Bạn cho phép chi phí |
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
-| Duyệt nhãn 12 cặp thật | 5 cặp do AI tự suy luận | Bạn |
 | Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
 | Quay video hoặc tập demo 3 phút | Kịch bản có ở mục 9 của PRD | Bạn |
 | Đăng nhập thật | Bắt buộc trước khi dùng tài liệu nội bộ | Để sau MVP |
@@ -197,6 +196,6 @@ Những quy tắc phiên sau phải giữ:
 | Yêu cầu và kịch bản demo | [PRD](../PRD.md) |
 | Cài đặt, cấu hình | [README](../README.md) |
 | Kết quả từng tiêu chí | [Bằng chứng nghiệm thu MVP](evidence/MVP.md) |
-| Dữ liệu thật và những cặp cần duyệt | [Ghi chép dữ liệu thật](evidence/REAL-DATA.md) |
+| Dữ liệu thật và kết quả duyệt 12 cặp | [Ghi chép dữ liệu thật](evidence/REAL-DATA.md) |
 | Cách code được tổ chức | [Kiến trúc MVP](delivery-plan/architecture.md) |
 | Chi tiết các cặp sai của bộ giữ kín | [Kết quả tập giữ kín](../eval/answers/HOLDOUT-RESULT.md) |

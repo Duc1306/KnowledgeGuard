@@ -1,6 +1,6 @@
 # Bộ dữ liệu đánh giá
 
-30 tài liệu chính và đáp án là giả lập, do AI soạn. Người phụ trách đã duyệt 25 cặp đáp án ngày 24/12/2026. Ngoài ra có 12 cặp từ nguồn công khai, chấm riêng và chưa được duyệt.
+30 tài liệu chính và đáp án là giả lập, do AI soạn. Người phụ trách đã duyệt 25 cặp đáp án ngày 24/12/2026. Ngoài ra có 12 cặp từ nguồn công khai, chấm riêng, được duyệt cùng ngày. Ở 10 trong 12 cặp này, người duyệt xem đáp án cũ và ý kiến của LLM trước khi chọn.
 
 | Đường dẫn | Nội dung | Agent được đọc |
 |---|---|---|
@@ -12,7 +12,7 @@
 
 ## Dữ liệu thật
 
-`data/real/` chứa 17 trích đoạn nguyên văn từ handbook của GitLab và từ vbpl.vn. Đáp án nằm trong `eval/answers/real.jsonl`. Với 7 cặp, nhãn dựa trên lần sửa của chính tổ chức hoặc quan hệ "Thay thế" của vbpl. Với 5 cặp còn lại, nhãn do AI suy luận. Xem [ghi chép nguồn](../docs/evidence/REAL-DATA.md) và [giấy phép](../data/real/NOTICE.md).
+`data/real/` chứa 17 trích đoạn nguyên văn từ handbook của GitLab và từ vbpl.vn. Đáp án nằm trong `eval/answers/real.jsonl`. Với 5 cặp, nhãn dựa trên lần sửa của chính tổ chức hoặc quan hệ "Thay thế" của vbpl. Với 5 cặp, nhãn do AI suy luận. Với R02 và R05, nhãn do người duyệt chọn. Xem [ghi chép nguồn](../docs/evidence/REAL-DATA.md) và [giấy phép](../data/real/NOTICE.md).
 
 Chạy `python scripts/eval_real.py` để chấm bộ luật trên bộ này. Chấm từng cặp với đúng hai tài liệu của nó. Không nạp cả thư mục vào một kho, vì một số trang có hai phiên bản.
 

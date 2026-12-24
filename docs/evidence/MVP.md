@@ -12,7 +12,8 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Tài liệu chỉ dành cho HR không lộ cho nhân viên | `verify.mjs` đọc phản hồi API và màn hình | Chỉ còn mã tài liệu và người phụ trách | Đạt |
 | Kết quả nêu rõ phần chưa kiểm tra | `verify.mjs`, `tests/test_pipeline.py` | Có danh sách kèm lý do | Đạt |
 | Recall, Precision trên tập dev | `scripts/eval_judge.py --judge rules` | 6/6 và 6/6, xác minh 3/3 | Đạt, nhưng bộ luật được viết khi đã xem tập này |
-| Dữ liệu thật | `scripts/eval_real.py` | Đúng nhãn 2/12, bỏ sót 7 trong 9 cặp có vấn đề | Không đạt |
+| Dữ liệu thật, bộ luật | `scripts/eval_real.py`, đáp án đã duyệt ngày 24/12/2026 | Đúng nhãn 3/12, bỏ sót 6 trong 8 cặp có vấn đề. Theo đáp án cũ: 2/12, bỏ sót 7 trong 9 | Không đạt |
+| Dữ liệu thật, LLM | `scripts/eval_real.py --judge llm` với `gpt-6.2-sol`, chấm lại câu trả lời đã lưu theo đáp án đã duyệt | Đúng nhãn 10/12, Recall 3/5, Precision 3/5, bỏ sót 0. Theo đáp án cũ: 8/12, Recall 3/7, Precision 3/5, bỏ sót 1 | Dưới ngưỡng PRD. Mức tăng đến từ việc đổi đáp án, không phải từ LLM |
 | Cặp câu tiếng Việt mới, chấm lần đầu | Agent viết code tự soạn 26 cặp và chốt nhãn trước khi chạy | Đúng nhãn 20/26. Trong 6 cặp sai, 5 cặp được chuyển người xác minh, 1 cặp bị coi là hợp lệ | Tham khảo, không phải đánh giá độc lập |
 | Che thông tin cá nhân trước khi gọi LLM | `tests/test_privacy.py`, `tests/test_chatbot.py` | Các cách viết trong test đều được che | Đạt, còn giới hạn ở mục dưới |
 | Tập giữ kín | `scripts/eval_judge.py --judge rules --split holdout --final`, chạy một lần ngày 24/12/2026 | Recall 2/4. Precision 2/3 trên các cặp có đáp án, 2/4 khi tính cả một cảnh báo ngoài đáp án. Trích dẫn 4/4, xác minh 1/2 | Dưới ngưỡng nếu xét riêng tập này |
@@ -38,7 +39,6 @@ PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev 
 
 ## Việc còn lại
 
-- Người phụ trách duyệt đáp án của 12 cặp thật.
 - Soạn tập giữ kín mới trước lần cải tiến tiếp theo. Tập hiện tại đã được xem kết quả với bộ luật.
 - Chọn LLM và ngân sách. Một lượt quét tập dev gọi bộ đối chiếu 13 đến 22 lần cho mỗi chính sách, giới hạn mặc định là 60 lần.
 - Thay header vai người dùng bằng đăng nhập thật trước khi dùng với tài liệu nội bộ.
