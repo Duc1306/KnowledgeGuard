@@ -127,6 +127,19 @@ def test_model_knows_the_asked_date_and_when_each_passage_applies(store: Store) 
     assert dates["HR-01"][1] == "2026-12-31"
 
 
+def test_model_sees_document_titles_with_personal_data_masked(store: Store) -> None:
+    client = FakeClient(cite("HR-02"))
+    passage = Chunk("PL-01", "v1", "Mục 1", "Mục 1. Mức", "Tối đa 5 ngày.")
+    title = "Phụ lục cho nhân viên theo ca, hỏi lan@vsf.vn"
+    doc = DocVersion("PL-01", "v1", title, "Phòng Nhân sự", DocStatus.PUBLISHED, date(2026, 1, 1))
+
+    Chatbot(client, Budget(1, 1.0, 60)).reply("Tôi được mấy ngày?", AS_OF, [Passage(passage, doc, False)])
+
+    [request] = client.requests
+    assert blocks(request)[0]["ten_tai_lieu"].startswith("Phụ lục cho nhân viên theo ca")
+    assert "lan@" not in request.user
+
+
 def test_model_knows_which_passages_come_from_a_confirmed_policy(store: Store) -> None:
     unconfirmed, confirmed = FakeClient(cite("HR-02")), FakeClient(cite("HR-02"))
 

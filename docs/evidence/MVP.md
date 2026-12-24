@@ -56,6 +56,13 @@ Người phụ trách soạn câu hỏi và đáp án. Prompt đã chốt ở co
 - Câu hỏi, đáp án và câu trả lời nằm trong `eval/private/`, không đưa lên Git.
 - Điểm này được ghi trước khi AI viết code đọc M03, M05 và M09 để tìm nguyên nhân. Từ đó, ba câu này không còn là số đo độc lập cho các bản sửa sau.
 
+**Nguyên nhân và bản sửa.** Ở cả ba câu, chatbot coi đoạn khác phạm vi là đoạn trái nhau. M05 sai vì chatbot lấy mức chung của nguồn chuẩn thay cho phụ lục dành riêng cho nhóm của người hỏi. Bản sửa gồm hai phần:
+
+- Prompt yêu cầu xét phạm vi và ngoại lệ trước, rồi mới xét nguồn chuẩn.
+- Mỗi đoạn gửi kèm tên tài liệu. Trước đó chatbot chỉ thấy mã, nên không biết một phụ lục dành cho ai.
+
+Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 câu khớp đáp án. AI viết code tự đối chiếu, người phụ trách chưa chấm. Hai lượt chạy lại tốn khoảng 0,09 USD: lượt đầu chỉ sửa prompt, M03 vẫn kể thừa phụ lục, nên có thêm phần tên tài liệu. Bảy câu còn lại của bộ mới chưa được chạy lại với bản này. **Điểm độc lập vẫn là 7/10**, muốn có điểm mới cần câu hỏi mới.
+
 ## Thay đổi và cách chạy lại
 
 - Cài đặt và chạy: xem [README](../../README.md).

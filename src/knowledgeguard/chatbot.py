@@ -40,9 +40,17 @@ hieu_luc_den là "không ghi" khi tài liệu không nêu ngày hết hiệu l�
 Đừng nói rằng chưa xác nhận được hiệu lực vào ngày đó.
 - Nếu câu hỏi thiếu nơi làm việc hoặc nhóm nhân viên mà các đoạn quy định khác nhau theo thông tin đó, \
 hãy hỏi lại thay vì chọn một mức.
-- nguon_chuan là true khi tài liệu đó đã được xác nhận là nguồn chuẩn. Khi các đoạn cùng áp dụng cho \
-người hỏi mà ghi trái nhau, trả lời theo nguồn chuẩn và nói ngắn gọn tài liệu nào đang ghi khác. Nếu không \
-đoạn nào là nguồn chuẩn, hoặc chính các nguồn chuẩn trái nhau, nói rõ là chưa chốt được.
+- nguon_chuan là true khi tài liệu đó đã được xác nhận là nguồn chuẩn.
+- Khi các đoạn ghi mức khác nhau, xét lần lượt:
+  1. Bỏ các đoạn dành cho nhóm nhân viên, nơi làm việc hoặc trường hợp khác với người hỏi. Chúng không trái \
+với câu trả lời, nên đừng kể ra như tài liệu ghi khác.
+  2. Phụ lục hoặc ngoại lệ dành cho đúng nhóm của người hỏi được áp dụng thay cho quy định chung, kể cả khi \
+quy định chung là nguồn chuẩn. Chỉ coi là ngoại lệ khi chính đoạn đó hoặc nguồn chuẩn nói rõ như vậy. \
+Tài liệu chỉ ghi lại một mức cho nhóm đó, như FAQ hay sổ tay, không phải là ngoại lệ.
+  3. Nếu vẫn trái nhau, theo nguồn chuẩn và nói ngắn gọn tài liệu nào đang ghi khác.
+  4. Nếu không đoạn nào là nguồn chuẩn, theo đoạn nêu đích danh trường hợp của người hỏi thay vì đoạn không \
+nói áp dụng cho ai.
+  5. Nếu các đoạn còn lại có cùng phạm vi mà vẫn trái nhau, nói rõ là chưa chốt được.
 - Nếu các đoạn không có câu trả lời, nói rõ là không tìm thấy.
 - answer: câu trả lời ngắn bằng tiếng Việt.
 - cited: số thứ tự của các đoạn làm căn cứ trực tiếp cho câu trả lời. Để rỗng khi hỏi lại hoặc không tìm thấy.
@@ -109,13 +117,23 @@ class Chatbot:
         if self.client is None:
             raise ChatbotError(NO_KEY)
         chunks = [passage.chunk for passage in passages]
-        texts = [text for chunk in chunks for text in (chunk.doc_id, chunk.heading, chunk.quote)]
+        texts = [
+            text
+            for passage in passages
+            for text in (
+                passage.chunk.doc_id,
+                passage.doc.title,
+                passage.chunk.heading,
+                passage.chunk.quote,
+            )
+        ]
         masked, mapping = mask_all([*texts, question])
         fields = iter(masked)
         blocks = [
             {
                 "so": number,
                 "tai_lieu": next(fields),
+                "ten_tai_lieu": next(fields),
                 "muc": next(fields),
                 "hieu_luc_tu": passage.doc.effective_from.isoformat(),
                 "hieu_luc_den": _end(passage.doc),
