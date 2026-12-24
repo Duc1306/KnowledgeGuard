@@ -391,6 +391,23 @@ def test_staff_may_not_start_an_audit(client: TestClient) -> None:
     assert response.json()["error"]["code"] == "forbidden"
 
 
+def test_audit_alert_can_be_decided_and_compared_on_another_date(client: TestClient) -> None:
+    ids = {
+        frozenset((alert["source"]["doc_id"], alert["target"]["doc_id"])): alert["alert_id"]
+        for alert in post(client).json()["alerts"]
+    }
+    path = f"/api/alerts/{ids[frozenset('AB')]}"
+
+    evaluated = client.post(f"{path}/evaluate", json={"as_of": "2027-02-01"}).json()
+    decided = client.post(f"{path}/decisions", json={"decision": "exception", "note": "bãi riêng"}).json()
+
+    assert evaluated["label"] == "CONFLICT"
+    assert decided["status"] == "exception"
+    again = {alert["alert_id"]: alert["status"] for alert in post(client).json()["alerts"]}
+    assert again[ids[frozenset("AB")]] == "exception"
+    assert len(client.get("/api/alerts").json()) == 3
+
+
 def test_impossible_dates_are_refused(client: TestClient) -> None:
     assert post(client, as_of="mai").status_code == 422
     empty = post(client, as_of="2020-01-01")

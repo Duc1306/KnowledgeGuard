@@ -8,7 +8,7 @@ Người dùng demo được gửi qua hai header `X-KG-User` và `X-KG-Role`. T
 |---|---|
 | Xem danh sách tài liệu, cảnh báo và lượt chạy chatbot | Mọi vai trò, nội dung bị ẩn theo quyền xem |
 | Đối chiếu cảnh báo vào ngày khác (`evaluate`) | Mọi vai trò xem được các nguồn |
-| Tải tài liệu lên, quét, quét lại, chạy bộ câu hỏi chatbot, nạp lại kho demo | `hr`, `doc_owner`, `ai_team` |
+| Tải tài liệu lên, quét, quét lại, rà soát toàn kho, chạy bộ câu hỏi chatbot, nạp lại kho demo | `hr`, `doc_owner`, `ai_team` |
 | Xác nhận nguồn chuẩn, quyết định cảnh báo, tải bản sửa | `hr`, `doc_owner` |
 
 Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong khoảng 1900-01-01 đến 2999-12-31.
@@ -22,6 +22,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
 | `POST /documents` | multipart `file`, `authoritative` (`true` hoặc `false`) | `{document, kind, changed_clauses}`; `kind` là `new`, `new_version` hoặc `unchanged` |
 | `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
+| `POST /audits` | `{as_of}` | `AuditResult` |
 | `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
 | `GET /alerts/{alert_id}` | | `Alert` |
 | `POST /alerts/{alert_id}/evaluate` | `{as_of}` | `Evaluation`, không lưu |
@@ -75,6 +76,15 @@ type ScanResult = {
 	unchecked: { passage: Passage; reason: string }[];
 };
 
+type AuditResult = {
+	as_of: string; judge: string; duration_ms: number; cost_usd: number | null;
+	documents: number; clauses: number; pairs: number; related_pairs: number;
+	alerts: Alert[];
+	compatible: { source: Passage; target: Passage; reason: string }[];
+	unchecked: { passage: Passage; reason: string }[];
+	skipped: { document: Document; reason: string }[];
+};
+
 type ChatAnswer = {
 	id: string; question: string; expected: string; expected_source: string | null;
 	retrieved: Passage[]; answer: string | null; cited: string[];
@@ -90,6 +100,16 @@ type ChatRun = { run_id: string; stage: "before" | "after"; as_of: string; model
 Lượt quét dùng phiên bản áp dụng vào `as_of` và các phiên bản sẽ áp dụng sau đó. Phiên bản có ngày hiệu lực muộn nhất được áp dụng, thứ tự tải lên chỉ dùng khi trùng ngày. Tài liệu bị thay thế không còn áp dụng, trừ khi tài liệu thay thế nó đã bị rút lại, tức là lưu trữ mà không ghi ngày kết thúc và không có bản nối tiếp. Mỗi điều khoản được đối chiếu với tối đa 50 đoạn.
 
 Khi người dùng đã đánh dấu ngoại lệ cho đúng hai đoạn văn đó, lượt quét sau giữ trạng thái `exception` và chép lại quyết định cũ vào `decisions`. Việc này áp dụng cho ngày đối chiếu khác và cho phiên bản mới còn giữ nguyên văn và tên mục, vì tên mục có thể nêu phạm vi. Quyết định đồng ý không được chép.
+
+`POST /audits` rà soát toàn kho mà không cần có gì thay đổi. Nó đối chiếu mọi điều khoản đặt ra quy định trong các tài liệu áp dụng vào `as_of` với đoạn liên quan ở tài liệu khác. Đoạn liên quan là 5 đoạn đứng đầu khi truy xuất, cộng mọi đoạn có ít nhất một nửa số từ của điều khoản, tối đa 50 đoạn mỗi điều khoản. Mỗi cặp đoạn được đối chiếu nhiều nhất một lần, cặp dễ trái nhau được đối chiếu trước.
+
+- `documents` là số tài liệu đang áp dụng, `clauses` là số điều khoản đặt ra quy định trong đó. `skipped` liệt kê tài liệu không áp dụng vào ngày này.
+- `related_pairs` là số cặp đoạn liên quan tìm được. `pairs` là số cặp đã có kết luận. `pairs` nhỏ hơn `related_pairs` khi lượt chạy chạm giới hạn hoặc có cặp gặp lỗi.
+- Cặp chưa tới lượt nằm trong `unchecked`. Lượt chạy dừng khi hết ngân sách, hoặc khi bộ đối chiếu lỗi 5 cặp liền nhau. Cặp lỗi vẫn thành cảnh báo `NEEDS_REVIEW` bị khóa duyệt, như ở `/scans`.
+- `source` là bên đã được xác nhận là nguồn chuẩn. Khi hai bên ngang quyền, văn bản có tên chính sách hoặc có khai báo thay thế được chọn trước, sau đó xếp theo mã tài liệu. Cảnh báo có sẵn của cùng hai đoạn và cùng ngày giữ nguyên chiều, nên không tạo cảnh báo thứ hai. Nếu sau đó có người xác nhận bên kia là nguồn chuẩn, cảnh báo chưa ai quyết định được thay bằng cảnh báo theo chiều mới.
+- Lượt rà soát không xét điều khoản đã bị bỏ và không nhắc trước việc sắp xảy ra. Hai việc này thuộc `/scans`.
+
+Khi chưa ai xác nhận bên nào là nguồn chuẩn, cảnh báo `CONFLICT` và `STALE` nói rõ điều đó trong `reason` và không có `proposed_text`. `CONFLICT` khi đó được giao cho người phụ trách của cả hai tài liệu. Bên cần sửa có thể là `source`, nên `/rescans` cũng đối chiếu lại các cảnh báo mà `source` thuộc tài liệu vừa sửa.
 
 Lượt quét lại không đóng cảnh báo vừa có người ghi quyết định trong lúc đối chiếu. Cảnh báo đó giữ quyết định của họ và không nằm trong `resolved`.
 

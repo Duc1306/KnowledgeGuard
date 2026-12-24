@@ -13,6 +13,9 @@ flowchart LR
     DIFF --> RET["retrieve: từ khóa và embedding"]
     RET --> AG["agent: trích xuất và đối chiếu"]
     AG -->|"thiếu phạm vi, tối đa 2 lượt"| RET
+    API -->|"rà soát toàn kho"| AUD["audit: ghép cặp đoạn liên quan"]
+    RET --> AUD
+    AUD --> AG
     AG --> VER["verify: ngày, đơn vị, trích dẫn"]
     VER --> DB
     DB --> API
@@ -32,6 +35,7 @@ flowchart LR
 | `privacy.py` | Che dữ liệu cá nhân trước khi gửi cho LLM | Không |
 | `verify.py` | Kiểm tra trích dẫn, hiệu lực, nhãn và bản sửa đề xuất | Không |
 | `pipeline.py` | Đọc ứng viên theo từng trang 5 đoạn, tối đa 50 đoạn mỗi điều khoản, và liệt kê phần chưa kiểm tra | Theo bộ phán đoán |
+| `audit.py` | Rà soát toàn kho: ghép cặp đoạn liên quan giữa các tài liệu đang áp dụng, chọn bên làm nguồn, đối chiếu theo thứ tự ưu tiên và liệt kê phần chưa kiểm tra | Theo bộ phán đoán |
 | `chatbot.py` | Trả lời câu hỏi kiểm thử và lưu nguồn | Có |
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
 
@@ -70,6 +74,13 @@ Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã
 - **Quyết định.** Mặc định `KG_EMBEDDINGS=off`. Bật `on` khi cần tìm kết hợp, mô hình chiếm khoảng 1,1 GB.
 - **Hệ quả.** Từ khóa chỉ nhận ra cách nói khác khi có trong danh sách đồng nghĩa. Tập `dev` chỉ có 4 truy vấn và đã được xem khi viết luật, nên phải đo lại trên dữ liệu lớn hơn.
 - **Đo lại.** `python scripts/eval_retrieval.py`
+
+### ADR-005: Rà soát toàn kho dùng lại bước đối chiếu của lượt quét
+
+- **Bối cảnh.** Lượt quét chỉ tìm đoạn trái với điều khoản vừa thay đổi. Kho mới nhập thường đã có sẵn đoạn trái nhau, và chưa ai xác nhận nguồn chuẩn.
+- **Quyết định.** `audit.py` tự chọn cặp và chọn chiều. Việc gọi bộ phán đoán, kiểm tra bằng mã và lưu cảnh báo dùng chung `Assessor` và `save_alerts` trong `pipeline.py`. Mã cảnh báo vẫn tính từ hai đoạn và ngày, nên chiều của mỗi cặp phải ổn định giữa các lượt.
+- **Thứ tự.** Cặp cùng chủ đề đứng trước, rồi đến cặp ghi hai mức khác nhau, rồi đến cặp có nhiều chữ chung. Khi hết ngân sách, phần bị bỏ lại là phần ít khả năng trái nhau nhất.
+- **Hệ quả.** Kết luận "không mâu thuẫn" không được lưu. Lượt sau bắt đầu lại từ đầu, nên kho có nhiều cặp hơn ngân sách cần tăng `KG_MAX_CALLS`, `KG_MAX_USD` và `KG_MAX_SECONDS`.
 
 ## Cần chốt
 
