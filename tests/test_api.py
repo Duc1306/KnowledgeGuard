@@ -531,12 +531,15 @@ def test_decision_made_during_a_rescan_survives(settings: Settings) -> None:
         max_tokens = 8000
         on_call: Callable[[], None] | None = None
 
-        def complete(self, _: LLMRequest) -> LLMReply:
+        def complete(self, request: LLMRequest) -> LLMReply:
+            source, target, *_ = json.loads(request.user.split("<du_lieu>")[1].split("</du_lieu>")[0])
+            quotes = {"source_quote": source["nguyen_van"], "target_quote": target["nguyen_van"]}
             label = "COMPATIBLE" if self.on_call else "CONFLICT"
             if self.on_call:
                 self.on_call()
             fields = ("proposed_text", "question", "ask", "context_query")
-            return LLMReply(json.dumps({"reason": "r", "label": label} | dict.fromkeys(fields)), 100, 100)
+            answer = {"reason": "r", "label": label, **quotes} | dict.fromkeys(fields)
+            return LLMReply(json.dumps(answer), 100, 100)
 
     llm = SlowClient()
     with TestClient(create_app(replace(settings, judge="llm"), client=llm), headers=HR) as client:

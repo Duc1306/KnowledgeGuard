@@ -942,3 +942,24 @@ def test_rules_that_only_share_the_sentence_pattern_are_not_reported_as_unchecke
 
     assert len(result.alerts) == 7
     assert result.unchecked == ()
+
+
+def test_compatible_verdict_with_another_value_is_sent_to_a_person() -> None:
+    result = run(remote_policy(faq("FAQ", 2)), judge=FakeJudge(compatible), doc_id="P-02")
+
+    [alert] = [alert for alert in result.alerts if alert.target.doc_id == "FAQ"]
+    assert (alert.verdict.label, alert.can_approve) == (Label.NEEDS_REVIEW, False)
+
+
+def test_exception_read_as_context_keeps_the_compatible_verdict() -> None:
+    def answer(pair: JudgeInput) -> Verdict:
+        query = None if pair.context else "ngoại lệ mức riêng Huế"
+        return Verdict(Label.COMPATIBLE, "Huế có mức riêng.", context_query=query)
+
+    parking = "Nhân viên {}nhận tiền gửi xe {} đồng/tháng."
+    clauses = {"Mục 1": parking.format("", "150.000"), "Mục 2. Ngoại lệ": "Nhân viên tại Huế có mức riêng."}
+    guide = document("GUIDE", {"Mục 1": parking.format("tại Huế ", "100.000")})
+
+    result = run(store_of(document("P-01", clauses), guide), judge=FakeJudge(answer), doc_id="P-01")
+
+    assert "GUIDE" not in {alert.target.doc_id for alert in result.alerts}

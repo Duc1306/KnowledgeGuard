@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
@@ -176,6 +177,36 @@ def same_kind(left: Quantity, right: Quantity) -> bool:
     return left.unit == right.unit or any(
         {left.unit, right.unit} <= kind for kind in (MONEY_UNITS, TIME_UNITS)
     )
+
+
+def words_and_quantities(text: str) -> list[str | Quantity | tuple[Quantity, str]]:
+    """Đọc văn bản thành dãy từ và số lượng theo thứ tự, để so hai câu chỉ khác cách viết con số.
+
+    Cụm chu kỳ như "mỗi tháng" được bỏ khi đã nằm trong một số lượng. Hạn và giờ giữ cả cách viết, vì
+    "trước ngày 5" khác "đến hết ngày 5".
+    """
+    original = normalize(text)
+    quantities = parse_quantities(original)
+    known = Counter(name for quantity in quantities for name in (quantity.period or "").split("/"))
+
+    def without_known_period(match: re.Match[str]) -> str:
+        name = _period_name(match[1]) or ""
+        if not known[name]:
+            return match.group()
+        known[name] -= 1
+        return " "
+
+    def words(part: str) -> list[str]:
+        return re.findall(r"\w+", _DISTANT_PERIOD.sub(without_known_period, part).lower())
+
+    found: list[str | Quantity | tuple[Quantity, str]] = []
+    position = 0
+    for quantity in quantities:
+        found += words(original[position : quantity.start])
+        is_calendar = quantity.unit in _CALENDAR_UNITS
+        found.append((quantity, quantity.text.lower()) if is_calendar else quantity)
+        position = quantity.end
+    return found + words(original[position:])
 
 
 def _deadline(match: re.Match[str]) -> Quantity:

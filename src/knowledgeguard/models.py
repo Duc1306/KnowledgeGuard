@@ -99,6 +99,8 @@ class Verdict:
     question: str | None = None  # bắt buộc khi NEEDS_REVIEW
     ask: str | None = None  # người cần xác nhận, bắt buộc khi NEEDS_REVIEW
     context_query: str | None = None  # khác None nghĩa là xin tìm thêm một lượt
+    source_quote: str | None = None  # câu mà LLM nói đã dựa vào, None khi bộ phán đoán không trích câu
+    target_quote: str | None = None
 
 
 class Judge(Protocol):

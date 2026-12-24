@@ -30,7 +30,7 @@ flowchart LR
 | `stance.py` | Nhận ra bắt buộc trái với miễn, và "trước khi" trái với "sau khi" | Không |
 | `llm_judge.py` | Kết luận bằng LLM và phương án cơ sở, có giới hạn chi phí | Có |
 | `privacy.py` | Che dữ liệu cá nhân trước khi gửi cho LLM | Không |
-| `verify.py` | Kiểm tra trích dẫn, hiệu lực và bản sửa đề xuất | Không |
+| `verify.py` | Kiểm tra trích dẫn, hiệu lực, nhãn và bản sửa đề xuất | Không |
 | `pipeline.py` | Đọc ứng viên theo từng trang 5 đoạn, tối đa 50 đoạn mỗi điều khoản, và liệt kê phần chưa kiểm tra | Theo bộ phán đoán |
 | `chatbot.py` | Trả lời câu hỏi kiểm thử và lưu nguồn | Có |
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
@@ -51,8 +51,11 @@ Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã
 ### ADR-002: Code kiểm tra trước khi lưu cảnh báo
 
 - **Bối cảnh.** LLM có thể bịa trích dẫn hoặc so sai ngày.
-- **Đề xuất.** `verify` so nguyên văn với `chunks.quote`, so khoảng hiệu lực với `as_of` và quy đổi đơn vị. Cảnh báo không khớp trích dẫn bị khóa duyệt.
-- **Hệ quả.** LLM không tự quyết định cảnh báo có hợp lệ hay không.
+- **Quyết định.** `verify` so hai đoạn với `chunks.quote`, so khoảng hiệu lực với `as_of` và quy đổi đơn vị. Cảnh báo có vấn đề bị khóa duyệt. Ngoài ra:
+  - LLM phải chép câu làm căn cứ ở mỗi bên. Câu không có trong đoạn thì bị khóa duyệt.
+  - Nhãn `CONFLICT` hoặc `STALE` bị khóa duyệt khi hai đoạn ghi giống nhau sau khi quy đổi đơn vị.
+  - Nhãn `COMPATIBLE` chuyển thành `NEEDS_REVIEW` khi hai đoạn cùng có con số và bộ luật thấy chúng trái nhau.
+- **Hệ quả.** LLM không tự quyết định cảnh báo có hợp lệ hay không. Phép so nhãn có cùng giới hạn với bộ luật, nên không bắt được lỗi trong câu tiếng Anh hoặc câu diễn đạt tự do. Câu trích đúng nguyên văn vẫn có thể không chứng minh được kết luận.
 
 ### ADR-003: Next.js gọi API FastAPI
 

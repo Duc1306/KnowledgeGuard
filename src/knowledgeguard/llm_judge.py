@@ -134,6 +134,8 @@ class Answer(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    source_quote: str
+    target_quote: str
     reason: str
     label: Label
     proposed_text: str | None
@@ -144,6 +146,8 @@ class Answer(BaseModel):
     def _consistent(self) -> Self:
         if not self.reason.strip():
             raise ValueError("thiếu lý do")
+        if not (self.source_quote.strip() and self.target_quote.strip()):
+            raise ValueError("thiếu câu làm căn cứ")
         if self.label is Label.NEEDS_REVIEW and not ((self.question or "").strip() and self.ask):
             raise ValueError("NEEDS_REVIEW cần có question và ask")
         if self.label not in (Label.STALE, Label.CONFLICT) and self.proposed_text is not None:
@@ -172,6 +176,9 @@ Cách làm:
 - Ngày chỉnh sửa file không quyết định văn bản nào có thẩm quyền.
 
 Các trường đầu ra:
+- source_quote và target_quote: câu làm căn cứ, chép đúng từng chữ từ nguyen_van của nguon_chuan và của \
+doan_can_kiem_tra. Không viết lại, không lược bớt, không ghép các câu cách xa nhau. Giữ nguyên các nhãn che \
+thông tin.
 - reason: lý do ngắn gọn bằng tiếng Việt, nêu dữ kiện đã dùng.
 - proposed_text: toàn văn đoạn cần kiểm tra sau khi sửa, giữ nguyên phần không liên quan. \
 Chỉ điền cho STALE, hoặc CONFLICT khi đã rõ nguồn chuẩn. Các trường hợp khác để null. \
@@ -326,6 +333,8 @@ def _to_verdict(answer: Answer, mapping: dict[str, str], pair: JudgeInput) -> Ve
         question=answer.question,
         ask=owners[answer.ask] if answer.ask else None,
         context_query=(answer.context_query or None) if isinstance(answer, AgentAnswer) else None,
+        source_quote=restore(answer.source_quote, mapping),
+        target_quote=restore(answer.target_quote, mapping),
     )
 
 

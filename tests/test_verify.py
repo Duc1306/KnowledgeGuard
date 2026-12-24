@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from knowledgeguard.models import Chunk, DocStatus, DocVersion, JudgeInput, Label, Verdict
-from knowledgeguard.verify import check
+from knowledgeguard.verify import check, check_label
 
 SOURCE = Chunk("CS-02", "v1", "Mục 1", "Mục 1. Gửi xe", "Nhân viên được hỗ trợ gửi xe 150.000 đồng/tháng.")
 TARGET = Chunk("ST-01", "v1", "Mục 5", "Mục 5. Gửi xe", "Nhân viên nhận tiền gửi xe 100.000 đồng/tháng.")
@@ -141,3 +141,84 @@ def test_ban_sua_chi_can_gia_tri_cua_quy_dinh_lien_quan() -> None:
     target = "Nhân viên được chuyển tối đa 5 ngày phép sang năm sau."
     assert problems_of(target.replace("5", "3"), target, source) == ()
     assert problems_of(target.replace("5", "4"), target, source) != ()
+
+
+def pair_of(source: str, target: str) -> JudgeInput:
+    pair = make_pair()
+    return replace(pair, source=replace(pair.source, quote=source), target=replace(pair.target, quote=target))
+
+
+def problems_with(verdict: Verdict, pair: JudgeInput) -> tuple[str, ...]:
+    return check(verdict, pair, store(pair.source, pair.target)) + check_label(verdict, pair)
+
+
+@pytest.mark.parametrize("label", [Label.STALE, Label.CONFLICT])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "Nhân viên được hỗ trợ gửi xe 0,15 triệu đồng mỗi tháng.",
+        "Mỗi tháng nhân viên nhận hỗ trợ gửi xe 150 nghìn đồng.",
+    ],
+)
+def test_bao_trai_nhau_khi_hai_muc_bang_nhau_sau_quy_doi_bi_khoa(label: Label, target: str) -> None:
+    [problem] = problems_with(Verdict(label, "Khác mức"), pair_of(SOURCE.quote, target))
+    assert "sau khi quy đổi" in problem
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        ("Nhân viên phải báo trước 3 ngày.", "Nhân viên không phải báo trước 3 ngày."),
+        ("Nộp đơn trước 3 ngày.", "Nộp đơn sau 3 ngày."),
+        ("Nghỉ tối đa 2 ngày.", "Nghỉ tối thiểu 2 ngày."),
+        ("Theo CS-02, gửi xe 150.000 đồng/tháng.", "Theo CS-01, gửi xe 150.000 đồng/tháng."),
+        ("Quản lý duyệt đơn trong 2 ngày.", "Kế toán duyệt đơn trong 2 ngày."),
+        ("Huế 2 ngày, Đà Lạt 3 ngày.", "Huế 3 ngày, Đà Lạt 2 ngày."),
+        ("Gửi xe 150.000 đồng/tháng.", "Gửi xe 150.000 đồng/ngày."),
+        ("Gửi xe 150.000 đồng/tháng.", "Gửi xe 150.000 đồng/tháng, phải nộp vé."),
+    ],
+)
+def test_bao_trai_nhau_khong_bi_khoa_khi_con_khac_nhau_o_cho_khac(source: str, target: str) -> None:
+    assert problems_with(Verdict(Label.CONFLICT, "Trái nhau"), pair_of(source, target)) == ()
+
+
+COMPATIBLE = Verdict(Label.COMPATIBLE, "Hai mức như nhau")
+
+
+def test_bao_phu_hop_khi_cung_pham_vi_ma_khac_muc_bi_phat_hien() -> None:
+    [problem] = problems_with(COMPATIBLE, pair_of(SOURCE.quote, SOURCE.quote.replace("150", "100")))
+    assert "150.000 đồng/tháng" in problem and "100.000 đồng/tháng" in problem
+
+
+@pytest.mark.parametrize(
+    ("source", "target"),
+    [
+        (HUE.format("150.000"), DA_LAT.format("100.000")),
+        (HUE.format("150.000"), HUE.format("0,15 triệu")),
+        ("Nhân viên được hỗ trợ gửi xe 150.000 đồng/tháng.", "Nhân viên được nghỉ cưới 3 ngày."),
+    ],
+)
+def test_bao_phu_hop_dung_thi_khong_bi_chan(source: str, target: str) -> None:
+    assert problems_with(COMPATIBLE, pair_of(source, target)) == ()
+
+
+def test_bao_phu_hop_nho_ngoai_le_trong_ngu_canh_khong_bi_chan() -> None:
+    pair = pair_of("Nhân viên nhận tiền gửi xe 150.000 đồng/tháng.", HUE.format("100.000"))
+    exception = Chunk("CS-02", "v1", "Mục 9", "Mục 9. Ngoại lệ", "Nhân viên tại Huế có mức riêng.")
+    assert problems_with(COMPATIBLE, pair) != ()
+    assert problems_with(COMPATIBLE, replace(pair, context=(exception,))) == ()
+
+
+@pytest.mark.parametrize("field", ["source_quote", "target_quote"])
+def test_cau_can_cu_khong_co_trong_doan_bi_khoa(field: str) -> None:
+    quoted = replace(STALE, source_quote=SOURCE.quote, target_quote=TARGET.quote)
+    assert check(quoted, make_pair(), LOOKUP) == ()
+    [problem] = check(replace(quoted, **{field: "Gửi xe 300.000 đồng/tháng."}), make_pair(), LOOKUP)
+    assert "Câu làm căn cứ" in problem
+
+
+def test_cau_can_cu_chi_duoc_khac_o_khoang_trang() -> None:
+    pair = pair_of("Gửi xe:\n- Mức   150.000 đồng/tháng.", TARGET.quote)
+    quoted = replace(STALE, source_quote="Gửi xe: - Mức 150.000 đồng/tháng.", target_quote=TARGET.quote)
+    assert problems_with(quoted, pair) == ()
+    assert problems_with(replace(quoted, source_quote="gửi xe: mức 150.000 đồng/tháng."), pair) != ()

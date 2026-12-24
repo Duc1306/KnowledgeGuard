@@ -5,10 +5,12 @@ from dataclasses import replace
 
 from knowledgeguard.models import Chunk, JudgeInput, Label, Verdict
 from knowledgeguard.rule_reader import Rule, background_scope, read_rules
-from knowledgeguard.rules_judge import nearest_rules, same_topic, scope_difference
-from knowledgeguard.units import Quantity, comparable, normalize
+from knowledgeguard.rules_judge import RulesJudge, nearest_rules, same_topic, scope_difference
+from knowledgeguard.units import Quantity, comparable, normalize, parse_quantities, words_and_quantities
 
 ALERT_LABELS = frozenset({Label.STALE, Label.CONFLICT})
+# Từ không làm đổi nghĩa của một mức. Từ phủ định, "phải", "tối đa", "trước", "sau" không được có ở đây.
+_FILLERS = frozenset("nhân viên được nhận hưởng là thì sẽ mức tiền các".split())
 
 
 def check(verdict: Verdict, pair: JudgeInput, lookup: Callable[[str], Chunk | None]) -> tuple[str, ...]:
@@ -16,10 +18,19 @@ def check(verdict: Verdict, pair: JudgeInput, lookup: Callable[[str], Chunk | No
     return (
         *_quote_problems("nguồn chuẩn", pair.source, lookup),
         *_quote_problems("đoạn cần kiểm tra", pair.target, lookup),
+        *_evidence_problems(verdict, pair),
         *_validity_problems(verdict, pair),
         *_review_problems(verdict),
         *_proposal_problems(verdict, pair),
     )
+
+
+def check_label(verdict: Verdict, pair: JudgeInput) -> tuple[str, ...]:
+    """So nhãn của bộ phán đoán với mức đã quy đổi và phạm vi mà code đọc được.
+
+    `pair` phải gồm cả ngữ cảnh mà bộ phán đoán đã đọc thêm, vì ngoại lệ hợp lệ có thể nằm ở đó.
+    """
+    return tuple(_label_problems(verdict, pair))
 
 
 def _quote_problems(role: str, chunk: Chunk, lookup: Callable[[str], Chunk | None]) -> Iterator[str]:
@@ -29,6 +40,34 @@ def _quote_problems(role: str, chunk: Chunk, lookup: Callable[[str], Chunk | Non
         yield f"Không tìm thấy {role} {place} trong kho lưu trữ."
     elif stored.quote != chunk.quote:
         yield f"Trích dẫn {role} {place} không khớp nguyên văn đã lưu."
+
+
+def _evidence_problems(verdict: Verdict, pair: JudgeInput) -> Iterator[str]:
+    """Câu mà LLM nói đã dựa vào phải có thật trong đoạn, chỉ được khác ở khoảng trắng."""
+    for role, evidence, chunk in (
+        ("nguồn chuẩn", verdict.source_quote, pair.source),
+        ("đoạn cần kiểm tra", verdict.target_quote, pair.target),
+    ):
+        if evidence is not None and _one_line(evidence) not in _one_line(chunk.quote):
+            yield f"Câu làm căn cứ không có trong nguyên văn {role} {chunk.doc_id}, {chunk.locator}."
+
+
+def _one_line(text: str) -> str:
+    return " ".join(normalize(text).split())
+
+
+def _label_problems(verdict: Verdict, pair: JudgeInput) -> Iterator[str]:
+    source, target = pair.source.quote, pair.target.quote
+    if verdict.label in ALERT_LABELS and _statement(source) == _statement(target):
+        yield f"Hai đoạn ghi giống nhau sau khi quy đổi đơn vị nên nhãn {verdict.label} không có căn cứ."
+    if verdict.label is Label.COMPATIBLE and parse_quantities(source) and parse_quantities(target):
+        by_rules = RulesJudge().judge(replace(pair, can_request_context=False))
+        if by_rules.label in ALERT_LABELS:
+            yield f"Nhãn COMPATIBLE trái với kết quả so mức và phạm vi. {by_rules.reason}"
+
+
+def _statement(quote: str) -> list[object]:
+    return [part for part in words_and_quantities(quote) if part not in _FILLERS]
 
 
 def _validity_problems(verdict: Verdict, pair: JudgeInput) -> Iterator[str]:

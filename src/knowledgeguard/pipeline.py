@@ -476,11 +476,11 @@ class _Assessor:
 
     def _judge_pair(self, pair: JudgeInput) -> Assessment:
         try:
-            verdict = _ask_judge(self._store, self._judge, pair)
+            verdict, pair = _ask_judge(self._store, self._judge, pair)
         except (JudgeError, BudgetExceeded, ValueError) as error:
             self._run.failures.append(f"{pair.source.chunk_id} và {pair.target.chunk_id}: {error}")
             return self._conclude(pair, _failed_verdict(pair), f"{JUDGE_FAILED}: {error}")
-        return self._conclude(pair, self._limit_proposal(verdict, pair))
+        return self._conclude(pair, self._limit_proposal(verdict, pair), *verify.check_label(verdict, pair))
 
     def _conclude(self, pair: JudgeInput, verdict: Verdict, *problems: str) -> Assessment:
         problems = (*problems, *verify.check(verdict, pair, self._store.get_chunk))
@@ -519,19 +519,20 @@ class _Assessor:
         return f"{doc.doc_id} {doc.version} đã được thay bằng {by} vào ngày {on}."
 
 
-def _ask_judge(store: Store, judge: Judge, pair: JudgeInput) -> Verdict:
-    """Gọi `judge` và cho xin thêm ngữ cảnh tối đa `MAX_CONTEXT_ROUNDS` lượt."""
+def _ask_judge(store: Store, judge: Judge, pair: JudgeInput) -> tuple[Verdict, JudgeInput]:
+    """Gọi `judge`, cho xin thêm ngữ cảnh tối đa `MAX_CONTEXT_ROUNDS` lượt. Trả về cả ngữ cảnh đã đọc."""
     for used in range(MAX_CONTEXT_ROUNDS):
         verdict = judge.judge(replace(pair, can_request_context=True))
         if verdict.context_query is None:
-            return verdict
+            return verdict, pair
         extra = _find_context(store, pair, verdict.context_query, include_scope=used == 0)
         pair = replace(pair, context=(*pair.context, *extra))
     verdict = judge.judge(replace(pair, can_request_context=False))
     if verdict.context_query is None:
-        return verdict
+        return verdict, pair
     limit = f"Đã đọc thêm {MAX_CONTEXT_ROUNDS} lượt nhưng vẫn chưa đủ căn cứ để kết luận."
-    return replace(_failed_verdict(pair), reason=limit, question=verdict.question or _default_question(pair))
+    question = verdict.question or _default_question(pair)
+    return replace(_failed_verdict(pair), reason=limit, question=question), pair
 
 
 def _find_context(store: Store, pair: JudgeInput, query: str, include_scope: bool) -> list[Chunk]:
