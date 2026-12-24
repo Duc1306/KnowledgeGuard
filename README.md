@@ -45,10 +45,36 @@ npm --prefix web ci
 
 Dữ liệu nằm trong `knowledgeguard.db`. Git bỏ qua file này.
 
+## Chạy với đăng nhập
+
+Bản demo cho mọi người tự chọn vai. Khi có người dùng thật, bật đăng nhập bằng tài khoản và mật khẩu.
+
+1. Tạo tài khoản HR đầu tiên tại thư mục gốc. Lệnh hỏi mật khẩu hai lần và không hiện chữ đang gõ. Mật khẩu cần ít nhất 10 ký tự.
+
+	```powershell
+	.venv\Scripts\python -m knowledgeguard.accounts add lan --name "Nguyễn Thị Lan" --role hr
+	```
+
+2. Chạy API với `KG_AUTH=password`.
+
+	```powershell
+	$env:KG_AUTH = "password"
+	.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000
+	```
+
+3. Chạy giao diện như phần demo, rồi đăng nhập. HR thêm tài khoản cho người khác ở trang **Tài khoản**.
+
+Lệnh tạo tài khoản dùng kho ở `KG_DB` và in ra đường dẫn của kho. Nếu bạn đặt `KG_DB` cho API, hãy đặt cùng giá trị trước khi chạy lệnh. Lệnh không đọc file `.env`.
+
+Nếu HR duy nhất quên mật khẩu, chạy `.venv\Scripts\python -m knowledgeguard.accounts reset-password lan`.
+
+Mật khẩu đi qua mạng không mã hóa khi giao diện chạy bằng `http`. Dùng `https` nếu người dùng mở từ máy khác. Khi đặt máy chủ trung gian trước Next.js, cấu hình để nó giữ nguyên header `Host`.
+
 ## Cấu hình
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
+| `KG_AUTH` | `demo` | `demo` cho mọi người tự chọn vai, `password` bắt buộc đăng nhập |
 | `KG_JUDGE` | `rules` | `rules` dùng luật, `llm` dùng LLM và cần khóa của nhà cung cấp ở `KG_LLM` |
 | `KG_LLM` | `anthropic` | `openai` cần `OPENAI_API_KEY`. `anthropic` cần `ANTHROPIC_API_KEY`. `bedrock` cần `AWS_BEARER_TOKEN_BEDROCK` và `AWS_REGION` |
 | `KG_LLM_MODEL` | `gpt-6.2-sol` với OpenAI, `claude-opus-5-6` với hai lựa chọn còn lại | Tên model không kèm tiền tố, ví dụ `claude-opus-5-5` |

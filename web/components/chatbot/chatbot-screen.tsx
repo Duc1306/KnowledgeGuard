@@ -9,7 +9,7 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { ChatAnswer, ChatRun, Stage } from "@/lib/contract";
 import { formatDate, formatTime, type IsoDate } from "@/lib/dates";
-import { canRun } from "@/lib/identity";
+import { canRun, viewOnlyNote } from "@/lib/identity";
 import { citedSources, isExpectedSource, readableSource, retrievalOf } from "@/lib/sources";
 import { passageHref, placeOf } from "@/lib/wording";
 import styles from "./chatbot-screen.module.css";
@@ -82,7 +82,7 @@ function Runs({ runs, today, onRun }: { runs: readonly ChatRun[]; today: IsoDate
 				{canRun(identity) ? (
 					<DateField label="Hỏi như đang ở ngày" value={asOf} onChange={setAsOf} />
 				) : (
-					<p>Vai đang chọn chỉ được xem kết quả. Chọn vai HR, chủ tài liệu hoặc nhóm AI để chạy bộ câu hỏi.</p>
+					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "chạy bộ câu hỏi")}</p>
 				)}
 				{STAGE_ORDER.map((stage) => (
 					<div key={stage} className={styles.stage}>

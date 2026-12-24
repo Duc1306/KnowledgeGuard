@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import type { Alert, HiddenAlert, OpenAlert } from "@/lib/contract";
 import { formatDate, fromDay, toDay, type IsoDate } from "@/lib/dates";
 import { highlightDifferences } from "@/lib/diff";
+import { roleSubject } from "@/lib/identity";
 import { domainAround, domainIncluding, type Validity } from "@/lib/timescale";
 import { LABELS, passageHref, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./comparison.module.css";
@@ -134,10 +135,13 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 }
 
 function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert: HiddenAlert }) {
+	const identity = useIdentity();
 	return (
 		<div className={styles.comparison}>
 			<Top alert={alert} opened={opened} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`} />
-			<p>Vai đang chọn không được xem một trong hai tài liệu. Liên hệ người phụ trách để xin quyền xem.</p>
+			<p>
+				{roleSubject(identity)} không được xem một trong hai tài liệu. Liên hệ người phụ trách để xin quyền xem.
+			</p>
 			<ul className={styles.hiddenList}>
 				{[alert.source, alert.target].map((passage, index) => (
 					<li key={index}>

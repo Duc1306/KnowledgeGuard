@@ -139,6 +139,7 @@ button:disabled {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="file"],
 select,
 textarea {

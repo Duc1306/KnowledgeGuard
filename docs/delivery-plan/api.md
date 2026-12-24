@@ -2,13 +2,17 @@
 
 FastAPI phục vụ giao diện Next.js trong `web/`. Mọi đường dẫn bắt đầu bằng `/api`. JSON dùng `snake_case`, ngày dạng `YYYY-MM-DD`, thời điểm dạng ISO 8601 UTC.
 
-Người dùng demo được gửi qua hai header `X-KG-User` và `X-KG-Role`. Tên có dấu được mã hóa bằng `encodeURIComponent`. Đây là cách minh họa quyền xem, chưa phải đăng nhập thật. Vai trò: `hr`, `doc_owner`, `ai_team`, `staff`.
+Vai trò: `hr`, `doc_owner`, `ai_team`, `staff`. Biến `KG_AUTH` chọn cách API biết ai đang gọi:
+
+- `demo` (mặc định): API tin hai header `X-KG-User` và `X-KG-Role`. Tên có dấu được mã hóa bằng `encodeURIComponent`. Cách này chỉ minh họa quyền xem, vì ai cũng tự nhận vai được.
+- `password`: API bỏ qua hai header đó. Tên và vai trò lấy từ phiên đăng nhập trong cookie `kg_session`. Xem mục [Đăng nhập](#đăng-nhập).
 
 | Việc | Vai trò được làm |
 |---|---|
 | Xem danh sách tài liệu, cảnh báo và lượt chạy chatbot | Mọi vai trò, nội dung bị ẩn theo quyền xem |
 | Đối chiếu cảnh báo vào ngày khác (`evaluate`) | Mọi vai trò xem được các nguồn |
 | Tải tài liệu lên, quét, quét lại, chạy bộ câu hỏi chatbot, nạp lại kho demo | `hr`, `doc_owner`, `ai_team` |
+| Quản lý tài khoản | `hr` |
 | Xác nhận nguồn chuẩn, quyết định cảnh báo, tải bản sửa | `hr`, `doc_owner` |
 
 Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong khoảng 1900-01-01 đến 2999-12-31.
@@ -17,7 +21,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 
 | Phương thức và đường dẫn | Đầu vào | Đầu ra |
 |---|---|---|
-| `GET /health` | | `{status, judge, retrieval, llm_configured, today}` |
+| `GET /health` | | `{status, auth, needs_first_account, judge, retrieval, llm_configured, today}` |
 | `GET /documents` | | `Document[]` |
 | `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
 | `POST /documents` | multipart `file`, `authoritative` (`true` hoặc `false`) | `{document, kind, changed_clauses}`; `kind` là `new`, `new_version` hoặc `unchanged` |
@@ -30,11 +34,37 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `POST /rescans` | `{doc_id, as_of}` | `{resolved: Alert[], remaining: Alert[]}` |
 | `POST /chat/runs` | `{as_of, stage}`; `stage` là `before` hoặc `after` | `ChatRun` |
 | `GET /chat/runs` | | `ChatRun[]`, mới nhất trước |
-| `POST /demo/reset` | | `{documents}`; nạp lại kho giả lập, xóa cảnh báo của kho demo |
+| `POST /demo/reset` | | `{documents}`; nạp lại kho giả lập, xóa cảnh báo của kho demo. Trả 403 khi `KG_AUTH=password` |
+
+## Đăng nhập
+
+Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_AUTH=demo`, chúng trả 404.
+
+| Phương thức và đường dẫn | Đầu vào | Đầu ra |
+|---|---|---|
+| `POST /session` | `{username, password}` | `Account`, kèm cookie `kg_session` |
+| `GET /session` | | `Account` của người đang đăng nhập |
+| `DELETE /session` | | 204, xóa phiên đang dùng |
+| `POST /session/password` | `{current_password, new_password}` | 204, kết thúc mọi phiên của tài khoản, kể cả phiên đang dùng |
+| `GET /accounts` | | `Account[]` |
+| `POST /accounts` | `{username, display_name, role, password}` | `Account` |
+| `PATCH /accounts/{username}` | một hoặc nhiều trường `display_name`, `role`, `active`, `password` | `Account` |
+
+- Mọi đường dẫn đều trả 401 khi chưa có phiên, trừ `GET /health` và `POST /session`.
+- Phiên hết hạn sau 12 giờ. Đổi mật khẩu, đổi vai trò hoặc khóa tài khoản sẽ kết thúc mọi phiên của tài khoản đó.
+- Tên đăng nhập không phân biệt chữ hoa và chữ thường. Mật khẩu cần từ 10 đến 200 ký tự.
+- Nhập sai 5 lần trong 15 phút thì tên đăng nhập đó bị chặn tạm. Bộ đếm nằm trong bộ nhớ, nên khởi động lại API sẽ xóa nó.
+- Yêu cầu khác `GET` bị từ chối khi header `Origin` không khớp địa chỉ người dùng đang mở. API so với `X-Forwarded-Host` do Next.js ghi, hoặc với `Host` khi được gọi thẳng.
+- API không cho khóa hoặc đổi vai trò tài khoản HR cuối cùng còn dùng được.
+- HR không đặt lại được mật khẩu của chính mình qua `PATCH`. Họ dùng `POST /session/password`, vì đường dẫn này hỏi mật khẩu hiện tại.
+- `decided_by` của quyết định là tên hiển thị của tài khoản.
 
 ## Kiểu dữ liệu
 
 ```ts
+type Role = "hr" | "doc_owner" | "ai_team" | "staff";
+type Account = { username: string; display_name: string; role: Role; active: boolean };
+
 type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
 type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
 
@@ -110,12 +140,19 @@ Mọi lỗi trả về `{error: {code, message}}`. `message` là tiếng Việt 
 | Mã HTTP | `code` | Khi nào |
 |---|---|---|
 | 400 | `invalid_document` | File thiếu thông tin hoặc sai định dạng, tài liệu nối tiếp một tài liệu bị hạn chế mà không ghi `visible_to`, hoặc hai tài liệu khai báo thay thế lẫn nhau |
+| 400 | `invalid_account` | Tên đăng nhập, tên hiển thị hoặc mật khẩu không hợp lệ |
+| 400 | `wrong_password` | Mật khẩu hiện tại không đúng khi đổi mật khẩu |
+| 401 | `unauthenticated` | Chưa đăng nhập, phiên đã hết hạn hoặc đăng nhập sai |
 | 403 | `forbidden` | Vai trò không được xem nguồn hoặc không được duyệt |
+| 403 | `wrong_origin` | Yêu cầu thay đổi dữ liệu đến từ một trang khác |
 | 404 | `not_found` | Không có tài liệu hoặc cảnh báo |
 | 409 | `version_conflict` | Cùng phiên bản nhưng khác nội dung |
+| 409 | `account_exists` | Tên đăng nhập đã có |
+| 409 | `last_hr` | Thay đổi làm mất tài khoản HR cuối cùng còn dùng được |
 | 409 | `blocked` | Cảnh báo bị khóa duyệt vì trích dẫn không khớp |
 | 409 | `version_conflict` | Đoạn cần sửa đã đổi ở phiên bản mới hơn |
 | 422 | `invalid_request` | Dữ liệu gửi lên sai kiểu |
+| 429 | `too_many_attempts` | Nhập sai mật khẩu 5 lần trong 15 phút |
 | 500 | `internal` | Lỗi máy chủ, xem log |
 | 503 | `retrieval_unavailable` | Không tải được mô hình embedding |
 | 503 | `llm_not_configured` | Chức năng cần LLM nhưng chưa có khóa |

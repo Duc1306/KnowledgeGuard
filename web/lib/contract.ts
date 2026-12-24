@@ -19,20 +19,28 @@ const label = oneOf("CONFLICT", "STALE", "COMPATIBLE", "NEEDS_REVIEW");
 const alertStatus = oneOf("pending", "approved", "exception", "verifying", "resolved");
 const decisionKind = oneOf("approve", "exception", "verify");
 const stage = oneOf("before", "after");
+const role = oneOf("hr", "doc_owner", "ai_team", "staff");
 
 export type Label = Decoded<typeof label>;
 export type AlertStatus = Decoded<typeof alertStatus>;
 export type DecisionKind = Decoded<typeof decisionKind>;
 export type Stage = Decoded<typeof stage>;
+export type Role = Decoded<typeof role>;
 
 export const health = object({
 	status: string,
+	auth: oneOf("demo", "password"),
+	needs_first_account: boolean,
 	judge: string,
 	retrieval: string,
 	llm_configured: boolean,
 	today: isoDate,
 });
 export type Health = Decoded<typeof health>;
+
+export const account = object({ username: string, display_name: string, role, active: boolean });
+export type Account = Decoded<typeof account>;
+export const accounts = array(account);
 
 export const documentInfo = object({
 	doc_id: string,

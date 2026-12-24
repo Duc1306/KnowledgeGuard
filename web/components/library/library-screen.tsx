@@ -7,7 +7,7 @@ import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo } from "@/lib/contract";
-import { canRun } from "@/lib/identity";
+import { canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
 import styles from "./library-screen.module.css";
 
@@ -24,8 +24,11 @@ export function LibraryScreen() {
 					<Link href="/kho/quet">Tải tài liệu lên và quét</Link>
 				) : (
 					<p className={styles.soft}>
-						Vai đang chọn chỉ được xem. Chọn vai HR, chủ tài liệu hoặc nhóm AI ở đầu trang để tải lên, quét hoặc nạp
-						lại kho.
+						{viewOnlyNote(
+							identity,
+							"HR, chủ tài liệu hoặc nhóm AI",
+							identity.demo ? "tải lên, quét hoặc nạp lại kho" : "tải lên hoặc quét",
+						)}
 					</p>
 				)}
 			</div>
@@ -36,15 +39,17 @@ export function LibraryScreen() {
 			) : shown.length === 0 ? (
 				<Notice title="Kho chưa có tài liệu nào">
 					<p>
-						{canRun(identity)
-							? "Tải tài liệu lên, hoặc nạp lại kho giả lập ở dưới để chạy thử."
-							: "Người có quyền tải lên cần thêm tài liệu trước."}
+						{!canRun(identity)
+							? "Người có quyền tải lên cần thêm tài liệu trước."
+							: identity.demo
+								? "Tải tài liệu lên, hoặc nạp lại kho giả lập ở dưới để chạy thử."
+								: "Tải tài liệu đầu tiên lên để bắt đầu."}
 					</p>
 				</Notice>
 			) : (
 				<DocumentTable documents={shown} />
 			)}
-			{canRun(identity) ? <ResetDemo onReset={documents.reload} /> : null}
+			{identity.demo && canRun(identity) ? <ResetDemo onReset={documents.reload} /> : null}
 		</div>
 	);
 }
@@ -68,6 +73,7 @@ function DocumentTable({ documents }: { documents: readonly DocumentInfo[] }) {
 }
 
 function DocumentGroup({ name, documents }: { name: string; documents: readonly DocumentInfo[] }) {
+	const identity = useIdentity();
 	if (documents.length === 0) return null;
 	return (
 		<tbody>
@@ -85,7 +91,7 @@ function DocumentGroup({ name, documents }: { name: string; documents: readonly 
 						{document.readable ? (
 							<Link href={versionHref(document.doc_id, document.version)}>{document.title}</Link>
 						) : (
-							<span className={styles.soft}>Vai đang chọn không được xem tài liệu này</span>
+							<span className={styles.soft}>{roleSubject(identity)} không được xem tài liệu này</span>
 						)}
 					</td>
 					<td className={styles.wide}>Bản {document.version}</td>

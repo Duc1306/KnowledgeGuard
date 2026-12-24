@@ -18,4 +18,4 @@
 
 ## Lưu ý
 
-Vai được gửi qua header và ai cũng đổi được. Đây là phần minh họa, chưa phải đăng nhập thật.
+Khi `KG_AUTH=demo`, vai được gửi qua header và ai cũng đổi được. Đăng nhập thật cần `KG_AUTH=password`. Script chưa đi qua phần đăng nhập.

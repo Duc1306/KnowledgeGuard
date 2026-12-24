@@ -27,7 +27,9 @@ from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException
 
-from knowledgeguard import chatbot, pipeline
+from knowledgeguard import accounts_api, chatbot, pipeline
+from knowledgeguard.accounts import Accounts
+from knowledgeguard.errors import ApiError
 from knowledgeguard.ingest import IngestError, Role, parse_dir, parse_file
 from knowledgeguard.llm_judge import (
     Budget,
@@ -58,14 +60,6 @@ DECISION_STATUS = {
 DECISION_NAME = {status: name for name, status in DECISION_STATUS.items()}
 
 
-class ApiError(Exception):
-    def __init__(self, status: int, code: str, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-        self.code = code
-        self.message = message
-
-
 def _forbidden(message: str) -> ApiError:
     return ApiError(403, "forbidden", message)
 
@@ -74,6 +68,7 @@ def _forbidden(message: str) -> ApiError:
 class Viewer:
     user: str
     role: Role
+    advice: str = "Chọn vai trò HR hoặc chủ tài liệu."
 
     def can_read(self, doc: DocVersion) -> bool:
         return not doc.visible_to or self.role.value in doc.visible_to
@@ -87,10 +82,15 @@ class Viewer:
 
     def require_role(self, allowed: frozenset[Role], action: str) -> None:
         if self.role not in allowed:
-            raise _forbidden(f"Vai trò này không được {action}. Chọn vai trò HR hoặc chủ tài liệu.")
+            raise _forbidden(f"Vai trò này không được {action}. {self.advice}")
 
 
-def _viewer(x_kg_user: Annotated[str, Header()] = "", x_kg_role: Annotated[str, Header()] = "") -> Viewer:
+def _viewer(
+    request: Request, x_kg_user: Annotated[str, Header()] = "", x_kg_role: Annotated[str, Header()] = ""
+) -> Viewer:
+    if _service(request).settings.auth == "password":
+        account = accounts_api.current_account(request)
+        return Viewer(account.display_name, account.role, "Liên hệ HR nếu bạn cần quyền này.")
     if x_kg_role not in set(Role):
         raise _forbidden(f"Thiếu header X-KG-Role hợp lệ. Dùng một trong {', '.join(Role)}.")
     return Viewer(unquote(x_kg_user).strip(), Role(x_kg_role))
@@ -140,12 +140,18 @@ class Service:
     """Kho, cấu hình và cách trình bày dữ liệu theo quyền của người xem."""
 
     def __init__(
-        self, settings: Settings, store: Store, client: LLMClient | None, embedder: Embedder | None
+        self,
+        settings: Settings,
+        store: Store,
+        client: LLMClient | None,
+        embedder: Embedder | None,
+        accounts: Accounts | None,
     ) -> None:
         self.settings = settings
         self.store = store
         self.client = client
         self.embedder = embedder
+        self.accounts = accounts  # None khi chạy bản demo, nơi người dùng tự chọn vai
         self._id_key = secrets.token_bytes(16)
         self.writing = threading.Lock()  # mỗi lúc chỉ một lượt tải lên, quét hoặc nạp lại kho
 
@@ -355,6 +361,8 @@ router = APIRouter(prefix="/api")
 def health(service: ServiceDep) -> dict[str, Any]:
     return {
         "status": "ok",
+        "auth": service.settings.auth,
+        "needs_first_account": service.accounts is not None and service.accounts.is_empty(),
         "judge": service.settings.judge,
         "retrieval": "hybrid" if service.embedder else "keyword",
         "llm_configured": service.client is not None,
@@ -647,6 +655,8 @@ def list_chat_runs(service: ServiceDep, viewer: ViewerDep) -> list[dict[str, Any
 @router.post("/demo/reset")
 def reset_demo(service: ServiceDep, viewer: ViewerDep) -> dict[str, int]:
     viewer.require_role(EDITORS, "nạp lại kho demo")
+    if service.settings.auth == "password":
+        raise _forbidden("Không nạp lại được kho demo khi đang dùng đăng nhập. Tải tài liệu lên thay thế.")
     docs = parse_dir(service.settings.demo_dir)
     with service.writing:
         try:
@@ -657,7 +667,7 @@ def reset_demo(service: ServiceDep, viewer: ViewerDep) -> dict[str, int]:
 
 
 def _failure(status: int, code: str, message: str) -> JSONResponse:
-    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+    return ApiError(status, code, message).response()
 
 
 def _add_error_handlers(app: FastAPI) -> None:
@@ -727,6 +737,7 @@ def create_app(settings: Settings, client: LLMClient | None = None) -> FastAPI:
     embedder = _load_embedder(settings)
     try:
         store = Store(settings.db)
+        accounts = Accounts(settings.db) if settings.auth == "password" else None
     except sqlite3.OperationalError as error:
         raise SettingsError(f"Không mở được kho KG_DB={settings.db}: {error}") from error
 
@@ -734,12 +745,16 @@ def create_app(settings: Settings, client: LLMClient | None = None) -> FastAPI:
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
         store.close()
+        if accounts:
+            accounts.close()
 
     app = FastAPI(title="KnowledgeGuard", lifespan=lifespan)
-    app.state.service = Service(settings, store, llm, embedder)
+    app.state.service = Service(settings, store, llm, embedder, accounts)
     app.include_router(router)
     _add_error_handlers(app)
     _limit_request_size(app, settings.max_upload_bytes)
+    if accounts:
+        accounts_api.install(app, accounts)
     return app
 
 

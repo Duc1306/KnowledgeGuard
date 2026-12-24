@@ -8,6 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 JUDGES = ("rules", "llm")
+AUTH_MODES = ("demo", "password")
 
 
 class SettingsError(Exception):
@@ -18,6 +19,7 @@ class SettingsError(Exception):
 class Settings:
     db: str = str(ROOT / "knowledgeguard.db")
     judge: str = "rules"
+    auth: str = "demo"  # demo: ai cũng tự chọn vai. password: phải đăng nhập
     embeddings: bool = False
     today: date | None = None  # None nghĩa là dùng ngày thật
     max_calls: int = 60
@@ -27,11 +29,17 @@ class Settings:
     demo_dir: Path = ROOT / "data" / "docs" / "dev"
     questions: Path = ROOT / "eval" / "chatbot_questions.jsonl"
 
+    def __post_init__(self) -> None:
+        if self.auth not in AUTH_MODES:
+            raise SettingsError(f"KG_AUTH phải là một trong {', '.join(AUTH_MODES)}, đang là '{self.auth}'")
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> "Settings":
         return cls(
             db=env.get("KG_DB") or cls.db,
             judge=_choice(env, "KG_JUDGE", JUDGES, cls.judge),
+            # Giá trị trống cũng bị từ chối, để không mở nhầm bản ai cũng tự chọn được vai.
+            auth=env.get("KG_AUTH", cls.auth),
             embeddings=_choice(env, "KG_EMBEDDINGS", ("on", "off"), "off") == "on",
             today=_today(env),
             max_calls=int(_positive(env, "KG_MAX_CALLS", cls.max_calls)),
