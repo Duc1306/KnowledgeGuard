@@ -480,7 +480,11 @@ class _Assessor:
         except (JudgeError, BudgetExceeded, ValueError) as error:
             self._run.failures.append(f"{pair.source.chunk_id} và {pair.target.chunk_id}: {error}")
             return self._conclude(pair, _failed_verdict(pair), f"{JUDGE_FAILED}: {error}")
-        return self._conclude(pair, self._limit_proposal(verdict, pair), *verify.check_label(verdict, pair))
+        problems = verify.check_label(verdict, pair)
+        verdict = self._limit_proposal(verdict, pair)
+        if note := verify.caution(verdict, pair):
+            verdict = replace(verdict, reason=f"{verdict.reason} {note}")
+        return self._conclude(pair, verdict, *problems)
 
     def _conclude(self, pair: JudgeInput, verdict: Verdict, *problems: str) -> Assessment:
         problems = (*problems, *verify.check(verdict, pair, self._store.get_chunk))

@@ -33,6 +33,16 @@ def check_label(verdict: Verdict, pair: JudgeInput) -> tuple[str, ...]:
     return tuple(_label_problems(verdict, pair))
 
 
+def caution(verdict: Verdict, pair: JudgeInput) -> str | None:
+    """Điều người duyệt cần tự kiểm tra. Không khóa duyệt, vì kho có thể chỉ thiếu thông tin thay thế."""
+    if verdict.label is Label.STALE and pair.superseded is None and pair.source_doc.supersedes is None:
+        return (
+            f"Kho chưa ghi {pair.source_doc.doc_id} thay thế tài liệu hoặc điều khoản nào,"
+            " nên hãy kiểm tra đây có đúng là nội dung cũ không."
+        )
+    return None
+
+
 def _quote_problems(role: str, chunk: Chunk, lookup: Callable[[str], Chunk | None]) -> Iterator[str]:
     stored = lookup(chunk.chunk_id)
     place = f"{chunk.doc_id}, {chunk.locator}"
@@ -76,8 +86,6 @@ def _validity_problems(verdict: Verdict, pair: JudgeInput) -> Iterator[str]:
     for role, doc in (("Nguồn chuẩn", pair.source_doc), ("Tài liệu cần kiểm tra", pair.target_doc)):
         if not doc.in_force(pair.as_of):
             yield f"{role} {doc.doc_id} không có hiệu lực vào ngày {pair.as_of:%d/%m/%Y}."
-    if verdict.label is Label.STALE and pair.superseded is None and pair.source_doc.supersedes is None:
-        yield "Nhãn STALE thiếu bằng chứng về điều khoản hoặc tài liệu bị thay thế."
 
 
 def _review_problems(verdict: Verdict) -> Iterator[str]:

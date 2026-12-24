@@ -16,7 +16,8 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Cặp câu tiếng Việt mới, chấm lần đầu | Agent viết code tự soạn 26 cặp và chốt nhãn trước khi chạy | Đúng nhãn 20/26. Trong 6 cặp sai, 5 cặp được chuyển người xác minh, 1 cặp bị coi là hợp lệ | Tham khảo, không phải đánh giá độc lập |
 | Che thông tin cá nhân trước khi gọi LLM | `tests/test_privacy.py`, `tests/test_chatbot.py` | Các cách viết trong test đều được che | Đạt, còn giới hạn ở mục dưới |
 | Tập giữ kín | `scripts/eval_judge.py --judge rules --split holdout --final`, chạy một lần ngày 24/12/2026 | Recall 2/4. Precision 2/3 trên các cặp có đáp án, 2/4 khi tính cả một cảnh báo ngoài đáp án. Trích dẫn 4/4, xác minh 1/2 | Dưới ngưỡng nếu xét riêng tập này |
-| Đối chiếu và chatbot bằng LLM | | | Chưa chạy. Code Bedrock mới được test bằng máy chủ giả, tài khoản AWS đang bị chặn |
+| Đối chiếu bằng LLM trên tập `dev`, cả luồng quét | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng cách chấm như `scripts/eval_judge.py`, mỗi lượt 57 lần gọi, khoảng 0,26 USD | Lượt 1: Recall 6/6, Precision 6/7, xác minh 2/3, sai P10. Lượt 2, sau khi sửa prompt vì P10: 6/6, 6/6, 3/3 | Đạt ngưỡng PRD trên `dev`. Lượt 2 không phải số đo độc lập, vì prompt đã sửa theo bộ này |
+| Chatbot bằng LLM | | | Chưa chạy |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.

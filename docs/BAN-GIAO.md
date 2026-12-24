@@ -7,7 +7,7 @@ File này giúp bạn đọc lại và nắm được ba điều: dự án làm 
 - **Dự án làm gì.** Khi HR đổi một chính sách, KnowledgeGuard tìm những tài liệu khác vẫn ghi quy định cũ hoặc ghi trái với chính sách mới, rồi đưa cho người phụ trách duyệt và sửa.
 - **Đã có gì.** Một bản chạy được trên máy của bạn, có giao diện web, đi hết luồng tải chính sách, quét, duyệt, sửa và quét lại.
 - **Điểm yếu nhất.** Phần kết luận "có mâu thuẫn hay không" hiện là bộ luật viết bằng code. Nó làm tốt với câu tiếng Việt rõ ràng, nhưng chưa đủ tin cậy với tài liệu mới.
-- **Đang vướng gì.** Phần dùng AI (LLM) đã viết xong nhưng chưa chạy thật lần nào. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
+- **Đang vướng gì.** Phần dùng AI (LLM) đã chạy thật bằng OpenAI, đúng 8/12 nhãn trên bộ thật, và đạt Recall 6/6, Precision 6/6 trên `dev` sau một lần sửa prompt theo bộ này. Chưa đo trên bộ giữ kín mới. Tài khoản AWS của bạn đang bị chặn dùng Bedrock.
 - **Đã lưu ở đâu.** Nhánh `main` đã được đẩy lên GitHub `Duc1306/KnowledgeGuard` ngày 24/12/2026.
 
 ## 2. Dự án giải quyết việc gì
@@ -50,7 +50,7 @@ flowchart LR
 **Bộ phán đoán** có hai loại, chọn bằng biến `KG_JUDGE`:
 
 - `rules`: bộ luật viết bằng code, miễn phí, không cần mạng. Đây là mặc định và là loại duy nhất đã chạy thật.
-- `llm`: gọi Claude qua Anthropic hoặc Amazon Bedrock. Có tính phí. Mới thử với máy chủ giả.
+- `llm`: gọi OpenAI, Anthropic hoặc Amazon Bedrock. Có tính phí. Mới chạy thật với OpenAI.
 
 Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/architecture.md).
 
@@ -122,9 +122,8 @@ Xếp theo thứ tự nên làm.
 
 | Việc | Vì sao cần | Đang chờ gì |
 |---|---|---|
-| Chạy thử LLM trên 12 cặp thật và 15 cặp `dev` | Đây là hướng cải thiện độ chính xác chính | AWS mở Bedrock, hoặc bạn mua API của Anthropic |
-| So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | LLM |
-| Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | LLM |
+| So sánh agent với cách hỏi LLM một lần | PRD yêu cầu có báo cáo này. Code đã sẵn | Bạn cho phép chi phí |
+| Chạy chatbot trước và sau khi sửa tài liệu | PRD yêu cầu có kết quả từng câu | Bạn cho phép chi phí |
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
 | Duyệt nhãn 12 cặp thật | 5 cặp do AI tự suy luận | Bạn |
 | Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
@@ -137,7 +136,7 @@ Google Drive, SharePoint, đọc ảnh scan và gửi email nằm ngoài phạm 
 
 1. **Kho công khai hay riêng tư.** Kho `Duc1306/KnowledgeGuard` đang công khai (kiểm tra ngày 24/12/2026). Ai cũng đọc được đáp án của bộ giữ kín trong đó. Bạn có muốn chuyển kho sang riêng tư không? Dù thế nào, lần chấm cuối tiếp theo cần bộ giữ kín mới và không đưa đáp án lên kho công khai.
 2. **File `KnowledgeGuard-Phieu-duyet-25-cap.csv`** ở thư mục gốc chứa đáp án của bộ giữ kín. Kết quả duyệt đã được ghi vào `eval/answers/LABEL-REVIEW.md`, nên có thể chuyển file này ra ngoài dự án. File không nằm trong commit. Tôi chưa động vào vì đó là file của bạn.
-3. **LLM.** Tiếp tục chờ AWS hay mua API trực tiếp từ Anthropic (tối thiểu 5 USD)?
+3. **LLM.** Code đã nối sẵn OpenAI, Anthropic và Bedrock. Cách điền khóa OpenAI nằm trong [README](../README.md#dùng-llm-với-khóa-openai).
 4. **Tài liệu không ghi ai được xem** hiện mặc định ai cũng xem được. Bạn có muốn đổi thành mặc định ẩn không?
 5. **Hạn xử lý 5 ngày làm việc** và mục tiêu giảm 30% thời gian là số đề xuất. Cần người bên doanh nghiệp xác nhận.
 6. **Pháp lý.** Cần hỏi pháp chế về Luật Bảo vệ dữ liệu cá nhân 91/2025 trước khi gửi tài liệu thật cho LLM ở nước ngoài. Cần xem lại giấy phép nội dung GitLab nếu dùng cho mục đích thương mại.

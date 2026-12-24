@@ -5,10 +5,12 @@ import os
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Literal, Protocol, Self
 
 import anthropic
 import httpx2
+import openai
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from knowledgeguard.models import Chunk, DocVersion, JudgeInput, Label, Verdict
@@ -19,7 +21,7 @@ MODEL_ENV = "KG_LLM_MODEL"
 API_KEY_ENV = "ANTHROPIC_API_KEY"
 BEDROCK_KEY_ENV = "AWS_BEARER_TOKEN_BEDROCK"
 BEDROCK_REGION_ENV = "AWS_REGION"
-DEFAULT_MODEL = "claude-opus-5-6"
+OPENAI_KEY_ENV = "OPENAI_API_KEY"
 ATTEMPTS = 2  # lần đầu và một lần thử lại khi đầu ra không hợp lệ
 PROMPT_OVERHEAD_TOKENS = 1_000  # phần API tự thêm quanh prompt và schema
 
@@ -40,6 +42,12 @@ PRICES: dict[str, Price] = {
     "claude-opus-5-5": Price(4.00, 20.00),
     "claude-sonnet-5-6": Price(2.00, 10.00),
     "claude-haiku-5-5": Price(0.10, 0.50),
+    # Nguồn: developers.openai.com/api/docs/pricing, bảng Standard, đọc ngày 24/12/2026.
+    # Chỉ đúng với prompt đến 272.000 token.
+    "gpt-6.3-astra": Price(8.00, 40.00),
+    "gpt-6.2-sol": Price(2.00, 10.00),
+    "gpt-6.1-terra": Price(1.00, 5.00),
+    "gpt-6-luna": Price(0.10, 0.50),
 }
 
 
@@ -202,6 +210,11 @@ _CONTEXT_RULES = """
 - Nếu thiếu phạm vi hoặc nghi có ngoại lệ, điền context_query bằng cụm từ cần tìm thêm trong kho tài liệu và \
 chọn NEEDS_REVIEW tạm thời. Nếu đã đủ căn cứ, để context_query là null."""
 
+_FINAL_RULES = """
+- Không tìm thêm được ngữ cảnh nữa. Nếu kết luận phụ thuộc vào đối tượng, địa điểm hoặc thời gian mà \
+đoạn cần kiểm tra và ngữ cảnh đều không nêu, chọn NEEDS_REVIEW. Việc tìm không thấy không phải là \
+bằng chứng rằng đoạn đó áp dụng cho nhóm của nguồn chuẩn."""
+
 _Block = dict[str, str]
 
 
@@ -225,7 +238,7 @@ class LLMJudge:
         if pair.can_request_context:
             system, schema = _RULES + _AGENT_RULES + _CONTEXT_RULES, AgentAnswer
         else:
-            system, schema = _RULES + _AGENT_RULES, Answer
+            system, schema = _RULES + _AGENT_RULES + _FINAL_RULES, Answer
         return _ask(self._client, self._budget, system, blocks, schema, pair)
 
 
@@ -354,27 +367,72 @@ def _describe(error: ValidationError) -> str:
     )
 
 
-class AnthropicClient:
-    """Bộ nối tới Claude API. SDK tự thử lại lỗi tạm thời `max_retries` lần."""
+class _SdkClient:
+    """Phần chung của các bộ nối. SDK tự thử lại lỗi tạm thời `max_retries` lần."""
 
-    service = "Claude API"
-    model_prefix = ""
+    service: str
+    default_model: str
+    model_family: str
+    default_max_tokens = 8_000
     hint = ""
+    errors: ModuleType  # SDK của Anthropic và OpenAI đặt tên các lớp lỗi giống nhau
 
     def __init__(
         self,
-        model: str = DEFAULT_MODEL,
-        max_tokens: int = 8_000,
+        model: str | None = None,
+        max_tokens: int | None = None,
         timeout_seconds: float = 90.0,
         max_retries: int = 1,
         http_client: httpx2.Client | None = None,
     ) -> None:
         self._sdk = self._connect(max_retries, http_client)
+        model = model or self.default_model
+        if not model.startswith(self.model_family):
+            raise JudgeError(
+                f"{self.service} không có model {model}. Kiểm tra {MODEL_ENV} và {PROVIDER_ENV}."
+            )
         cost_usd(model, 0, 0)  # báo ngay nếu model chưa có giá
         self.model = model
-        self.max_tokens = max_tokens
+        self.max_tokens = max_tokens or self.default_max_tokens
         self._timeout = timeout_seconds
         self._max_retries = max_retries
+
+    def _connect(
+        self, max_retries: int, http_client: httpx2.Client | None
+    ) -> anthropic.Anthropic | anthropic.AnthropicBedrock | openai.OpenAI:
+        raise NotImplementedError
+
+    def _send(self, request: LLMRequest, timeout: float) -> LLMReply:
+        raise NotImplementedError
+
+    def complete(self, request: LLMRequest) -> LLMReply:
+        timeout = min(self._timeout, request.max_seconds / (self._max_retries + 1))
+        try:
+            return self._send(request, timeout)
+        except (self.errors.AuthenticationError, self.errors.PermissionDeniedError) as error:
+            raise JudgeError(
+                f"{self.service}: khóa không hợp lệ hoặc thiếu quyền (HTTP {error.status_code}).{self.hint}"
+            ) from error
+        except self.errors.NotFoundError as error:
+            raise JudgeError(f"{self.service} không có model {self.model}.{self.hint}") from error
+        except self.errors.RateLimitError as error:
+            if getattr(error, "code", None) == "insufficient_quota":
+                raise JudgeError(f"{self.service}: tài khoản đã hết hạn mức hoặc chưa nạp tiền.") from error
+            raise JudgeError(f"{self.service} đang giới hạn tần suất gọi. Hãy thử lại sau.") from error
+        except self.errors.APIStatusError as error:
+            raise JudgeError(f"{self.service} trả về lỗi HTTP {error.status_code}.{self.hint}") from error
+        except self.errors.APITimeoutError as error:
+            raise JudgeError(f"{self.service} không trả lời trong {timeout:g} giây.") from error
+        except self.errors.APIConnectionError as error:
+            raise JudgeError(f"Không kết nối được tới {self.service}.") from error
+
+
+class AnthropicClient(_SdkClient):
+    service = "Claude API"
+    default_model = "claude-opus-5-6"
+    model_family = "claude-"
+    model_prefix = ""
+    errors = anthropic
 
     def _connect(
         self, max_retries: int, http_client: httpx2.Client | None
@@ -382,33 +440,17 @@ class AnthropicClient:
         key = _required_env(API_KEY_ENV)
         return anthropic.Anthropic(api_key=key, max_retries=max_retries, http_client=http_client)
 
-    def complete(self, request: LLMRequest) -> LLMReply:
-        timeout = min(self._timeout, request.max_seconds / (self._max_retries + 1))
-        try:
-            message = self._sdk.with_options(timeout=timeout).messages.create(
-                model=self.model_prefix + self.model,
-                max_tokens=self.max_tokens,
-                system=request.system,
-                messages=[{"role": "user", "content": request.user}],
-                output_config={
-                    "effort": "medium",
-                    "format": {"type": "json_schema", "schema": anthropic.transform_schema(request.schema)},
-                },
-            )
-        except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as error:
-            raise JudgeError(
-                f"{self.service}: khóa không hợp lệ hoặc thiếu quyền (HTTP {error.status_code}).{self.hint}"
-            ) from error
-        except anthropic.NotFoundError as error:
-            raise JudgeError(f"{self.service} không có model {self.model}.{self.hint}") from error
-        except anthropic.RateLimitError as error:
-            raise JudgeError(f"{self.service} đang giới hạn tần suất gọi. Hãy thử lại sau.") from error
-        except anthropic.APIStatusError as error:
-            raise JudgeError(f"{self.service} trả về lỗi HTTP {error.status_code}.{self.hint}") from error
-        except anthropic.APITimeoutError as error:
-            raise JudgeError(f"{self.service} không trả lời trong {timeout:g} giây.") from error
-        except anthropic.APIConnectionError as error:
-            raise JudgeError(f"Không kết nối được tới {self.service}.") from error
+    def _send(self, request: LLMRequest, timeout: float) -> LLMReply:
+        message = self._sdk.with_options(timeout=timeout).messages.create(
+            model=self.model_prefix + self.model,
+            max_tokens=self.max_tokens,
+            system=request.system,
+            messages=[{"role": "user", "content": request.user}],
+            output_config={
+                "effort": "medium",
+                "format": {"type": "json_schema", "schema": anthropic.transform_schema(request.schema)},
+            },
+        )
         texts = [block.text for block in message.content if block.type == "text"]
         return LLMReply(
             text=texts[-1] if texts else "",
@@ -434,15 +476,71 @@ class BedrockClient(AnthropicClient):
         )
 
 
-_PROVIDERS: dict[str, type[AnthropicClient]] = {"anthropic": AnthropicClient, "bedrock": BedrockClient}
+class OpenAIClient(_SdkClient):
+    """Bộ nối tới Responses API của OpenAI."""
+
+    service = "OpenAI API"
+    default_model = "gpt-6.2-sol"
+    model_family = "gpt-"
+    default_max_tokens = 16_000  # gồm cả token suy luận
+    errors = openai
+
+    def _connect(self, max_retries: int, http_client: httpx2.Client | None) -> openai.OpenAI:
+        key = _required_env(OPENAI_KEY_ENV)
+        return openai.OpenAI(api_key=key, max_retries=max_retries, http_client=http_client)
+
+    def _send(self, request: LLMRequest, timeout: float) -> LLMReply:
+        response = self._sdk.with_options(timeout=timeout).responses.create(
+            model=self.model,
+            max_output_tokens=self.max_tokens,
+            instructions=request.system,
+            input=request.user,
+            reasoning={"effort": "medium"},
+            store=False,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": request.schema.__name__,
+                    "schema": request.schema.model_json_schema(),
+                    "strict": True,
+                }
+            },
+        )
+        if response.usage is None:
+            raise JudgeError(f"{self.service} không trả về số token nên không thể kiểm soát chi phí.")
+        return LLMReply(
+            text=response.output_text,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+            stop_reason=_openai_stop_reason(response),
+        )
 
 
-def client_from_env() -> AnthropicClient:
+def _openai_stop_reason(response: openai.types.responses.Response) -> str:
+    """Đổi sang tên mà phần còn lại của code dùng: end_turn, refusal và max_tokens."""
+    parts = [part for item in response.output if item.type == "message" for part in item.content]
+    if any(part.type == "refusal" for part in parts):
+        return "refusal"
+    if response.status == "completed":
+        return "end_turn"
+    reason = response.incomplete_details.reason if response.incomplete_details else None
+    names = {"max_output_tokens": "max_tokens", "content_filter": "refusal"}
+    return names.get(reason or "", response.status or "unknown")
+
+
+_PROVIDERS: dict[str, type[_SdkClient]] = {
+    "anthropic": AnthropicClient,
+    "bedrock": BedrockClient,
+    "openai": OpenAIClient,
+}
+
+
+def client_from_env() -> _SdkClient:
     """Chọn nhà cung cấp theo KG_LLM và model theo KG_LLM_MODEL."""
     provider = os.environ.get(PROVIDER_ENV, "").strip() or "anthropic"
     if provider not in _PROVIDERS:
         raise JudgeError(f"{PROVIDER_ENV} phải là một trong {', '.join(_PROVIDERS)}, đang là '{provider}'.")
-    return _PROVIDERS[provider](model=os.environ.get(MODEL_ENV, "").strip() or DEFAULT_MODEL)
+    return _PROVIDERS[provider](model=os.environ.get(MODEL_ENV, "").strip() or None)
 
 
 def _required_env(name: str) -> str:

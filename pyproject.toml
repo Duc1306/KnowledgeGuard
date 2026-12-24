@@ -7,8 +7,10 @@ dependencies = [
     "anthropic>=2.7",
     "fastapi>=0.115",
     "fastembed>=0.9",
+    "openai>=3.76",
     "pydantic>=2.14",
     "pypdf>=7.0",
+    "python-dotenv>=1.2",
     "python-multipart>=0.0.20",
     "uvicorn>=0.34",
 ]

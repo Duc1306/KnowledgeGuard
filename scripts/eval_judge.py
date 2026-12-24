@@ -7,6 +7,7 @@ from datetime import date
 from pathlib import Path
 
 from check_dataset import read_jsonl
+from dotenv import load_dotenv
 
 from knowledgeguard.ingest import parse_dir, parse_file
 from knowledgeguard.llm_judge import (
@@ -157,6 +158,7 @@ def main() -> int:
     parser.add_argument("--embeddings", choices=("on", "off"), default="off")
     parser.add_argument("--max-usd", type=float, default=2.0, help="giới hạn chi phí cho toàn bộ lần chấm")
     args = parser.parse_args()
+    load_dotenv(ROOT / ".env")
     if args.split == "holdout" and not args.final:
         parser.error("tập holdout chỉ dùng cho lần đánh giá cuối. Thêm --final nếu đúng là lần đó.")
     embedder = FastEmbedder() if args.embeddings == "on" else None

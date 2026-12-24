@@ -81,4 +81,24 @@ Bảy cặp bị bỏ sót đều viết bằng tiếng Anh. Bộ luật chỉ c
 
 Trước đó cùng ngày, bộ luật đúng 3/12. R06 chuyển sang `NEEDS_REVIEW` sau khi thêm luật hỏi lại khi hai câu gần giống nhau nhưng khác một chi tiết. Luật không được chỉnh theo bộ 12 cặp này.
 
-LLM chưa được đo trên bộ này.
+## Điểm của LLM trên bộ này
+
+Đo hai lần ngày 24/12/2026 bằng `python scripts/eval_real.py --judge llm`, model `gpt-6.2-sol` của OpenAI, mỗi lần khoảng 0,10 USD. Giữa hai lần, prompt được thêm lời dặn giữ `NEEDS_REVIEW` khi vẫn thiếu phạm vi, dựa trên một cặp sai ở tập `dev`. Hai lần cho cùng một nhãn ở cả 12 cặp. Đáp án của bộ này chưa được người duyệt.
+
+| Kết quả | Số cặp |
+|---|---|
+| Đúng nhãn | 8/12 |
+| Recall, đúng cả loại `CONFLICT` hoặc `STALE` | 3/7 (R01, R04, R09) |
+| Precision, đúng cả loại | 3/5 |
+| Có cảnh báo nhưng sai loại | 2 (R03, R12: `CONFLICT` thay vì `STALE`) |
+| Hỏi lại thay vì cảnh báo | 1 (R02) |
+| Bỏ sót, LLM nói `COMPATIBLE` | 1 (R05) |
+| Báo nhầm cặp hợp lệ | 0 |
+
+Ở R03 và R12, LLM ghi lý do là không có bằng chứng điều khoản cũ đã bị thay thế. Script không đưa điều khoản đó vào.
+
+Kết quả của `verify` trên 12 câu trả lời này:
+
+- 24/24 câu làm căn cứ có trong nguyên văn, ở cả hai lần.
+- Phép so nhãn không bắt được cặp nào trong 4 cặp lệch nhãn.
+- Ở lần đầu, R01 và R09 đúng nhãn `STALE` nhưng bị khóa duyệt, vì dữ liệu đưa vào không ghi tài liệu bị thay thế. Từ lần hai, trường hợp này chỉ kèm lời nhắc cho người duyệt.

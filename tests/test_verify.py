@@ -5,7 +5,7 @@ from datetime import date
 import pytest
 
 from knowledgeguard.models import Chunk, DocStatus, DocVersion, JudgeInput, Label, Verdict
-from knowledgeguard.verify import check, check_label
+from knowledgeguard.verify import caution, check, check_label
 
 SOURCE = Chunk("CS-02", "v1", "Mục 1", "Mục 1. Gửi xe", "Nhân viên được hỗ trợ gửi xe 150.000 đồng/tháng.")
 TARGET = Chunk("ST-01", "v1", "Mục 5", "Mục 5. Gửi xe", "Nhân viên nhận tiền gửi xe 100.000 đồng/tháng.")
@@ -68,12 +68,15 @@ def test_khong_canh_bao_khi_nguon_chua_hieu_luc_hoac_dich_da_het_han(label: Labe
         assert check(Verdict(Label.COMPATIBLE, "Khác thời gian"), bad, LOOKUP) == ()
 
 
-def test_stale_can_bang_chung_thay_the() -> None:
+def test_stale_thieu_bang_chung_thay_the_chi_bi_nhac_khong_bi_khoa() -> None:
     pair = make_pair()
     no_evidence = replace(pair, source_doc=replace(pair.source_doc, supersedes=None))
     old = Chunk("CS-02", "v0", "Mục 1", "Mục 1", "Nhân viên được hỗ trợ gửi xe 100.000 đồng/tháng.")
-    assert len(check(STALE, no_evidence, LOOKUP)) == 1
-    assert check(STALE, replace(no_evidence, superseded=old), LOOKUP) == ()
+    assert check(STALE, no_evidence, LOOKUP) == ()
+    assert "chưa ghi" in (caution(STALE, no_evidence) or "")
+    assert caution(STALE, pair) is None
+    assert caution(STALE, replace(no_evidence, superseded=old)) is None
+    assert caution(Verdict(Label.CONFLICT, "Khác mức"), no_evidence) is None
 
 
 def test_needs_review_can_cau_hoi_va_nguoi_xac_nhan() -> None:

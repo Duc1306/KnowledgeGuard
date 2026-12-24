@@ -26,7 +26,8 @@ SECRET = "được làm tại nhà tối đa 3 ngày/tuần"
 
 @pytest.fixture(autouse=True)
 def no_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "KG_LLM", "KG_LLM_MODEL"):
+    keys = ("ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK", "OPENAI_API_KEY")
+    for name in (*keys, "KG_LLM", "KG_LLM_MODEL"):
         monkeypatch.delenv(name, raising=False)
 
 

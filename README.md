@@ -10,7 +10,7 @@ Bản MVP chạy được trên máy với tài liệu HR tiếng Việt giả l
 
 - Mặc định, bộ luật viết bằng code (`KG_JUDGE=rules`) đưa ra kết luận. Bộ luật không dùng LLM.
 - Trên 12 cặp thật, bộ luật đúng nhãn 2 cặp và bỏ sót 7 trong 9 cặp có vấn đề. Nó đọc được câu tiếng Việt nêu rõ nhóm và con số, không hiểu câu tiếng Anh hoặc câu diễn đạt tự do. Điểm 6/6 trên tập dev không phải độ chính xác thực tế, vì bộ luật được viết khi đã xem tập đó.
-- Phần gọi LLM đã có code và test bằng LLM giả, nhưng chưa chạy với LLM thật.
+- Trên cùng 12 cặp thật, LLM (`gpt-6.2-sol`) đúng nhãn 8 cặp và bỏ sót 1 cặp. Trên tập `dev`, LLM đạt Recall 6/6 và Precision 6/7, rồi 6/6 sau khi sửa prompt theo cặp sai. Chưa đo trên bộ giữ kín mới. Chi tiết nằm trong [ghi chép dữ liệu thật](docs/evidence/REAL-DATA.md) và [bằng chứng nghiệm thu](docs/evidence/MVP.md).
 - Trên tập giữ kín gồm 10 cặp, bộ luật đạt Recall 2/4 và Precision 2/4, thấp hơn tỷ lệ 80% mà PRD đặt cho cả bộ demo.
 - Đáp án của 25 cặp giả lập do AI soạn và đã được người phụ trách duyệt. Đáp án của 12 cặp thật chưa được duyệt.
 
@@ -50,8 +50,8 @@ Dữ liệu nằm trong `knowledgeguard.db`. Git bỏ qua file này.
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `KG_JUDGE` | `rules` | `rules` dùng luật, `llm` dùng LLM và cần khóa của nhà cung cấp ở `KG_LLM` |
-| `KG_LLM` | `anthropic` | `anthropic` cần `ANTHROPIC_API_KEY`. `bedrock` cần `AWS_BEARER_TOKEN_BEDROCK` và `AWS_REGION` |
-| `KG_LLM_MODEL` | `claude-opus-5-6` | Tên model không kèm tiền tố, ví dụ `claude-opus-5-5` |
+| `KG_LLM` | `anthropic` | `openai` cần `OPENAI_API_KEY`. `anthropic` cần `ANTHROPIC_API_KEY`. `bedrock` cần `AWS_BEARER_TOKEN_BEDROCK` và `AWS_REGION` |
+| `KG_LLM_MODEL` | `gpt-6.2-sol` với OpenAI, `claude-opus-5-6` với hai lựa chọn còn lại | Tên model không kèm tiền tố, ví dụ `claude-opus-5-5` |
 | `KG_EMBEDDINGS` | `off` | `on` tìm kết hợp embedding, tải mô hình khoảng 1,1 GB ở lần đầu |
 | `KG_TODAY` | ngày thật | Ngày giả định, dạng `YYYY-MM-DD` |
 | `KG_DB` | `knowledgeguard.db` | Đường dẫn cơ sở dữ liệu |
@@ -59,7 +59,31 @@ Dữ liệu nằm trong `knowledgeguard.db`. Git bỏ qua file này.
 
 Khi có khóa của nhà cung cấp đang chọn, phần kiểm tra chatbot gọi dịch vụ trả phí, kể cả khi `KG_JUDGE=rules`.
 
-Khi dùng Amazon Bedrock:
+### Dùng LLM với khóa OpenAI
+
+1. Chép file mẫu, rồi mở `.env` và điền khóa vào dòng `OPENAI_API_KEY=`. Git bỏ qua file `.env`.
+
+	```powershell
+	Copy-Item .env.example .env
+	notepad .env
+	```
+
+2. Thử trên 12 cặp thật. Lệnh này gọi dịch vụ trả phí và dừng trước khi vượt 1 USD.
+
+	```powershell
+	.venv\Scripts\python scripts\eval_real.py --judge llm
+	```
+
+3. Chạy API với file `.env`. Nếu thiếu `--env-file .env`, API không đọc khóa và dùng bộ luật.
+
+	```powershell
+	.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000 --env-file .env
+	```
+
+Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi. Code yêu cầu OpenAI không lưu câu trả lời, nhưng OpenAI vẫn có thể giữ nhật ký chống lạm dụng tối đa 30 ngày. Chỉ dùng tài liệu giả lập hoặc tài liệu công khai.
+
+### Dùng Amazon Bedrock
+
 
 - Code gọi tuyến `global.`, nên AWS có thể xử lý dữ liệu ở vùng khác với `AWS_REGION`.
 - `claude-opus-5-6` yêu cầu tài khoản AWS bật lưu dữ liệu 30 ngày, trừ khi AWS hoặc Anthropic đã xác nhận miễn. Nếu không muốn bật, đặt `KG_LLM_MODEL=claude-opus-5-5`.

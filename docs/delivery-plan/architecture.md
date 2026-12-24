@@ -55,6 +55,7 @@ Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã
   - LLM phải chép câu làm căn cứ ở mỗi bên. Câu không có trong đoạn thì bị khóa duyệt.
   - Nhãn `CONFLICT` hoặc `STALE` bị khóa duyệt khi hai đoạn ghi giống nhau sau khi quy đổi đơn vị.
   - Nhãn `COMPATIBLE` chuyển thành `NEEDS_REVIEW` khi hai đoạn cùng có con số và bộ luật thấy chúng trái nhau.
+  - Nhãn `STALE` mà kho chưa ghi tài liệu bị thay thế thì không bị khóa. Lý do có thêm lời nhắc để người duyệt tự kiểm tra.
 - **Hệ quả.** LLM không tự quyết định cảnh báo có hợp lệ hay không. Phép so nhãn có cùng giới hạn với bộ luật, nên không bắt được lỗi trong câu tiếng Anh hoặc câu diễn đạt tự do. Câu trích đúng nguyên văn vẫn có thể không chứng minh được kết luận.
 
 ### ADR-003: Next.js gọi API FastAPI

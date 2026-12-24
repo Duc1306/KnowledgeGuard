@@ -963,3 +963,13 @@ def test_exception_read_as_context_keeps_the_compatible_verdict() -> None:
     result = run(store_of(document("P-01", clauses), guide), judge=FakeJudge(answer), doc_id="P-01")
 
     assert "GUIDE" not in {alert.target.doc_id for alert in result.alerts}
+
+
+def test_stale_without_a_recorded_replacement_warns_the_reviewer_but_can_be_approved() -> None:
+    judge = FakeJudge(lambda _: Verdict(Label.STALE, "Mức cũ."))
+    policy = document("P-01", {"Mục 1": REMOTE.format(1)})
+
+    [alert] = run(store_of(policy, faq("FAQ", 2)), judge=judge, doc_id="P-01").alerts
+
+    assert alert.can_approve
+    assert alert.verdict.reason.startswith("Mức cũ.") and "chưa ghi" in alert.verdict.reason

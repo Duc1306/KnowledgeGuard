@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 
 from check_dataset import read_jsonl
+from dotenv import load_dotenv
 
 from knowledgeguard.ingest import parse_dir
 from knowledgeguard.llm_judge import Budget, BudgetExceeded, JudgeError, LLMJudge, client_from_env
@@ -26,6 +27,7 @@ def main() -> int:
     parser.add_argument("--judge", choices=("rules", "llm"), default="rules")
     parser.add_argument("--max-usd", type=float, default=1.0, help="giới hạn chi phí cho cả 12 cặp")
     args = parser.parse_args()
+    load_dotenv(ROOT / ".env")
     budget = Budget(max_calls=30, max_usd=args.max_usd, max_seconds=900)
     try:
         judge = LLMJudge(client_from_env(), budget) if args.judge == "llm" else RulesJudge()

@@ -68,7 +68,9 @@ try {
 	delete env.ANTHROPIC_API_KEY;
 	delete env.ANTHROPIC_AUTH_TOKEN;
 	delete env.AWS_BEARER_TOKEN_BEDROCK;
+	delete env.OPENAI_API_KEY;
 	delete env.KG_LLM;
+	delete env.KG_LLM_MODEL;
 	start("api", python, ["-m", "uvicorn", "knowledgeguard.api:app", "--port", String(API_PORT)], { cwd: ROOT, env });
 	const next = ["--import", "./scripts/no-telemetry.mjs", "node_modules/next/dist/bin/next", "start", "-p", `${WEB_PORT}`];
 	start("web", process.execPath, next, { cwd: join(ROOT, "web"), env: { ...env, KG_API_URL: API } });
