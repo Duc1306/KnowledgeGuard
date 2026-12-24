@@ -10,13 +10,17 @@ import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, RescanResult, ScanResult, Upload } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
+import { EMPTY_META, needsMeta, readMeta, type MetaProblems } from "@/lib/document-meta";
 import { canDecide, canRun } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
+import { MetaFields } from "./meta-fields";
 import { RescanReport, ScanReport } from "./scan-report";
 import styles from "./scan-screen.module.css";
 
 /** `scan` tìm đoạn trái với nguồn chuẩn. `rescan` xem bản đã sửa còn sai không. */
 type Job = "scan" | "rescan";
+/** `add` chỉ thêm tài liệu đang dùng vào kho, chưa đối chiếu gì. */
+type Purpose = Job | "add";
 type Report = { job: "scan"; result: ScanResult } | { job: "rescan"; result: RescanResult };
 
 const RESCAN_PARAM = "kiem-lai";
@@ -34,6 +38,7 @@ export function ScanScreen() {
 	const docId = params.get("doc");
 	const job: Job = params.get("viec") === RESCAN_PARAM ? "rescan" : "scan";
 	const [upload, setUpload] = useState<Upload | null>(null);
+	const [added, setAdded] = useState<{ upload: Upload; count: number } | null>(null);
 
 	const library = useResource(
 		docId === null ? null : `${docId} ${upload?.document.version} ${identity.id}`,
@@ -63,7 +68,14 @@ export function ScanScreen() {
 				<Step title="Tài liệu" ready>
 					{docId === null ? (
 						<UploadForm
+							key={added?.count ?? 0}
+							added={added?.upload ?? null}
 							onUploaded={(uploaded, nextJob) => {
+								if (nextJob === "add") {
+									setAdded({ upload: uploaded, count: (added?.count ?? 0) + 1 });
+									return;
+								}
+								setAdded(null);
 								setUpload(uploaded);
 								const next = new URLSearchParams({ doc: uploaded.document.doc_id });
 								if (nextJob === "rescan") next.set("viec", RESCAN_PARAM);
@@ -111,11 +123,18 @@ function Step({ title, ready, children }: { title: string; ready: boolean; child
 	);
 }
 
-function UploadForm({ onUploaded }: { onUploaded: (upload: Upload, job: Job) => void }) {
+type UploadFormProps = { added: Upload | null; onUploaded: (upload: Upload, purpose: Purpose) => void };
+
+function UploadForm({ added, onUploaded }: UploadFormProps) {
 	const identity = useIdentity();
+	const form = useRef<HTMLFormElement>(null);
 	const file = useRef<HTMLInputElement>(null);
+	const [asksMeta, setAsksMeta] = useState(false);
+	const [draft, setDraft] = useState(EMPTY_META);
+	const [problems, setProblems] = useState<MetaProblems>({});
+	const documents = useResource(identity.id, (signal) => api.documents(identity, signal));
 	const mayConfirm = canDecide(identity);
-	const [picked, setJob] = useState<Job | null>(null);
+	const [picked, setJob] = useState<Purpose | null>(null);
 	const job = picked === "scan" && !mayConfirm ? null : picked;
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -124,18 +143,27 @@ function UploadForm({ onUploaded }: { onUploaded: (upload: Upload, job: Job) => 
 		event.preventDefault();
 		const chosen = file.current?.files?.[0];
 		if (chosen === undefined) {
-			setError("Chưa chọn file. Chọn một file .md.");
+			setError("Chưa chọn file. Chọn một file Word, PDF hoặc Markdown.");
 			file.current?.focus();
 			return;
 		}
 		if (job === null) {
-			setError("Chưa cho biết file này là gì. Chọn một trong hai mục ở trên.");
+			setError("Chưa cho biết file này là gì. Chọn một mục ở trên.");
 			return;
 		}
+		const read = needsMeta(chosen.name) ? readMeta(draft) : null;
+		if (read !== null && "problems" in read) {
+			setProblems(read.problems);
+			setError("Thông tin tài liệu còn thiếu hoặc sai. Xem các ô được đánh dấu.");
+			const [first] = Object.keys(EMPTY_META).filter((field) => field in read.problems);
+			form.current?.querySelector<HTMLInputElement>(`[name="${first}"]`)?.focus();
+			return;
+		}
+		setProblems({});
 		setBusy(true);
 		setError(null);
 		try {
-			onUploaded(await api.uploadDocument(identity, chosen, job === "scan"), job);
+			onUploaded(await api.uploadDocument(identity, chosen, job === "scan", read?.meta ?? null), job);
 		} catch (cause) {
 			setError(`Chưa tải được file lên. ${toApiError(cause).message}`);
 			setBusy(false);
@@ -143,11 +171,22 @@ function UploadForm({ onUploaded }: { onUploaded: (upload: Upload, job: Job) => 
 	};
 
 	return (
-		<form className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+		<form ref={form} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
+			{added === null ? null : <UploadedNote upload={added} />}
 			<label className={styles.file}>
-				<span className={styles.fileLabel}>File Markdown (.md) có phần thông tin đầu trang</span>
-				<input ref={file} type="file" name="file" accept=".md" aria-describedby="upload-error" />
+				<span className={styles.fileLabel}>File Word (.docx), PDF có chữ hoặc Markdown (.md)</span>
+				<input
+					ref={file}
+					type="file"
+					name="file"
+					accept=".docx,.pdf,.md"
+					aria-describedby="upload-error"
+					onChange={(event) => setAsksMeta(needsMeta(event.target.files?.[0]?.name ?? ""))}
+				/>
 			</label>
+			{asksMeta ? (
+				<MetaFields draft={draft} problems={problems} documents={documents.data ?? []} onChange={setDraft} />
+			) : null}
 			<fieldset>
 				<legend>File này là gì?</legend>
 				<label className={styles.choice}>
@@ -166,6 +205,11 @@ function UploadForm({ onUploaded }: { onUploaded: (upload: Upload, job: Job) => 
 					</small>
 				</label>
 				<label className={styles.choice}>
+					<input type="radio" name="job" checked={job === "add"} onChange={() => setJob("add")} />
+					Tài liệu đang dùng
+					<small>Chỉ thêm vào kho, ví dụ sổ tay hoặc câu hỏi thường gặp. Bạn có thể tải tiếp file khác.</small>
+				</label>
+				<label className={styles.choice}>
 					<input type="radio" name="job" checked={job === "rescan"} onChange={() => setJob("rescan")} />
 					Bản đã sửa theo cảnh báo
 					<small>Các cảnh báo đang mở của tài liệu này sẽ được kiểm tra lại.</small>
@@ -178,6 +222,36 @@ function UploadForm({ onUploaded }: { onUploaded: (upload: Upload, job: Job) => 
 				{error}
 			</p>
 		</form>
+	);
+}
+
+function UploadedNote({ upload }: { upload: Upload }) {
+	const { doc_id, version, title } = upload.document;
+	return (
+		<>
+			<p role="status">
+				{UPLOADED[upload.kind]}{" "}
+				<Link href={versionHref(doc_id, version)}>
+					{doc_id} {version}, {title}
+				</Link>
+			</p>
+			<Unread upload={upload} />
+		</>
+	);
+}
+
+/** Báo phần của file gốc mà hệ thống bỏ qua, để người tải lên không tưởng rằng đã đọc hết. */
+function Unread({ upload }: { upload: Upload }) {
+	if (upload.warnings.length === 0) return null;
+	return (
+		<Notice title="Có phần của file chưa được đọc">
+			{upload.warnings.map((warning) => (
+				<p key={warning}>{warning}</p>
+			))}
+			<p>
+				<Link href={versionHref(upload.document.doc_id, upload.document.version)}>Xem các mục đã đọc được</Link>
+			</p>
+		</Notice>
 	);
 }
 
@@ -200,6 +274,7 @@ function ChosenDocument({ document, upload }: { document: DocumentInfo; upload: 
 					{fresh.changed_clauses.length === 0 ? null : ` Điều khoản thay đổi: ${fresh.changed_clauses.join(", ")}.`}
 				</p>
 			)}
+			{fresh === null ? null : <Unread upload={fresh} />}
 			<p>
 				<Link href="/kho/quet">Tải file khác lên</Link>
 			</p>

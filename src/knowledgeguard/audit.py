@@ -217,12 +217,13 @@ class _Sides:
         self._store = store
         self._in_force = in_force
         self._same_text: dict[tuple[str, ...], list[Alert]] = {}
-        self._same_day: dict[tuple[str, str], tuple[Alert, int]] = {}
+        self._known: dict[tuple[str, str], tuple[Alert, int]] = {}
         for alert in store.list_alerts():
             self._same_text.setdefault(text_key(alert.source, alert.target), []).append(alert)
-            if alert.as_of == as_of:
-                key = alert.source.chunk_id, alert.target.chunk_id
-                self._same_day[key] = alert, store.decision_count(alert.alert_id)
+            key = alert.source.chunk_id, alert.target.chunk_id
+            is_undecided = alert.status is AlertStatus.PENDING and key not in self._known
+            if alert.as_of == as_of or is_undecided:
+                self._known[key] = alert, store.decision_count(alert.alert_id)
         self._is_official = cache(store.is_official)
 
     def orient(self, pair: _Pair) -> tuple[Chunk, Chunk]:
@@ -249,7 +250,7 @@ class _Sides:
         return past_exception(self._store, same_text, source, target) is not None
 
     def _status(self, source: Chunk, target: Chunk) -> AlertStatus | None:
-        known = self._same_day.get((source.chunk_id, target.chunk_id))
+        known = self._known.get((source.chunk_id, target.chunk_id))
         return known[0].status if known else None
 
     def _doc(self, chunk: Chunk) -> DocVersion:
@@ -261,7 +262,7 @@ class _Sides:
         Việc này xảy ra khi có người xác nhận nguồn chuẩn sau khi cảnh báo cũ được tạo.
         """
         for item in assessments:
-            known = self._same_day.get((item.target.chunk_id, item.source.chunk_id))
+            known = self._known.get((item.target.chunk_id, item.source.chunk_id))
             if known is None:
                 continue
             alert, decisions = known

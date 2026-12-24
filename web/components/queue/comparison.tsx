@@ -106,7 +106,7 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 				</div>
 			)}
 			<div className={styles.sheets}>
-				<PassageSheet role="Nguồn chuẩn" passage={shown.source} segments={difference.left}>
+				<PassageSheet role={sourceRole(alert)} passage={shown.source} segments={difference.left}>
 					{alert.superseded !== null && shown.source.chunk_id === alert.source.chunk_id ? (
 						<Link href={passageHref(alert.superseded)}>Xem bản bị thay thế: {placeOf(alert.superseded)}</Link>
 					) : null}
@@ -175,10 +175,15 @@ function Top({ alert, opened, title, backHref }: TopProps) {
 	);
 }
 
-function lanesOf({ source, superseded, target }: OpenAlert): Lane[] {
+/** Lượt rà soát vẫn so hai tài liệu khi chưa ai xác nhận bên nào là chuẩn. */
+function sourceRole({ source_official }: Pick<OpenAlert, "source_official">): string {
+	return source_official ? "Nguồn chuẩn" : "Nguồn đối chiếu, chưa ai xác nhận";
+}
+
+function lanesOf({ source, source_official, superseded, target }: OpenAlert): Lane[] {
 	const replaced = superseded === null ? [] : [{ ...superseded, effective_to: endOfReplaced(superseded, source) }];
 	return [
-		{ name: "Nguồn chuẩn", documents: [...replaced, source] },
+		{ name: source_official ? "Nguồn chuẩn" : "Nguồn đối chiếu", documents: [...replaced, source] },
 		{ name: "Đang công bố", documents: [target] },
 	];
 }

@@ -23,7 +23,7 @@ class Settings:
     max_calls: int = 60
     max_usd: float = 1.0
     max_seconds: float = 300.0
-    max_upload_bytes: int = 1_000_000
+    max_upload_bytes: int = 8_000_000  # proxy của Next.js chỉ chuyển tối đa 10 MB
     demo_dir: Path = ROOT / "data" / "docs" / "dev"
     questions: Path = ROOT / "eval" / "chatbot_questions.jsonl"
 

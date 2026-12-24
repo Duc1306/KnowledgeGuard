@@ -32,7 +32,8 @@ const canRead = (role, docId) => !VISIBLE_TO[docId] || VISIBLE_TO[docId].include
 function documentView(version, role) {
 	const info = { ...version, sections: undefined };
 	const versions = store.versions.filter((v) => v.doc_id === info.doc_id).map((v) => v.version);
-	return { ...info, versions, readable: canRead(role, info.doc_id) };
+	const readable = canRead(role, info.doc_id);
+	return { ...info, versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
 }
 
 function passage(version, locator, role) {
@@ -84,6 +85,7 @@ function alertView(alert, role) {
 		proposed_text: hidden || !replace ? null : quote.replace(...replace),
 		can_approve: !hidden && alert.problems.length === 0 && DECIDERS.includes(role),
 		source: view(source),
+		source_official: true,
 		target: view(target),
 		superseded: superseded && view(superseded),
 	};
@@ -237,7 +239,7 @@ function upload(text, role) {
 				"version_conflict",
 				`Kho đã có ${parsed.doc_id} ${parsed.version} với nội dung khác. Tăng số phiên bản trong file rồi tải lại.`,
 			);
-		return { document: documentView(same, role), kind: "unchanged", changed_clauses: [] };
+		return { document: documentView(same, role), kind: "unchanged", changed_clauses: [], warnings: [] };
 	}
 	const base = quotes(previous ?? latest(parsed.supersedes));
 	store.versions.push(parsed);
@@ -245,6 +247,7 @@ function upload(text, role) {
 		document: documentView(parsed, role),
 		kind: previous ? "new_version" : "new",
 		changed_clauses: parsed.sections.filter((s) => base.get(s.locator) !== s.quote).map((s) => s.locator),
+		warnings: [],
 	};
 }
 
@@ -330,6 +333,33 @@ async function readBody(request) {
 	return body.length > 0 ? JSON.parse(body.toString()) : {};
 }
 
+function overview() {
+	const LABELS = ["CONFLICT", "STALE", "NEEDS_REVIEW"];
+	const open = store.alerts.filter((a) => ["pending", "approved", "verifying"].includes(a.status));
+	const late = (alerts) => alerts.filter((a) => a.due_on < TODAY).length;
+	const labels = (alerts) => Object.fromEntries(LABELS.map((l) => [l, alerts.filter((a) => a.label === l).length]));
+	const byOwner = Object.entries(Object.groupBy(open, (a) => a.assignee));
+	return {
+		today: TODAY,
+		documents: new Set(store.versions.map((v) => v.doc_id)).size,
+		unfinished: open.length,
+		overdue: late(open),
+		labels: labels(open),
+		statuses: Object.fromEntries(
+			["pending", "approved", "exception", "verifying", "resolved"].map((s) => [
+				s,
+				store.alerts.filter((a) => a.status === s).length,
+			]),
+		),
+		owners: byOwner.map(([assignee, alerts]) => ({
+			assignee,
+			next_due: alerts.map((a) => a.due_on).toSorted()[0],
+			labels: labels(alerts),
+			overdue: late(alerts),
+		})),
+	};
+}
+
 async function handle(request) {
 	const url = new URL(request.url, "http://mock");
 	const path = url.pathname
@@ -379,6 +409,8 @@ async function handle(request) {
 				.toSorted((a, b) => a.due_on.localeCompare(b.due_on))
 				.map((a) => alertView(a, role));
 		}
+		case "GET overview":
+			return overview();
 		case "GET alerts/x":
 			return alertView(findAlert(id), role);
 		case "POST alerts/x/evaluate":

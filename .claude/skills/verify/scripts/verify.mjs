@@ -17,7 +17,7 @@ process.env.WEB_URL = `http://localhost:${WEB_PORT}`;
 const { call, launch, UPDATES, WEB } = await import(new URL("../../../../web/scripts/browser.mjs", import.meta.url));
 
 const windows = process.platform === "win32";
-const python = join(ROOT, ".venv", windows ? "Scripts/python.exe" : "bin/python");
+const python = process.env.KG_PYTHON ?? join(ROOT, ".venv", windows ? "Scripts/python.exe" : "bin/python");
 const scratch = mkdtempSync(join(tmpdir(), "kg-verify-"));
 const started = [];
 const log = [];
@@ -128,11 +128,34 @@ try {
 	await call("/documents", restricted);
 	step("Tải lên bản FAQ-HN chỉ dành cho HR");
 
+	const wordFile = join(ROOT, "tests/fixtures/quy-che-word.docx");
+	await upload(wordFile, /Tài liệu đang dùng/);
+	await see("Nhập mã tài liệu, ví dụ HR-05.");
+	step("Thiếu thông tin tài liệu thì biểu mẫu báo đúng ô");
+	await page.goto(`${WEB}/kho/quet`);
+	await page.locator("input[type=file]").setInputFiles(wordFile);
+	await page.getByLabel(/Tài liệu đang dùng/).check();
+	await page.getByLabel("Mã tài liệu", { exact: true }).fill("QC-LH");
+	await page.getByLabel("Tên tài liệu").fill("Quy chế làm việc linh hoạt");
+	await page.getByLabel("Người phụ trách").fill("Hành chính Hà Nội");
+	await page.getByLabel("Có hiệu lực từ ngày").fill("01/01/2026");
+	for (const reader of ["HR", "Chủ tài liệu", "Nhóm Dữ liệu & AI", "Nhân viên"])
+		await page.getByRole("checkbox", { name: reader }).check();
+	await shot("thong-tin-file-word");
+	await click("button", "Tải tài liệu lên");
+	await see("Có phần của file chưa được đọc");
+	await shot("da-tai-file-word");
+	await page.getByRole("link", { name: "Xem các mục đã đọc được" }).click();
+	await see("300.000 đồng/ngày");
+	await shot("noi-dung-file-word");
+	step("Tải file Word thật lên, nhập thông tin và đọc được bảng, số mục tự động");
+
 	await upload(join(UPDATES, "HR-02.md"), /Nguồn chuẩn đã được ban hành/);
 	await see("Đã thêm");
 	await page.getByLabel("Đối chiếu vào ngày").fill("04/01/2027");
 	await click("button", "Quét kho theo HR-02");
 	await page.getByRole("heading", { name: /^(Cần xem lại|Chưa quét được)$/ }).waitFor({ timeout: 10_000 });
+	await page.getByRole("link", { name: /QC-LH/ }).first().waitFor();
 	await shot("ket-qua-quet");
 	step("Tải HR-02 lên và quét cho ngày 04/01/2027");
 
@@ -181,6 +204,14 @@ try {
 	await shot("da-duyet");
 	step("Duyệt và tải bản nháp: ghi 1 ngày/tuần, bản v4, hiệu lực từ 01/01/2027");
 
+	await page.goto(`${WEB}/tong-quan`);
+	await see(/cảnh báo chưa xử lý xong/);
+	const [report] = await Promise.all([page.waitForEvent("download"), click("button", "Tải báo cáo Word")]);
+	await report.saveAs(join(OUT, "bao-cao.docx"));
+	assert.equal(readFileSync(join(OUT, "bao-cao.docx")).subarray(0, 2).toString(), "PK", "Báo cáo không phải file Word");
+	await shot("tong-quan");
+	step("Màn hình Tổng quan và tải báo cáo Word");
+
 	await upload(draft, /Bản đã sửa theo cảnh báo/);
 	await see("Đã thêm phiên bản mới vào kho.");
 	await click("button", "Kiểm tra lại cảnh báo của HB-04");
@@ -193,6 +224,19 @@ try {
 	await page.waitForFunction(() => (document.body.innerText.match(/Chạy lúc/g) ?? []).length === 2);
 	await shot("chatbot");
 	step("Chạy bộ câu hỏi chatbot sau khi sửa");
+
+	await page.goto(`${WEB}/kho`);
+	await click("link", "Rà soát toàn kho");
+	await click("button", "Rà soát toàn kho");
+	await see(/Đã đối chiếu \d+ cặp đoạn liên quan/);
+	await shot("ra-soat");
+	const unconfirmed = JSON.parse(await (await fetch(`${WEB}/api/alerts?status=pending`, { headers: { "X-KG-User": "hr", "X-KG-Role": "hr" } })).text())
+		.find((alert) => !alert.source_official);
+	assert.ok(unconfirmed, "Rà soát không tạo cảnh báo nào từ nguồn chưa xác nhận");
+	await page.goto(`${WEB}/?alert=${unconfirmed.alert_id}`);
+	await see("Nguồn đối chiếu, chưa ai xác nhận");
+	await shot("nguon-chua-xac-nhan");
+	step("Rà soát toàn kho, cảnh báo nói rõ khi chưa ai xác nhận nguồn chuẩn");
 
 	assert.deepEqual(crashes, [], "Trang có lỗi JavaScript");
 	step("Đạt. Không có lỗi JavaScript và không trang nào tràn ngang");

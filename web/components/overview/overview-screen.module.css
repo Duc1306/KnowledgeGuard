@@ -1,0 +1,87 @@
+.overview {
+	display: grid;
+	gap: 1.75rem;
+	max-width: 68rem;
+}
+
+.sentence {
+	max-width: 44rem;
+	font-size: 1.125rem;
+}
+
+.section {
+	display: grid;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	text-align: left;
+}
+
+.table th,
+.table td {
+	padding: 0.6rem 1.25rem 0.6rem 0;
+	vertical-align: baseline;
+}
+
+.table thead th {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.table tbody tr {
+	border-top: 1px solid var(--desk-deep);
+}
+
+.table tbody th {
+	font-weight: 650;
+}
+
+.table td[data-late="true"] {
+	color: var(--stamp);
+	font-weight: 650;
+}
+
+.narrowLabel {
+	display: none;
+}
+
+.statuses {
+	display: grid;
+	gap: 0.35rem;
+}
+
+.soft {
+	max-width: 44rem;
+	color: var(--ink-soft);
+}
+
+@media (max-width: 760px) {
+	.table thead {
+		display: none;
+	}
+
+	.table tbody tr {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1rem;
+		padding: 0.7rem 0;
+	}
+
+	.table tbody th {
+		width: 100%;
+		padding: 0;
+	}
+
+	.table tbody td {
+		padding: 0;
+	}
+
+	.narrowLabel {
+		display: inline;
+	}
+}

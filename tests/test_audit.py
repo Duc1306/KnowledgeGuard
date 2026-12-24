@@ -205,6 +205,38 @@ def test_confirming_a_source_later_replaces_the_undecided_alert() -> None:
     assert [alert.alert_id for alert in open_alerts(store)] == [after.alert_id]
 
 
+def test_next_week_run_updates_the_undecided_alert_and_keeps_its_deadline() -> None:
+    store = store_of(parking("A", 2), parking("B", 3))
+    [first] = run(store).alerts
+
+    [second] = run(store, day=date(2027, 1, 11)).alerts
+
+    assert second.alert_id == first.alert_id
+    assert (second.as_of, second.due_on) == (date(2027, 1, 11), first.due_on)
+    assert len(store.list_alerts()) == 1
+
+
+def test_trying_a_future_date_first_does_not_postpone_the_deadline() -> None:
+    store = store_of(parking("A", 2), parking("B", 3))
+    run(store, day=date(2027, 3, 1))
+
+    [today] = run(store).alerts
+
+    assert (today.as_of, today.due_on) == (DAY, date(2027, 1, 11))
+    assert len(store.list_alerts()) == 1
+
+
+def test_source_confirmed_before_the_next_run_replaces_the_older_alert() -> None:
+    store = store_of(parking("A", 2), parking("B", 3))
+    run(store)
+    store.confirm_authority("B", "v1")
+
+    [after] = run(store, day=date(2027, 1, 11)).alerts
+
+    assert after.source.doc_id == "B"
+    assert open_alerts(store) == [after]
+
+
 @pytest.mark.parametrize("decision", [AlertStatus.APPROVED, AlertStatus.VERIFYING])
 def test_decided_alert_keeps_its_direction_after_a_source_is_confirmed(decision: AlertStatus) -> None:
     store = store_of(parking("A", 2), parking("B", 3))
@@ -287,6 +319,19 @@ def test_failed_pair_is_shown_locked_and_settled_by_the_next_run() -> None:
     assert failed.pairs == 0
     assert run(store).alerts == ()
     assert open_alerts(store) == []
+
+
+def test_failed_run_does_not_overwrite_an_alert_that_has_a_conclusion() -> None:
+    store = store_of(parking("A", 2), parking("B", 3))
+    [before] = run(store).alerts
+
+    def broken(_: JudgeInput) -> Verdict:
+        raise JudgeError("mất kết nối")
+
+    [after] = run(store, FakeJudge(broken), day=date(2027, 1, 11)).alerts
+
+    assert after == before
+    assert store.list_alerts() == [before]
 
 
 def test_judge_that_keeps_failing_is_stopped_and_the_rest_is_listed(dev: Store) -> None:
@@ -382,6 +427,15 @@ def test_unchecked_pairs_hide_the_restricted_side(tmp_path: Path) -> None:
     assert any("của P" in item["reason"] for item in unchecked)
     assert not any("RIENG" in item["reason"] for item in unchecked)
     assert "Chế độ riêng" not in response.text
+
+
+def test_alert_says_whether_its_source_was_confirmed(client: TestClient) -> None:
+    assert {alert["source_official"] for alert in post(client).json()["alerts"]} == {False}
+
+    client.app.state.service.store.confirm_authority("B", "v1")
+
+    confirmed = {a["source"]["doc_id"]: a["source_official"] for a in post(client).json()["alerts"]}
+    assert confirmed == {"B": True, "A": False}
 
 
 def test_staff_may_not_start_an_audit(client: TestClient) -> None:

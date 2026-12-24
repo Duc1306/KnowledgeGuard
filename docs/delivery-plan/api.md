@@ -20,10 +20,12 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /health` | | `{status, judge, retrieval, llm_configured, today}` |
 | `GET /documents` | | `Document[]` |
 | `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
-| `POST /documents` | multipart `file`, `authoritative` (`true` hoặc `false`) | `{document, kind, changed_clauses}`; `kind` là `new`, `new_version` hoặc `unchanged` |
+| `POST /documents` | multipart `file` (`.md`, `.docx`, `.pdf`, tối đa 8 MB), `authoritative` (`true` hoặc `false`), `meta` (JSON `DocumentMeta`, bắt buộc với `.docx` và `.pdf`, không được có với `.md`) | `{document, kind, changed_clauses, warnings}`; `kind` là `new`, `new_version` hoặc `unchanged`; `warnings` là các phần của file gốc không đọc được |
 | `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
 | `POST /audits` | `{as_of}` | `AuditResult` |
 | `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
+| `GET /overview` | | `{today, documents, unfinished, overdue, labels, statuses, owners}`; cảnh báo chưa xử lý xong gồm `pending`, `verifying` và `approved` |
+| `GET /report` | | file Word tổng hợp cảnh báo; dành cho `hr`, `doc_owner`, `ai_team` |
 | `GET /alerts/{alert_id}` | | `Alert` |
 | `POST /alerts/{alert_id}/evaluate` | `{as_of}` | `Evaluation`, không lưu |
 | `POST /alerts/{alert_id}/decisions` | `{decision, note}` | `Alert` |
@@ -36,6 +38,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 ## Kiểu dữ liệu
 
 ```ts
+type Role = "hr" | "doc_owner" | "ai_team" | "staff";
 type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
 type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
 
@@ -44,6 +47,13 @@ type Document = {
 	status: "published" | "archived";
 	effective_from: string; effective_to: string | null; supersedes: string | null;
 	versions: string[]; readable: boolean;
+	visible_to: Role[] | null; // null khi vai trò không được xem tài liệu
+};
+
+// Thông tin nhập tay cho Word và PDF. File .md tự ghi các trường này ở đầu trang.
+type DocumentMeta = {
+	doc_id: string; version: string; title: string; owner: string;
+	effective_from: string; effective_to: string | null; supersedes: string; visible_to: Role[];
 };
 
 // Đoạn mà vai trò không được xem: quote là null và chỉ chunk_id, doc_id, owner có giá trị.
@@ -62,7 +72,7 @@ type Alert = {
 	hidden: boolean;
 	reason: string | null; question: string | null; ask: string | null; proposed_text: string | null;
 	problems: string[]; can_approve: boolean;
-	source: Passage; target: Passage; superseded: Passage | null;
+	source: Passage; source_official: boolean; target: Passage; superseded: Passage | null;
 	decisions: Decision[];
 };
 
@@ -95,11 +105,15 @@ type ChatRun = { run_id: string; stage: "before" | "after"; as_of: string; model
 
 `hidden` là `true` khi vai trò không được xem một trong hai nguồn điều khoản cũ mà nguồn thay thế, hoặc phiên bản chính sách đã bỏ điều khoản đó. Khi đó `reason`, `question`, `ask` và `proposed_text` đều là `null`, và cả hai đoạn được trả về như đoạn bị ẩn. `compatible`, `upcoming` và `unchecked` theo cùng quy tắc, `reason` được thay bằng câu báo bị ẩn.
 
+File Word được chia theo tiêu đề và theo các dòng "Điều", "Mục", "Chương" gõ tay. Số thứ tự tự động của Word được tính lại để vị trí trùng với số người dùng thấy. File không có tiêu đề nào thì mỗi đoạn là một vị trí. Mỗi dòng của bảng thành một dòng chữ. File còn thay đổi chưa chốt trong Track Changes bị từ chối. Mỗi trang PDF là một vị trí.
+
 `unchecked` liệt kê điều khoản không được quét và đoạn liên quan chưa được đối chiếu, kèm lý do. Giao diện phải hiện danh sách này, vì "không có cảnh báo" không có nghĩa là đã kiểm tra hết.
 
 Lượt quét dùng phiên bản áp dụng vào `as_of` và các phiên bản sẽ áp dụng sau đó. Phiên bản có ngày hiệu lực muộn nhất được áp dụng, thứ tự tải lên chỉ dùng khi trùng ngày. Tài liệu bị thay thế không còn áp dụng, trừ khi tài liệu thay thế nó đã bị rút lại, tức là lưu trữ mà không ghi ngày kết thúc và không có bản nối tiếp. Mỗi điều khoản được đối chiếu với tối đa 50 đoạn.
 
 Khi người dùng đã đánh dấu ngoại lệ cho đúng hai đoạn văn đó, lượt quét sau giữ trạng thái `exception` và chép lại quyết định cũ vào `decisions`. Việc này áp dụng cho ngày đối chiếu khác và cho phiên bản mới còn giữ nguyên văn và tên mục, vì tên mục có thể nêu phạm vi. Quyết định đồng ý không được chép.
+
+Cảnh báo chưa ai quyết định thì không tạo thêm bản thứ hai khi đối chiếu lại vào ngày khác. Lượt sau cập nhật `as_of` và kết luận của chính cảnh báo đó, và giữ `due_on` sớm hơn. Khi bộ đối chiếu gặp lỗi, kết luận đã có được giữ nguyên.
 
 `POST /audits` rà soát toàn kho mà không cần có gì thay đổi. Nó đối chiếu mọi điều khoản đặt ra quy định trong các tài liệu áp dụng vào `as_of` với đoạn liên quan ở tài liệu khác. Đoạn liên quan là 5 đoạn đứng đầu khi truy xuất, cộng mọi đoạn có ít nhất một nửa số từ của điều khoản, tối đa 50 đoạn mỗi điều khoản. Mỗi cặp đoạn được đối chiếu nhiều nhất một lần, cặp dễ trái nhau được đối chiếu trước.
 

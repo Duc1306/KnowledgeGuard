@@ -1,13 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Decision } from "../lib/contract.ts";
-import { exceptionNote } from "../lib/wording.ts";
+import { exceptionNote, overviewSentence } from "../lib/wording.ts";
 
 const by = (decided_by: string, decision: Decision["decision"], note: string): Decision => ({
 	decision,
 	decided_by,
 	decided_at: "2027-01-05T02:00:00Z",
 	note,
+});
+
+test("câu tóm tắt nêu số quá hạn, kể cả khi bằng 0", () => {
+	assert.match(overviewSentence({ documents: 3, unfinished: 2, overdue: 0 }), /Còn 2 .* chưa có cảnh báo nào quá hạn\.$/);
+	assert.match(overviewSentence({ documents: 3, unfinished: 2, overdue: 1 }), /1 cảnh báo đã quá hạn\.$/);
+	assert.match(overviewSentence({ documents: 3, unfinished: 0, overdue: 0 }), /Không còn cảnh báo nào/);
 });
 
 test("ngoại lệ nêu người quyết định gần nhất và lý do", () => {

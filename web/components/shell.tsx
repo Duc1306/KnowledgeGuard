@@ -9,6 +9,7 @@ import styles from "./shell.module.css";
 
 const PAGES = [
 	{ href: "/", name: "Hàng chờ" },
+	{ href: "/tong-quan", name: "Tổng quan" },
 	{ href: "/kho", name: "Kho tài liệu" },
 	{ href: "/chatbot", name: "Kiểm tra chatbot" },
 ];

@@ -7,7 +7,7 @@ import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
-from functools import cached_property
+from functools import cache, cached_property
 
 from knowledgeguard import verify
 from knowledgeguard.diff import align_clauses, title_of
@@ -539,6 +539,8 @@ class Assessor:
         if verdict.proposed_text is None:
             return verdict
         if not self._store.is_authoritative(pair.source.doc_id, pair.source.version):
+            if not self._has_official_side(pair):
+                return replace(verdict, proposed_text=None)  # `_unconfirmed_note` đã nêu lý do
             note = "Chưa có người xác nhận nguồn chuẩn nên không đề xuất nội dung thay thế."
             return replace(verdict, proposed_text=None, reason=f"{verdict.reason} {note}")
         if verdict.label is Label.CONFLICT and is_policy(self._store, pair.target_doc):
@@ -704,8 +706,8 @@ def _failed_verdict(pair: JudgeInput) -> Verdict:
 def _unconfirmed_note(source: Chunk) -> str:
     """Bộ đối chiếu luôn gọi một bên là nguồn chuẩn, nên phải nói rõ khi chưa ai xác nhận bên đó."""
     return (
-        "Chưa ai xác nhận bên nào là nguồn chuẩn nên chưa biết đoạn nào đúng."
-        f" Phần giải thích trên tạm coi {source.locator} của {source.doc_id} là nguồn chuẩn."
+        "Chưa ai xác nhận bên nào là nguồn chuẩn nên chưa biết đoạn nào đúng và chưa có câu thay thế."
+        f" Phần trên tạm coi {source.locator} của {source.doc_id} là nguồn chuẩn."
     )
 
 
@@ -715,19 +717,35 @@ def _default_question(pair: JudgeInput) -> str:
 
 
 def save_alerts(store: Store, judge: Judge, assessments: Iterable[Assessment]) -> list[Alert]:
-    """Lưu cảnh báo và trả về bản đang có trong kho, gồm cả trạng thái đã duyệt trước đó."""
+    """Lưu cảnh báo và trả về bản đang có trong kho, gồm cả trạng thái đã duyệt trước đó.
+
+    Cảnh báo chưa ai quyết định về đúng hai đoạn này được cập nhật, dù nó được tạo ở ngày đối chiếu khác.
+    """
     saved: list[Alert] = []
     known: dict[tuple[str, ...], list[Alert]] = {}
+    undecided: dict[tuple[str, str], Alert] = {}
     for alert in store.list_alerts():
         known.setdefault(text_key(alert.source, alert.target), []).append(alert)
+        if alert.status is AlertStatus.PENDING:
+            undecided.setdefault((alert.source.chunk_id, alert.target.chunk_id), alert)
     for item in assessments:
         alert_id = _alert_id(item.source, item.target, item.as_of)
+        stored = store.get_alert(alert_id)
+        if stored is None or stored.status is AlertStatus.RESOLVED:
+            stored = undecided.get((item.source.chunk_id, item.target.chunk_id), stored)
+        waiting = stored if stored and stored.status is AlertStatus.PENDING else None
         if not item.is_alert:
-            stored = store.get_alert(alert_id)
-            if stored and stored.status is AlertStatus.PENDING and has_failed(stored.problems):
-                store.resolve_alert(stored, store.decision_count(alert_id))
+            if waiting and has_failed(waiting.problems):
+                store.resolve_alert(waiting, store.decision_count(waiting.alert_id))
             continue
-        store.save_alert(_new_alert(store, judge, alert_id, item))
+        new = _new_alert(store, judge, alert_id, item)
+        if waiting:
+            if has_failed(new.problems) and not has_failed(waiting.problems):
+                saved.append(waiting)  # bộ đối chiếu gặp lỗi thì giữ kết luận đã có
+                continue
+            alert_id = waiting.alert_id
+            new = replace(new, alert_id=alert_id, due_on=min(new.due_on, waiting.due_on))
+        store.save_alert(new)
         same_text = known.get(text_key(item.source, item.target), [])
         if exception := past_exception(store, same_text, item.source, item.target):
             store.carry_exception(exception, alert_id)
@@ -835,6 +853,7 @@ class Lineage:
         self._store = store
         self._transitions: dict[DocVersion, tuple[Rule, ...]] = {}
         self._sources: dict[Chunk, list[Rule]] = {}
+        self.is_official = cache(store.is_official)
 
     def transitions(self, doc: DocVersion) -> tuple[Rule, ...]:
         """So `doc` với từng bản đứng ngay trước nó. Bản đầu tiên có mọi điều khoản là mới."""

@@ -43,6 +43,7 @@ const raw = {
 	can_approve: true,
 	source: visible,
 	target: visible,
+	source_official: true,
 	superseded: null,
 	decisions: [],
 };

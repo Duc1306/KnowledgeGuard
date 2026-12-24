@@ -19,6 +19,7 @@ const label = oneOf("CONFLICT", "STALE", "COMPATIBLE", "NEEDS_REVIEW");
 const alertStatus = oneOf("pending", "approved", "exception", "verifying", "resolved");
 const decisionKind = oneOf("approve", "exception", "verify");
 const stage = oneOf("before", "after");
+const role = oneOf("hr", "doc_owner", "ai_team", "staff");
 
 export type Label = Decoded<typeof label>;
 export type AlertStatus = Decoded<typeof alertStatus>;
@@ -44,6 +45,8 @@ export const documentInfo = object({
 	effective_to: nullable(isoDate),
 	supersedes: nullable(string),
 	versions: array(string),
+	/** `null` khi vai đang chọn không được xem tài liệu. */
+	visible_to: nullable(array(role)),
 	readable: boolean,
 });
 export type DocumentInfo = Decoded<typeof documentInfo>;
@@ -84,6 +87,8 @@ export const upload = object({
 	document: documentInfo,
 	kind: oneOf("new", "new_version", "unchanged"),
 	changed_clauses: array(string),
+	/** Phần của file gốc mà hệ thống không đọc được. */
+	warnings: array(string),
 });
 export type Upload = Decoded<typeof upload>;
 
@@ -112,6 +117,8 @@ const rawAlert = object({
 	problems: array(string),
 	can_approve: boolean,
 	source: passage,
+	/** Đã có người xác nhận tài liệu ở `source` là nguồn chuẩn. */
+	source_official: boolean,
 	target: passage,
 	superseded: nullable(passage),
 	decisions: array(decision),
@@ -197,6 +204,19 @@ export const auditResult = object({
 	skipped: array(object({ document: documentInfo, reason: string })),
 });
 export type AuditResult = Decoded<typeof auditResult>;
+
+const count = object({ CONFLICT: number, STALE: number, NEEDS_REVIEW: number });
+/** Cảnh báo chưa xử lý xong, gồm cả cảnh báo đã đồng ý sửa nhưng chưa có bản sửa. */
+export const overview = object({
+	today: isoDate,
+	documents: number,
+	unfinished: number,
+	overdue: number,
+	labels: count,
+	statuses: object({ pending: number, approved: number, exception: number, verifying: number, resolved: number }),
+	owners: array(object({ assignee: string, next_due: isoDate, labels: count, overdue: number })),
+});
+export type Overview = Decoded<typeof overview>;
 
 export const rescanResult = object({ resolved: alerts, remaining: alerts });
 export type RescanResult = Decoded<typeof rescanResult>;

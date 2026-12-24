@@ -49,7 +49,9 @@ export function QueueList({ alerts, selectedId, hrefOf }: QueueListProps) {
 									<Verdict label={alert.label} />
 									{alert.hidden ? null : <span className={styles.detail}>{alert.target.title}</span>}
 									{repeated.has(placeOf(alert.target)) ? (
-										<span className={styles.detail}>Đối chiếu ngày {formatDate(alert.as_of)}</span>
+										<span className={styles.detail}>
+											So với {placeOf(alert.source)}, ngày {formatDate(alert.as_of)}
+										</span>
 									) : null}
 									<span className={styles.detail}>
 										{alert.hidden ? "Bị ẩn với vai này" : STATUSES[alert.status]}, giao cho {alert.assignee}
@@ -64,7 +66,7 @@ export function QueueList({ alerts, selectedId, hrefOf }: QueueListProps) {
 	);
 }
 
-/** Quét ở ngày khác tạo cảnh báo mới cho cùng một đoạn, nên các dòng đó cần thêm ngày để phân biệt. */
+/** Một đoạn có thể trái với nhiều nguồn hoặc ở nhiều ngày, nên các dòng đó cần thêm chi tiết để phân biệt. */
 function repeatedPlaces(alerts: readonly Alert[]): Set<string> {
 	const places = alerts.map((alert) => placeOf(alert.target));
 	return new Set(places.filter((place, index) => places.indexOf(place) !== index));

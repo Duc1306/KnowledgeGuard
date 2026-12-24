@@ -2,6 +2,7 @@ import * as contract from "./contract.ts";
 import type { AlertStatus, DecisionKind, Label, Stage } from "./contract.ts";
 import type { IsoDate } from "./dates.ts";
 import { DecodeError, type Decoder } from "./decode.ts";
+import type { DocumentMeta } from "./document-meta.ts";
 import type { Identity } from "./identity.ts";
 
 /** Lỗi đã có câu chữ cho người dùng. `code` lấy từ hợp đồng API, cộng ba mã của phía trình duyệt. */
@@ -85,10 +86,11 @@ export const api = {
 	documentVersion: (who: Identity, docId: string, version: string, signal?: AbortSignal) =>
 		read(who, `/documents/${segment(docId)}/versions/${segment(version)}`, contract.documentVersion, { signal }),
 
-	uploadDocument: (who: Identity, file: File, authoritative: boolean) => {
+	uploadDocument: (who: Identity, file: File, authoritative: boolean, meta: DocumentMeta | null) => {
 		const body = new FormData();
 		body.set("file", file);
 		body.set("authoritative", String(authoritative));
+		if (meta !== null) body.set("meta", JSON.stringify(meta));
 		return read(who, "/documents", contract.upload, { method: "POST", body });
 	},
 
@@ -107,6 +109,10 @@ export const api = {
 		if (filter.label !== null) query.set("label", filter.label);
 		return read(who, `/alerts?${query}`, contract.alerts, { signal });
 	},
+
+	overview: (who: Identity, signal?: AbortSignal) => read(who, "/overview", contract.overview, { signal }),
+
+	report: async (who: Identity) => (await send(who, "/report", {})).blob(),
 
 	alert: (who: Identity, alertId: string, signal?: AbortSignal) =>
 		read(who, `/alerts/${segment(alertId)}`, contract.alert, { signal }),
