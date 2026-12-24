@@ -21,7 +21,10 @@ export function LibraryScreen() {
 			<div className={styles.top}>
 				<h1>Kho tài liệu</h1>
 				{canRun(identity) ? (
-					<Link href="/kho/quet">Tải tài liệu lên và quét</Link>
+					<>
+						<Link href="/kho/quet">Tải tài liệu lên và quét</Link>
+						<Link href="/kho/ra-soat">Rà soát toàn kho</Link>
+					</>
 				) : (
 					<p className={styles.soft}>
 						Vai đang chọn chỉ được xem. Chọn vai HR, chủ tài liệu hoặc nhóm AI ở đầu trang để tải lên, quét hoặc nạp

@@ -1,0 +1,38 @@
+import type { AuditResult, Passage, UncheckedPassage } from "./contract.ts";
+import { formatDate } from "./dates.ts";
+
+/** Lượt rà soát dừng sớm thì không được nói là không có gì trái nhau. */
+export function auditSummaryOf(
+	{
+		as_of,
+		documents,
+		pairs,
+		related_pairs,
+	}: Pick<AuditResult, "as_of" | "documents" | "pairs" | "related_pairs">,
+	open: number,
+): string {
+	const date = formatDate(as_of);
+	if (related_pairs === 0) {
+		return `Vào ngày ${date}, kho có ${documents} tài liệu đang áp dụng nhưng không có hai đoạn nào liên quan để đối chiếu.`;
+	}
+	const isComplete = pairs === related_pairs;
+	const compared = isComplete
+		? `Đã đối chiếu ${pairs} cặp đoạn liên quan trong ${documents} tài liệu đang áp dụng.`
+		: `Mới đối chiếu được ${pairs} trong ${related_pairs} cặp đoạn liên quan, nên kết quả chưa đầy đủ.`;
+	if (open > 0) return `Vào ngày ${date}, có ${open} cặp đoạn cần xem lại. ${compared}`;
+	return isComplete
+		? `Vào ngày ${date}, không thấy cặp đoạn nào trái nhau. ${compared}`
+		: `Chưa thể kết luận cho ngày ${date}. ${compared}`;
+}
+
+/** Một đoạn có thể chưa được đối chiếu với nhiều đoạn khác. Gộp lại để mỗi đoạn chỉ hiện một lần. */
+export function reasonsByPassage(items: readonly UncheckedPassage[]): UncheckedPassage[] {
+	const groups = new Map<string, { passage: Passage; reasons: Set<string> }>();
+	for (const { passage, reason } of items) {
+		const key = passage.quote === null ? passage.doc_id : passage.chunk_id;
+		const group = groups.get(key) ?? { passage, reasons: new Set() };
+		group.reasons.add(reason);
+		groups.set(key, group);
+	}
+	return Array.from(groups.values(), ({ passage, reasons }) => ({ passage, reason: [...reasons].join(" ") }));
+}

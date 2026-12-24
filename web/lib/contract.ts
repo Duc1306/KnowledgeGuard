@@ -165,6 +165,7 @@ const keptPair = object({ source: passage, target: passage, reason: string });
 
 /** Điều khoản không được quét, hoặc đoạn liên quan chưa được đối chiếu. */
 const uncheckedPassage = object({ passage, reason: string });
+export type UncheckedPassage = Decoded<typeof uncheckedPassage>;
 
 export const scanResult = object({
 	doc_id: string,
@@ -178,6 +179,24 @@ export const scanResult = object({
 	unchecked: array(uncheckedPassage),
 });
 export type ScanResult = Decoded<typeof scanResult>;
+
+export const auditResult = object({
+	as_of: isoDate,
+	judge: string,
+	duration_ms: number,
+	cost_usd: nullable(number),
+	documents: number,
+	clauses: number,
+	/** Số cặp đã có kết luận. Nhỏ hơn `related_pairs` khi lượt rà soát dừng sớm hoặc có cặp gặp lỗi. */
+	pairs: number,
+	related_pairs: number,
+	alerts,
+	compatible: array(keptPair),
+	unchecked: array(uncheckedPassage),
+	/** Tài liệu không áp dụng vào ngày đối chiếu. */
+	skipped: array(object({ document: documentInfo, reason: string })),
+});
+export type AuditResult = Decoded<typeof auditResult>;
 
 export const rescanResult = object({ resolved: alerts, remaining: alerts });
 export type RescanResult = Decoded<typeof rescanResult>;

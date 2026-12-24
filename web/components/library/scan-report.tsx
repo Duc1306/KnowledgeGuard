@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Verdict } from "@/components/verdict";
-import type { Alert, Passage, RescanResult, ScanResult } from "@/lib/contract";
+import { auditSummaryOf, reasonsByPassage } from "@/lib/audit-summary";
+import type { Alert, AuditResult, Passage, RescanResult, ScanResult } from "@/lib/contract";
 import { summaryOf } from "@/lib/scan-summary";
 import { exceptionNote, passageHref, placeOf } from "@/lib/wording";
 import styles from "./scan-report.module.css";
@@ -8,23 +9,23 @@ import styles from "./scan-report.module.css";
 const seconds = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
 const usd = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
 
+// Quét lại vẫn trả về đoạn đã được chấp nhận là ngoại lệ. Đoạn đó không cần xem lại lần nữa.
+function splitAlerts(alerts: readonly Alert[]) {
+	return {
+		exceptions: alerts.filter((alert) => alert.status === "exception"),
+		open: alerts.filter((alert) => alert.status !== "exception"),
+	};
+}
+
 export function ScanReport({ result }: { result: ScanResult }) {
-	// Quét lại vẫn trả về đoạn đã được chấp nhận là ngoại lệ. Đoạn đó không cần xem lại lần nữa.
-	const exceptions = result.alerts.filter((alert) => alert.status === "exception");
-	const open = result.alerts.filter((alert) => alert.status !== "exception");
+	const { exceptions, open } = splitAlerts(result.alerts);
 	return (
 		<div className={styles.report}>
 			<div>
 				<p className={styles.lead} role="status">
 					{summaryOf(result, open.length)}
 				</p>
-				<p className={styles.soft}>
-					{result.judge === "rules"
-						? "Đối chiếu bằng luật viết sẵn, không dùng LLM. Câu diễn đạt tự do hoặc viết bằng tiếng Anh có thể bị bỏ sót."
-						: `Đối chiếu bằng ${result.judge}.`}{" "}
-					Lượt quét chạy trong {seconds.format(result.duration_ms / 1000)} giây
-					{result.cost_usd ? `, chi phí ${usd.format(result.cost_usd)}` : ""}.
-				</p>
+				<RunNote run={result} name="Lượt quét" />
 			</div>
 			<AlertSection title="Cần xem lại" alerts={open} />
 			<PassageSection title="Chưa được kiểm tra" items={result.unchecked} />
@@ -37,6 +38,63 @@ export function ScanReport({ result }: { result: ScanResult }) {
 				</details>
 			) : null}
 		</div>
+	);
+}
+
+/** Mỗi cảnh báo của lượt rà soát là một cặp, nên hiện cả hai vị trí. */
+export function AuditReport({ result }: { result: AuditResult }) {
+	const { exceptions, open } = splitAlerts(result.alerts);
+	return (
+		<div className={styles.report}>
+			<div>
+				<p className={styles.lead} role="status">
+					{auditSummaryOf(result, open.length)}
+				</p>
+				<RunNote run={result} name="Lượt rà soát" />
+			</div>
+			<AlertSection title="Cần xem lại" alerts={open} showSource />
+			<PassageSection title="Chưa được kiểm tra" items={reasonsByPassage(result.unchecked)} />
+			{result.skipped.length > 0 ? (
+				<section>
+					<h3>Tài liệu không áp dụng vào ngày này</h3>
+					<ul>
+						{result.skipped.map(({ document, reason }) => (
+							<li key={document.doc_id}>{reason}</li>
+						))}
+					</ul>
+				</section>
+			) : null}
+			<AlertSection title="Đã đánh dấu ngoại lệ từ trước" alerts={exceptions} showSource />
+			{result.compatible.length > 0 ? (
+				<details>
+					<summary>Xem {result.compatible.length} cặp đoạn không thấy trái nhau</summary>
+					<PassageList
+						items={result.compatible.map(({ source, target, reason }) => ({
+							passage: target,
+							reason: `So với ${placeOf(source)}. ${reason}`,
+						}))}
+					/>
+				</details>
+			) : null}
+		</div>
+	);
+}
+
+function RunNote({
+	run,
+	name,
+}: {
+	run: Pick<ScanResult, "judge" | "duration_ms" | "cost_usd">;
+	name: "Lượt quét" | "Lượt rà soát";
+}) {
+	return (
+		<p className={styles.soft}>
+			{run.judge === "rules"
+				? "Đối chiếu bằng luật viết sẵn, không dùng LLM. Câu diễn đạt tự do hoặc viết bằng tiếng Anh có thể bị bỏ sót."
+				: `Đối chiếu bằng ${run.judge}.`}{" "}
+			{name} chạy trong {seconds.format(run.duration_ms / 1000)} giây
+			{run.cost_usd ? `, chi phí ${usd.format(run.cost_usd)}` : ""}.
+		</p>
 	);
 }
 
@@ -60,7 +118,15 @@ export function RescanReport({ docId, result }: { docId: string; result: RescanR
 	);
 }
 
-function AlertSection({ title, alerts }: { title: string; alerts: readonly Alert[] }) {
+function AlertSection({
+	title,
+	alerts,
+	showSource = false,
+}: {
+	title: string;
+	alerts: readonly Alert[];
+	showSource?: boolean;
+}) {
 	if (alerts.length === 0) return null;
 	return (
 		<section>
@@ -69,7 +135,9 @@ function AlertSection({ title, alerts }: { title: string; alerts: readonly Alert
 				{alerts.map((alert) => (
 					<li key={alert.alert_id}>
 						<Verdict label={alert.label} />
-						<Link href={`/?alert=${encodeURIComponent(alert.alert_id)}`}>{placeOf(alert.target)}</Link>
+						<Link href={`/?alert=${encodeURIComponent(alert.alert_id)}`}>
+							{showSource ? `${placeOf(alert.source)} và ${placeOf(alert.target)}` : placeOf(alert.target)}
+						</Link>
 						<div>
 							<p>{alert.hidden ? "Nội dung bị ẩn với vai đang chọn." : alert.reason}</p>
 							{alert.status === "exception" && !alert.hidden ? (

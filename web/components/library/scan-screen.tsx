@@ -256,7 +256,7 @@ function ScanSteps({ job, document, today }: { job: Job; document: DocumentInfo;
 	);
 }
 
-function Elapsed() {
+export function Elapsed() {
 	const [seconds, setSeconds] = useState(0);
 	useEffect(() => {
 		const timer = window.setInterval(() => setSeconds((value) => value + 1), 1000);

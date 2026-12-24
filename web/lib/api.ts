@@ -95,6 +95,9 @@ export const api = {
 	scan: (who: Identity, docId: string, asOf: IsoDate) =>
 		read(who, "/scans", contract.scanResult, { method: "POST", body: { doc_id: docId, as_of: asOf } }),
 
+	audit: (who: Identity, asOf: IsoDate) =>
+		read(who, "/audits", contract.auditResult, { method: "POST", body: { as_of: asOf } }),
+
 	rescan: (who: Identity, docId: string, asOf: IsoDate) =>
 		read(who, "/rescans", contract.rescanResult, { method: "POST", body: { doc_id: docId, as_of: asOf } }),
 
