@@ -7,23 +7,37 @@ không có file Word nào được trả ra.
 
 import io
 import re
+import unicodedata
 import zipfile
+import zlib
 from collections.abc import Iterator
 from copy import copy, deepcopy
 from datetime import UTC, datetime
 from difflib import SequenceMatcher
-from itertools import islice, product
+from itertools import islice, pairwise, product
 from typing import NamedTuple
 
 from lxml import etree
 
-from knowledgeguard.docx_reader import DocxError, Section, read_docx
+from knowledgeguard.docx_reader import DocxError, Section, Sources, read_docx
 
 MAX_TRIES = 50
+MAX_UNPACKED = 100_000_000  # ảnh nén nhỏ có thể bung ra hàng trăm MB
 _DOCUMENT = "word/document.xml"
 _AUTHOR = "KnowledgeGuard"
 _SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_READ_PARTS = (_DOCUMENT, "word/styles.xml", "word/numbering.xml")
+# Những thứ được phép nằm trong phần chữ bị gạch. Chú thích hay ảnh thì không, vì chúng sẽ mất theo.
+_PLAIN = frozenset({"rPr", "t", "tab", "br", "cr", "noBreakHyphen", "lastRenderedPageBreak"})
 _SKIPPED = frozenset({"pPr", "rPr", "drawing", "pict", "object", "AlternateContent"})
+
+
+class _Unplaceable(Exception):
+    """Nội dung mà Track Changes không ghi được an toàn."""
+
+
+_FAILURES = (_Unplaceable, DocxError, zipfile.BadZipFile, zlib.error, etree.XMLSyntaxError)
+_FAILURES += (ValueError, RuntimeError, NotImplementedError)  # ký tự cấm, phần đặt mật khẩu, kiểu nén lạ
 
 
 class _Edit(NamedTuple):
@@ -46,21 +60,27 @@ class _Atom:
 def tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | None:
     """File Word có chỗ sửa trong mục `heading`, hoặc None khi không ghi được một cách chắc chắn."""
     try:
-        before = read_docx(io.BytesIO(content)).sections
-    except DocxError:
+        return _tracked_fix(content, heading, old, new)
+    except _FAILURES:
         return None
-    expected = [
-        Section(s.heading, new) if (s.heading.strip(), s.body.strip()) == (heading, old) else s
-        for s in before
-    ]
-    if expected == before:
+
+
+def _tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | None:
+    before = read_docx(io.BytesIO(content)).sections
+    place = next(
+        (i for i, s in enumerate(before) if (s.heading.strip(), s.body.strip()) == (heading, old)), None
+    )
+    if place is None:
         return None
+    expected = [*before[:place], before[place]._replace(body=new), *before[place + 1 :]]
     with zipfile.ZipFile(io.BytesIO(content)) as archive:
-        # `read_docx` đã chặn file quá lớn và file có DOCTYPE.
+        if sum(item.file_size for item in archive.infolist()) > MAX_UNPACKED:
+            return None
+        # `read_docx` đã chặn phần nội dung quá lớn và file có DOCTYPE.
         root = etree.fromstring(
             archive.read(_DOCUMENT), etree.XMLParser(resolve_entities=False, no_network=True)
         )
-        for places in islice(_placements(root, old, new), MAX_TRIES):
+        for places in islice(_placements(root, before[place], new), MAX_TRIES):
             marked = deepcopy(root)
             paragraphs = list(_paragraphs(marked))
             for paragraph, edits in places.items():
@@ -70,40 +90,48 @@ def tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | Non
     return None
 
 
-def _placements(root: etree._Element, old: str, new: str) -> Iterator[dict[int, list[_Edit]]]:
-    """Các cách đặt chỗ sửa vào đoạn văn. Khóa là số thứ tự của đoạn văn."""
-    pieces = [(left, right) for left, right in _pieces(old, new) if left != right]
-    texts = [_normalized(_atoms(paragraph)) for paragraph in _paragraphs(root)]
-    options = [list(_places(texts, *piece)) for piece in pieces]
+def _placements(root: etree._Element, section: Section, new: str) -> Iterator[dict[int, set[_Edit]]]:
+    """Các cách đặt chỗ sửa vào những đoạn văn của mục. Khóa là số thứ tự của đoạn văn.
+
+    Ô gộp dọc xuất hiện ở nhiều dòng nhưng chỉ là một đoạn văn, nên các chỗ sửa giống nhau được gộp lại.
+    """
+    paragraphs = list(_paragraphs(root))
+    options = [
+        list(_places({n: _normalized(_atoms(paragraphs[n])) for n in dict.fromkeys(sources)}, left, right))
+        for left, right, sources in _pieces(section, new)
+        if _nfc(left) != _nfc(right)
+    ]
     for chosen in product(*options) if options else ():
-        found: dict[int, list[_Edit]] = {}
+        found: dict[int, set[_Edit]] = {}
         for paragraph, edits in chosen:
-            found.setdefault(paragraph, []).extend(edits)
-        yield found
+            found.setdefault(paragraph, set()).update(edits)
+        if not any(_overlap(edits) for edits in found.values()):
+            yield found
 
 
-def _pieces(old: str, new: str) -> list[tuple[str, str]]:
-    """Ghép từng dòng, và từng ô của dòng bảng. Rỗng khi hai bên có số dòng hoặc số ô khác nhau."""
-    pairs: list[tuple[str, str]] = []
-    before, after = old.split("\n"), new.split("\n")
+def _overlap(edits: set[_Edit]) -> bool:
+    ordered = sorted(edits)
+    return any(a.end > b.start or a.start == b.start for a, b in pairwise(ordered))
+
+
+def _pieces(section: Section, new: str) -> Iterator[tuple[str, str, Sources]]:
+    """Ghép từng dòng, và từng ô của dòng bảng, kèm các đoạn văn đã tạo ra dòng đó."""
+    before, after = section.body.split("\n"), new.split("\n")
     if len(before) != len(after):
-        return []
-    for left, right in zip(before, after, strict=True):
+        raise _Unplaceable("số dòng thay đổi")
+    for left, right, sources in zip(before, after, section.sources, strict=True):
         cells, changed = left.split(" | "), right.split(" | ")
         if len(cells) != len(changed):
-            return []
-        pairs.extend(zip(cells, changed, strict=True))
-    return pairs
+            raise _Unplaceable("số ô thay đổi")
+        yield from ((a, b, sources) for a, b in zip(cells, changed, strict=True))
 
 
-def _places(texts: list[list[tuple[str, int]]], old: str, new: str) -> Iterator[tuple[int, list[_Edit]]]:
+def _places(texts: dict[int, list[tuple[str, int]]], old: str, new: str) -> Iterator[tuple[int, list[_Edit]]]:
     changes = _changes(old, new)
-    for number, chars in enumerate(texts):
+    for number, chars in texts.items():
         text = "".join(char for char, _ in chars)
-        if not text:
-            continue
         # Dòng của kho có thể dài hơn đoạn văn (kèm số tự động) hoặc ngắn hơn (tiêu đề đã tách riêng).
-        shift = text.find(old) if old in text else -old.find(text) if text in old else None
+        shift = text.find(old) if old in text else -old.find(text) if text and text in old else None
         if shift is None:
             continue
         edits = [_Edit(start + shift, end + shift, added) for start, end, added in changes]
@@ -123,15 +151,26 @@ def _places(texts: list[list[tuple[str, int]]], old: str, new: str) -> Iterator[
             )
 
 
+def _nfc(text: str) -> str:
+    """Tiếng Việt gõ kiểu tổ hợp và dựng sẵn trông giống nhau nhưng khác mã."""
+    return unicodedata.normalize("NFC", text)
+
+
+_WORD = r"[\w\u0300-\u036f]+"
+_TOKEN = re.compile(rf"\s+|{_WORD}(?:[.,]{_WORD})*|[^\w\s]")
+
+
 def _changes(old: str, new: str) -> list[_Edit]:
     """So theo từng cụm chữ liền nhau, để người đọc thấy trọn số hoặc trọn từ đã đổi."""
-    left, right = (re.findall(r"\s+|\w+(?:[.,]\w+)*|[^\w\s]", text) for text in (old, new))
+    left, right = _TOKEN.findall(old), _TOKEN.findall(new)
     starts = [0]
     for token in left:
         starts.append(starts[-1] + len(token))
     return [
         _Edit(starts[a], starts[b], "".join(right[c:d]))
-        for kind, a, b, c, d in SequenceMatcher(None, left, right, autojunk=False).get_opcodes()
+        for kind, a, b, c, d in SequenceMatcher(
+            None, [*map(_nfc, left)], [*map(_nfc, right)], autojunk=False
+        ).get_opcodes()
         if kind != "equal"
     ]
 
@@ -141,7 +180,8 @@ def _name(node: etree._Element) -> str:
 
 
 def _paragraphs(root: etree._Element) -> Iterator[etree._Element]:
-    return (node for node in root.iter() if _name(node) == "p" and _namespace(node) == _namespace(root))
+    """Đếm giống `docx_reader`, để số thứ tự của hai bên trỏ vào cùng một đoạn."""
+    return (node for node in root.iter() if _name(node) == "p")
 
 
 def _namespace(node: etree._Element) -> str | None:
@@ -202,19 +242,45 @@ def _normalized(atoms: list[_Atom]) -> list[tuple[str, int]]:
     return found
 
 
-def _mark(paragraph: etree._Element, edits: list[_Edit]) -> None:
+def _mark(paragraph: etree._Element, edits: set[_Edit]) -> None:
     atoms = _atoms(paragraph)
+    fields = _field_runs(paragraph)
     # Đi từ cuối lên để vị trí của các chỗ sửa phía trước không bị xê dịch.
     for edit in sorted(edits, reverse=True):
         _split(atoms, edit.start)
         _split(atoms, edit.end)
         runs = list(dict.fromkeys(atom.run for atom in atoms[edit.start : edit.end]))
         near = runs[-1] if runs else atoms[max(edit.start - 1, 0)].run
+        for run in runs or [near]:
+            _require_plain(run, fields)
         inserted = _inserted(near, edit.text) if edit.text else None
         if inserted is not None:
             near.addprevious(inserted) if not runs and edit.start == 0 else near.addnext(inserted)
         for run in runs:
             _delete(run)
+
+
+def _field_runs(paragraph: etree._Element) -> set[etree._Element]:
+    """Chữ do Word tự tính, ví dụ số mục được dẫn chiếu. Word sẽ ghi lại số cũ khi cập nhật trường."""
+    found = {run for field in paragraph.iterfind(".//{*}fldSimple") for run in field.iter("{*}r")}
+    depth = 0
+    for run in paragraph.iter("{*}r"):
+        kinds = [value for mark in run.iterfind("{*}fldChar") for value in mark.attrib.values()]
+        depth += kinds.count("begin")
+        if depth:
+            found.add(run)
+        depth -= kinds.count("end")
+    return found
+
+
+def _require_plain(run: etree._Element, fields: set[etree._Element]) -> None:
+    if _namespace(run) != _namespace(run.getroottree().getroot()):
+        raise _Unplaceable("chữ nằm trong công thức")
+    if run in fields:
+        raise _Unplaceable("chữ do Word tự tính")
+    page_break = any(_name(node) == "br" and not _characters(node) for node in run)
+    if page_break or any(_name(node) not in _PLAIN for node in run):
+        raise _Unplaceable("có chú thích hoặc hình nằm cùng chữ cần sửa")
 
 
 def _split(atoms: list[_Atom], position: int) -> None:
@@ -250,7 +316,9 @@ def _split(atoms: list[_Atom], position: int) -> None:
 def _change(run: etree._Element, kind: str) -> etree._Element:
     space = _namespace(run)
     change = etree.Element(f"{{{space}}}{kind}", nsmap=run.nsmap)
-    used = [int(value) for value in run.getroottree().xpath("//@*[local-name()='id']") if value.isdigit()]
+    used = [
+        int(value) for value in run.getroottree().xpath("//@w:id", namespaces={"w": space}) if value.isdigit()
+    ]
     change.set(f"{{{space}}}id", str(max(used, default=0) + 1))
     change.set(f"{{{space}}}author", _AUTHOR)
     change.set(f"{{{space}}}date", datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -285,17 +353,21 @@ def _reads_as(archive: zipfile.ZipFile, marked: etree._Element, expected: list[S
             for run in list(node):
                 node.addprevious(run)
         node.getparent().remove(node)
-    try:
-        return read_docx(io.BytesIO(_with_document(archive, accepted))).sections == expected
-    except DocxError:
-        return False
+    found = read_docx(io.BytesIO(_with_document(archive, accepted, _READ_PARTS))).sections
+    return [(_nfc(s.heading), _nfc(s.body)) for s in found] == [
+        (_nfc(s.heading), _nfc(s.body)) for s in expected
+    ]
 
 
-def _with_document(archive: zipfile.ZipFile, root: etree._Element) -> bytes:
-    """Chép mọi phần của file gốc, chỉ thay phần nội dung chính."""
+def _with_document(
+    archive: zipfile.ZipFile, root: etree._Element, only: tuple[str, ...] | None = None
+) -> bytes:
+    """Chép các phần của file gốc (hoặc chỉ các phần trong `only`), thay phần nội dung chính."""
     output = io.BytesIO()
     with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as target:
         for item in archive.infolist():
+            if only is not None and item.filename not in only:
+                continue
             is_main = item.filename == _DOCUMENT
             data = (
                 etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)

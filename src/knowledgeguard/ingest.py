@@ -227,7 +227,7 @@ def _parse_with_meta(path: Path) -> ParsedDoc:
             sections, warnings = read_docx(path)
         except DocxError as error:
             raise IngestError(path, str(error)) from error
-    body = "\n".join(f"## {heading}\n\n{_escape(text)}\n" for heading, text in sections)
+    body = "\n".join(f"## {section.heading}\n\n{_escape(section.body)}\n" for section in sections)
     return _parse_text(path, f"---\n{header}\n---\n\n{body}", warnings)
 
 

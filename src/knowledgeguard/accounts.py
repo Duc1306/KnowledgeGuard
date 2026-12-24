@@ -339,6 +339,7 @@ class Accounts:
         self._throttle.start(username, stored)
         if not _matches(current, stored):
             raise AccountError("wrong_password", "Mật khẩu hiện tại không đúng. Nhập lại mật khẩu đang dùng.")
+        self._throttle.clear(username, stored)
         if _matches(new, stored):
             raise AccountError(
                 "invalid_account", "Mật khẩu mới trùng mật khẩu đang dùng. Chọn mật khẩu khác."

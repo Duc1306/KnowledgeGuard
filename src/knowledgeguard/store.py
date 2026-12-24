@@ -286,10 +286,11 @@ class Store:
             raise StoreError(f"Không có tài liệu {doc_id} phiên bản {version}")
         return rows[0]["raw_text"]
 
-    def save_original(self, doc_id: str, version: str, content: bytes) -> None:
-        """Giữ file Word gốc để dựng bản sửa trong chính file đó."""
+    def save_original(self, doc_id: str, version: str, content: bytes, may_replace: bool) -> None:
+        """Giữ file Word gốc để dựng bản sửa. File mới có cùng chữ nhưng có thể khác hình hoặc định dạng."""
+        action = "REPLACE" if may_replace else "IGNORE"
         with self._transaction() as db:
-            db.execute("INSERT OR IGNORE INTO originals VALUES (?, ?, ?)", (doc_id, version, content))
+            db.execute(f"INSERT OR {action} INTO originals VALUES (?, ?, ?)", (doc_id, version, content))
 
     def original(self, doc_id: str, version: str) -> bytes | None:
         rows = self._rows("SELECT content FROM originals WHERE doc_id = ? AND version = ?", doc_id, version)

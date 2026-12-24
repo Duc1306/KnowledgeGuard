@@ -460,7 +460,8 @@ def upload_document(
         kind = _add_document(service, viewer, parsed, authoritative)
         if Path(file.filename or "").suffix.lower() == ".docx":
             file.file.seek(0)
-            service.store.save_original(parsed.version.doc_id, parsed.version.version, file.file.read())
+            doc, may_replace = parsed.version, viewer.role in DECIDERS
+            service.store.save_original(doc.doc_id, doc.version, file.file.read(), may_replace)
     return {
         "document": service.document_view(parsed.version, viewer),
         "kind": kind,

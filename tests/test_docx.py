@@ -97,7 +97,7 @@ def test_van_ban_dang_dieu_khoan_go_tay(tmp_path: Path) -> None:
     sections = read_docx(docx(tmp_path / "a.docx", body)).sections
 
     chapter = "Chương II. KHỐI VĂN PHÒNG ĐÀ NẴNG"
-    assert sections == [
+    assert [(section.heading, section.body) for section in sections] == [
         ("Phần mở đầu", "Căn cứ Bộ luật Lao động;"),
         (
             f"Điều 5. Làm việc từ xa (thuộc {chapter})",
@@ -224,10 +224,23 @@ def test_tai_word_len_quet_va_nhan_ban_sua(client: TestClient, tmp_path: Path) -
     assert alert["alert_id"] in [closed["alert_id"] for closed in result["resolved"]]
 
 
-def test_tai_lai_cung_file_word_khong_tao_ban_moi(client: TestClient) -> None:
+def test_tai_lai_cung_file_word_khong_tao_ban_moi(client: TestClient, tmp_path: Path) -> None:
     send(client, WORD_FILE, META)
-
     assert send(client, WORD_FILE, META).json()["kind"] == "unchanged"
+
+    # Cùng chữ nhưng đổi logo: bản sửa phải dựng từ file mới, và chỉ người được quyết định mới thay được file.
+    newer = tmp_path / "quy-che-word.docx"
+    newer.write_bytes(WORD_FILE.read_bytes())
+    with zipfile.ZipFile(newer, "a") as archive:
+        archive.writestr("word/media/logo-moi.png", b"x")
+    store = client.app.state.service.store
+    with newer.open("rb") as file:
+        data = {"meta": json.dumps(META)}
+        ai_team = {"X-KG-User": "AI", "X-KG-Role": "ai_team"}
+        client.post("/api/documents", files={"file": (newer.name, file.read())}, data=data, headers=ai_team)
+    assert store.original("QC-LH", "v1") == WORD_FILE.read_bytes()
+    assert send(client, newer, META).json()["kind"] == "unchanged"
+    assert store.original("QC-LH", "v1") == newer.read_bytes()
 
 
 def test_tai_pdf_len_kem_thong_tin(client: TestClient, tmp_path: Path) -> None:

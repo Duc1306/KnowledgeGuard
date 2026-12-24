@@ -4,6 +4,8 @@ import importlib.util
 import os
 import socket
 import sqlite3
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -73,11 +75,36 @@ def test_backup_is_a_readable_copy_and_keeps_only_the_newest(tmp_path: Path) -> 
     writer.commit()  # dữ liệu còn nằm trong file -wal, chép file thường sẽ mất
     folder.mkdir()
     (folder / "ghi-chu.txt").write_text("của người dùng", encoding="utf-8")
+    yesterday = start.back_up(db, folder, "20270103-170000", keep=3)
     copies = [start.back_up(db, folder, f"20270104-0800{n:02}", keep=3) for n in range(5)]
     writer.close()
-    assert sorted(folder.glob("*.db")) == copies[2:]
+    assert sorted(folder.glob("*.db")) == [yesterday, *copies[2:]], "giữ thêm bản cuối của mỗi ngày"
     assert sqlite3.connect(copies[-1]).execute("SELECT x FROM t").fetchall() == [(7,)]
     assert (folder / "ghi-chu.txt").exists()
+
+
+def test_damaged_store_is_reported_and_leaves_no_empty_backup(tmp_path: Path) -> None:
+    db = tmp_path / "kho-that.db"
+    db.write_bytes(b"khong phai sqlite" * 500)
+    with pytest.raises(start.StartError, match="sao-luu"):
+        start.back_up(db, tmp_path / "sao-luu", "20270104-080000")
+    assert list((tmp_path / "sao-luu").iterdir()) == []
+
+
+def test_company_proxy_does_not_hide_the_local_server(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Health(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, *args: object) -> None: ...
+
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:9")
+    monkeypatch.setattr(start, "READY_SECONDS", 3)
+    with HTTPServer(("127.0.0.1", 0), Health) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start._wait_until_ready(f"http://127.0.0.1:{server.server_port}/", {})
+        server.shutdown()
 
 
 def test_web_is_rebuilt_only_after_its_source_changes(tmp_path: Path) -> None:

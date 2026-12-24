@@ -29,9 +29,13 @@ class DocxError(Exception):
     """File Word không đọc được hoặc có nội dung chưa chốt."""
 
 
+Sources = tuple[int, ...]
+
+
 class Section(NamedTuple):
     heading: str
     body: str
+    sources: tuple[Sources, ...] = ()  # mỗi dòng của `body` đến từ những đoạn văn nào, đếm từ đầu file
 
 
 class DocxContent(NamedTuple):
@@ -44,6 +48,7 @@ class _Block:
     """Một đoạn văn hoặc một dòng của bảng."""
 
     text: str
+    sources: Sources = ()
     level: int | None = None  # cấp tiêu đề do kiểu của Word quy định
     is_bold: bool = False
 
@@ -52,8 +57,13 @@ class _Block:
 class _Node:
     heading: str
     level: int
-    body: list[str] = field(default_factory=list)
+    body: list[tuple[str, Sources]] = field(default_factory=list)
     is_numbered: bool = True
+    sources: Sources = ()  # đoạn văn chứa tiêu đề
+
+    def section(self, heading: str) -> Section:
+        # Tiêu đề không có nội dung lẫn mục con thì chính nó là nội dung, không được bỏ mất.
+        return _section(heading, self.body or [(self.heading, self.sources)])
 
 
 def read_docx(path: Path | BinaryIO) -> DocxContent:
@@ -70,7 +80,7 @@ def read_docx(path: Path | BinaryIO) -> DocxContent:
                 " mọi thay đổi rồi lưu lại"
             )
         body = _child(document, "body")
-        reader = _Reader(_Styles(styles), _Numbering(numbering))
+        reader = _Reader(_Styles(styles), _Numbering(numbering), document)
         blocks = [block for block in reader.blocks(body if body is not None else ()) if block.text]
     except zipfile.BadZipFile as error:
         raise DocxError("đây không phải file .docx hợp lệ, hoặc file đang đặt mật khẩu") from error
@@ -248,9 +258,11 @@ _ROMAN = (
 
 
 class _Reader:
-    def __init__(self, styles: _Styles, numbering: _Numbering) -> None:
+    def __init__(self, styles: _Styles, numbering: _Numbering, document: Element) -> None:
         self._styles = styles
         self._numbering = numbering
+        paragraphs = (node for node in document.iter() if _name(node) == "p")
+        self._order = {node: number for number, node in enumerate(paragraphs)}
         self.hidden = False  # có chữ ẩn đã bị bỏ qua
 
     def blocks(self, parent: Iterable[Element]) -> Iterator[_Block]:
@@ -276,7 +288,9 @@ class _Reader:
         if not text:
             return _Block("")
         label = self._label(properties, chain)
-        return _Block(f"{label} {text}".strip(), _outline(properties, chain, names), is_bold)
+        return _Block(
+            f"{label} {text}".strip(), (self._order[node],), _outline(properties, chain, names), is_bold
+        )
 
     def _label(self, properties: Element | None, chain: list[tuple[str | None, Element]]) -> str:
         sources = [properties, *(_child(style, "pPr") for _, style in chain)]
@@ -315,23 +329,28 @@ class _Reader:
 
     def _rows(self, table: Element) -> Iterator[_Block]:
         """Mỗi dòng của bảng là một dòng chữ. Ô gộp dọc được chép lại để dòng nào cũng đủ nghĩa."""
-        above: dict[int, str] = {}
+        above: dict[int, _Block] = {}
         for row in table:
             if _name(row) != "tr":
                 continue
-            cells: list[str] = []
+            cells: list[_Block] = []
             column = 0
             for cell in _cells(row):
                 properties = _child(cell, "tcPr")
-                text = " ".join(block.text.replace("\n", " ") for block in self.blocks(cell) if block.text)
+                blocks = [block for block in self.blocks(cell) if block.text]
+                content = _Block(
+                    " ".join(block.text.replace("\n", " ") for block in blocks),
+                    tuple(source for block in blocks for source in block.sources),
+                )
                 merged = _child(properties, "vMerge")
                 if merged is not None and _attribute(merged, "val") != "restart":
-                    text = above.get(column, "")
-                above[column] = text
-                cells.append(text)
+                    content = above.get(column, _Block(""))
+                above[column] = content
+                cells.append(content)
                 column += int(_value(properties, "gridSpan") or 1)
-            if any(cells):
-                yield _Block(" | ".join(cells))
+            if any(cell.text for cell in cells):
+                sources = tuple(source for cell in cells for source in cell.sources)
+                yield _Block(" | ".join(cell.text for cell in cells), sources)
 
 
 def _cells(row: Element) -> Iterator[Element]:
@@ -390,11 +409,11 @@ def _sections(blocks: list[_Block]) -> list[Section]:
     for block in blocks:
         started = _start(block)
         if started is None:
-            nodes[-1].body.append(block.text)
+            nodes[-1].body.append((block.text, block.sources))
         else:
             nodes.append(started)
     if len(nodes) == 1:
-        return [Section(f"Đoạn {n}", text) for n, text in enumerate(root.body, start=1)]
+        return [_section(f"Đoạn {n}", [part]) for n, part in enumerate(root.body, start=1)]
     _move_title(nodes)
     sections: list[Section] = []
     parents: list[_Node] = []
@@ -402,17 +421,20 @@ def _sections(blocks: list[_Block]) -> list[Section]:
     for position, node in enumerate(nodes):
         if node is root:
             if root.body:
-                sections.append(Section(PREAMBLE, "\n".join(root.body)))
+                sections.append(root.section(PREAMBLE))
                 seen[PREAMBLE] = 1
             continue
         parents = [parent for parent in parents if parent.level < node.level]
         has_children = position + 1 < len(nodes) and nodes[position + 1].level > node.level
         if node.body or not has_children:
-            # Tiêu đề không có nội dung lẫn mục con thì chính nó là nội dung, không được bỏ mất.
-            body = "\n".join(node.body) or node.heading
-            sections.append(Section(_unique(node.heading, parents, seen), body))
+            sections.append(node.section(_unique(node.heading, parents, seen)))
         parents.append(node)
     return sections
+
+
+def _section(heading: str, parts: list[tuple[str, Sources]]) -> Section:
+    lines = tuple(sources for text, sources in parts for _ in text.split("\n"))
+    return Section(heading, "\n".join(text for text, _ in parts), lines)
 
 
 def _start(block: _Block) -> _Node | None:
@@ -425,8 +447,8 @@ def _start(block: _Block) -> _Node | None:
         rank = _RANKS[keyword.lower()] if block.level is None else block.level
         name, rest = f"{keyword} {named[2].upper()}", named[3].strip()
         if not rest or is_title:
-            return _Node(f"{name}. {rest}".removesuffix(". "), rank)
-        return _Node(name, rank, [rest])
+            return _Node(f"{name}. {rest}".removesuffix(". "), rank, sources=block.sources)
+        return _Node(name, rank, [(rest, block.sources)])
     if not is_title:
         return None
     numbered = _NUMBERED.match(text)
@@ -437,7 +459,7 @@ def _start(block: _Block) -> _Node | None:
     else:
         level = block.level
     name = f"Mục {numbered[1]}. {numbered[2]}" if numbered else text
-    return _Node(name, level, is_numbered=numbered is not None)
+    return _Node(name, level, is_numbered=numbered is not None, sources=block.sources)
 
 
 def _move_title(nodes: list[_Node]) -> None:
@@ -449,7 +471,7 @@ def _move_title(nodes: list[_Node]) -> None:
     if first.is_numbered or first.body or len(nodes) == 2:
         return
     if all(node.level > first.level for node in nodes[2:]):
-        nodes[0].body.append(first.heading)
+        nodes[0].body.append((first.heading, first.sources))
         del nodes[1]
 
 

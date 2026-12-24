@@ -85,7 +85,8 @@ Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, rà so
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 722 test Python và 51 test giao diện đều đạt.
+- 734 test Python và 51 test giao diện đều đạt.
+- Bản sửa Word và file bấm đúp được một AI khác soi lại, tìm ra 5 lỗi nặng, 3 lỗi vừa và vài lỗi nhẹ. Các lỗi này đã sửa.
 - Phần đăng nhập được soi bảo mật riêng. Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác đã sửa, trừ những giới hạn ghi trong [ADR-006](delivery-plan/architecture.md).
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 

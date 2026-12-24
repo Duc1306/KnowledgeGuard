@@ -137,7 +137,7 @@ def change_account(username: str, body: AccountChange, hr: HrDep, accounts: Acco
         display_name=body.display_name,
         role=body.role,
         active=body.active,
-        password=body.password and body.password.get_secret_value(),
+        password=None if body.password is None else body.password.get_secret_value(),
         temporary=True,
     )
     return asdict(account)

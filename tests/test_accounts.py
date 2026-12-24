@@ -433,6 +433,18 @@ def test_bad_new_account_is_refused_without_echoing_the_password(client: TestCli
     assert new["password"] not in response.text
 
 
+def test_blank_password_from_hr_is_refused(client: TestClient) -> None:
+    log_in(client)
+    assert error(client.patch("/api/accounts/minh", json={"password": ""})) == (400, "invalid_account")
+
+
+def test_reusing_the_right_password_does_not_lock_the_user_out(client: TestClient) -> None:
+    log_in(client)
+    same = {"current_password": PASSWORD, "new_password": PASSWORD}
+    answers = [error(client.post("/api/session/password", json=same)) for _ in range(7)]
+    assert answers == [(400, "invalid_account")] * 7
+
+
 def test_a_long_passphrase_may_contain_the_username(client: TestClient) -> None:
     log_in(client)
     new = {"username": "trong", "display_name": "Trong", "role": "staff"}

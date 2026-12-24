@@ -21,6 +21,8 @@ WEB = ROOT / "web"
 VENV_PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 LOGS = ROOT / ".audit" / "chay"
 WEB_PORT = 3100
+READY_SECONDS = 60
+KEPT_DAYS = 14
 WEB_SOURCES = ("app", "components", "lib", "package-lock.json", "next.config.ts", "proxy.ts")
 PACKAGES = ("anthropic", "docx", "dotenv", "fastapi", "multipart", "openai", "pypdf", "uvicorn")
 KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK")
@@ -69,7 +71,11 @@ def needs_first_account(db: Path) -> bool:
 
 
 def back_up(db: Path, folder: Path, stamp: str, keep: int = 10) -> Path | None:
-    """Chép kho bằng API của SQLite để không mất phần còn nằm trong file `-wal`."""
+    """Chép kho bằng API của SQLite để không mất phần còn nằm trong file `-wal`.
+
+    Giữ `keep` bản mới nhất và bản cuối của mỗi ngày gần đây, để mở nhiều lần trong một ngày không đẩy hết
+    các bản tốt của những ngày trước ra ngoài.
+    """
     if not db.exists():
         return None
     folder.mkdir(exist_ok=True)
@@ -77,10 +83,19 @@ def back_up(db: Path, folder: Path, stamp: str, keep: int = 10) -> Path | None:
     source, target = sqlite3.connect(db), sqlite3.connect(copy)
     try:
         source.backup(target)
+    except sqlite3.DatabaseError as error:
+        target.close()
+        copy.unlink()
+        raise StartError(
+            f"Kho {db} bị hỏng: {error}. Đổi tên file này để giữ lại, rồi chép bản mới nhất trong {folder}"
+            f" ra thay và đặt tên là {db.name}."
+        ) from error
     finally:
         source.close()
         target.close()
-    for old in sorted(folder.glob(f"{db.stem}-????????-??????.db"))[:-keep]:
+    copies = sorted(folder.glob(f"{db.stem}-????????-??????.db"))
+    last_of_day = {path.stem[:-7]: path for path in copies}  # bỏ phần giờ, bản sau ghi đè bản trước
+    for old in set(copies[:-keep]) - set(list(last_of_day.values())[-KEPT_DAYS:]):
         old.unlink()
     return copy
 
@@ -117,8 +132,12 @@ def _prepare_python(argv: list[str]) -> int | None:
     """Trả về None khi Python đang chạy đã đủ thư viện. Nếu không thì cài rồi chạy lại bằng `.venv`."""
     if all(find_spec(name) for name in PACKAGES):
         return None
-    if not VENV_PYTHON.exists():
-        _run("Đang tạo môi trường Python", [sys.executable, "-m", "venv", str(ROOT / ".venv")])
+    in_venv = Path(sys.prefix).resolve() == (ROOT / ".venv").resolve()
+    if not _runs(VENV_PYTHON, "-m", "pip", "--version"):
+        # Lần cài trước có thể bị tắt giữa chừng, hoặc bản Python gốc đã bị gỡ. Khi đang chạy bằng chính
+        # `.venv` thì không xóa nó được, chỉ thêm lại pip.
+        create = ["ensurepip"] if in_venv else ["venv", "--clear", str(ROOT / ".venv")]
+        _run("Đang tạo môi trường Python", [sys.executable, "-m", *create])
     if not _has_packages(VENV_PYTHON):
         _run("Đang cài thư viện Python", [str(VENV_PYTHON), "-m", "pip", "install", "-q", "-e", "."])
     if not _has_packages(VENV_PYTHON):
@@ -126,11 +145,12 @@ def _prepare_python(argv: list[str]) -> int | None:
     return subprocess.run([str(VENV_PYTHON), __file__, *argv]).returncode
 
 
+def _runs(python: Path, *args: str) -> bool:
+    return python.exists() and subprocess.run([str(python), *args], capture_output=True).returncode == 0
+
+
 def _has_packages(python: Path) -> bool:
-    return (
-        subprocess.run([str(python), "-c", f"import {', '.join(PACKAGES)}"], capture_output=True).returncode
-        == 0
-    )
+    return _runs(python, "-c", f"import {', '.join(PACKAGES)}")
 
 
 def _prepare_web() -> str:
@@ -184,15 +204,17 @@ def _open(name: str, command: list[str], cwd: Path, env: dict[str, str]) -> subp
 
 
 def _wait_until_ready(url: str, servers: dict[str, subprocess.Popen]) -> None:
-    deadline = time.monotonic() + 60
+    # Máy công ty thường có proxy. Địa chỉ trên chính máy này không được đi qua proxy.
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    deadline = time.monotonic() + READY_SECONDS
     while time.monotonic() < deadline:
         _require_running(servers)
         try:
-            with urllib.request.urlopen(url, timeout=2):
+            with opener.open(url, timeout=2):
                 return
         except (urllib.error.URLError, OSError):
             time.sleep(0.3)
-    raise StartError(f"Chờ 60 giây mà ứng dụng chưa trả lời. Xem các file trong {LOGS}.")
+    raise StartError(f"Chờ {READY_SECONDS} giây mà ứng dụng chưa trả lời. Xem các file trong {LOGS}.")
 
 
 def _require_running(servers: dict[str, subprocess.Popen]) -> None:

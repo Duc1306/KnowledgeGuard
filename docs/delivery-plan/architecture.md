@@ -41,14 +41,14 @@ flowchart LR
 | `chatbot.py` | Trả lời câu hỏi kiểm thử và lưu nguồn | Có |
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
 | `accounts.py` | Lưu tài khoản, băm mật khẩu, mở phiên và chạy lệnh tạo tài khoản | Không |
-| `docx_fix.py` | Ghi nội dung đề xuất vào file Word gốc bằng Track Changes, rồi đọc lại để chắc chắn chỉ đúng một mục đổi | Không |
+| `docx_fix.py` | Ghi nội dung đề xuất vào file Word gốc bằng Track Changes, rồi đọc lại để chắc chắn chỉ đúng một mục đổi. Chữ nằm trong công thức, trường tự tính hoặc cùng chú thích thì trả bản nháp Markdown | Không |
 | `accounts_api.py` | Đăng nhập, quản lý tài khoản và chặn yêu cầu chưa có phiên | Không |
 
 ## Dữ liệu lưu trong SQLite
 
 Lược đồ nằm trong `store.py`. Phiên bản cũ không bị ghi đè. Mã cảnh báo được tính từ hai đoạn và ngày đối chiếu, nên quét lại không tạo cảnh báo trùng và không xóa quyết định của người duyệt.
 
-Bảng `originals` giữ nguyên file Word gốc của mỗi phiên bản, kể cả chú thích và chữ ẩn trong file. Người tải bản sửa phải được xem tài liệu đó. Tài khoản và phiên đăng nhập nằm cùng file, trong hai bảng do `accounts.py` tạo. Bảng `sessions` chỉ giữ SHA-256 của mã phiên.
+Bảng `originals` giữ nguyên file Word gốc của mỗi phiên bản, kể cả chú thích và chữ ẩn trong file. Người tải bản sửa phải được xem tài liệu đó. Tải lại cùng phiên bản với chữ y hệt thì HR và chủ tài liệu thay được file gốc, ví dụ khi đổi logo. Tài khoản và phiên đăng nhập nằm cùng file, trong hai bảng do `accounts.py` tạo. Bảng `sessions` chỉ giữ SHA-256 của mã phiên.
 
 ## Quyết định kiến trúc
 

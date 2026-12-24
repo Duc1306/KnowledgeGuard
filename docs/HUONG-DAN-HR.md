@@ -76,7 +76,7 @@ Mở **Tổng quan**, rồi bấm **Tải báo cáo Word**. Báo cáo chỉ có 
 
 - HR thêm người dùng ở trang **Tài khoản**. Người mới phải đổi mật khẩu ở lần đăng nhập đầu tiên.
 - Nên có hai tài khoản HR. Nếu một người quên mật khẩu, người kia đặt lại được.
-- Dữ liệu nằm trong file `kho-that.db` trong thư mục dự án. Mỗi lần mở, công cụ chép một bản vào thư mục `sao-luu` và giữ 10 bản mới nhất.
+- Dữ liệu nằm trong file `kho-that.db` trong thư mục dự án. Mỗi lần mở, công cụ chép một bản vào thư mục `sao-luu` và giữ 10 bản mới nhất, cùng bản cuối của 14 ngày dùng gần nhất.
 - Muốn quay về bản cũ, dừng công cụ, đổi tên file `kho-that.db` để giữ lại, rồi chép bản sao lưu ra và đặt tên là `kho-that.db`.
 - Hai nơi này chứa nội dung tài liệu. Không gửi chúng cho người không được phép đọc.
 
