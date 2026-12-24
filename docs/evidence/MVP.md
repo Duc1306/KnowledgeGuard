@@ -19,6 +19,7 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Tập giữ kín | `scripts/eval_judge.py --judge rules --split holdout --final`, chạy một lần ngày 24/12/2026 | Recall 2/4. Precision 2/3 trên các cặp có đáp án, 2/4 khi tính cả một cảnh báo ngoài đáp án. Trích dẫn 4/4, xác minh 1/2 | Dưới ngưỡng nếu xét riêng tập này |
 | Đối chiếu bằng LLM trên tập `dev`, cả luồng quét | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng cách chấm như `scripts/eval_judge.py`, mỗi lượt 57 lần gọi, khoảng 0,26 USD | Lượt 1: Recall 6/6, Precision 6/7, xác minh 2/3, sai P10. Lượt 2, sau khi sửa prompt vì P10: 6/6, 6/6, 3/3 | Đạt ngưỡng PRD trên `dev`. Lượt 2 không phải số đo độc lập, vì prompt đã sửa theo bộ này |
 | Chatbot bằng LLM, trước và sau khi sửa tài liệu | Ngày 24/12/2026 với `gpt-6.2-sol`, 4 câu trong `eval/chatbot_questions.jsonl`, chạy qua `chatbot.run_questions` | Lần 3: cả 4 câu đúng kỳ vọng, trước và sau khi sửa tài liệu. Hai lần đầu chưa đạt. Xem mục Chatbot | Đạt trên 4 câu này. Không phải số đo độc lập, vì prompt đã sửa theo chính 4 câu |
+| Chatbot bằng LLM, 10 câu mới do người phụ trách soạn | Ngày 24/12/2026 với `gpt-6.2-sol`, AI viết code chưa xem nội dung trước khi chấm. Người phụ trách chấm trên phiếu | Đúng 7/10, đúng một phần 2/10, sai 1/10, giống nhau trước và sau khi sửa tài liệu. Dẫn đúng nguồn 8/8 | Tham khảo, chỉ có 10 câu. PRD không đặt ngưỡng cho chatbot |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
@@ -40,6 +41,20 @@ Kho gồm tài liệu `dev` và HR-02. "Trước" là khi HB-04 và FAQ-HN còn 
 - **Tác động của việc sửa tài liệu.** Ở lần 3, chatbot đã trả lời đúng trước khi sửa, vì HR-02 đã được xác nhận là nguồn chuẩn. Sau khi sửa, Q1 không còn thấy FAQ-HN và HB-04 ghi khác.
 - **Q2.** FAQ-HN v2 ghi 3 ngày từ 01/06/2026, trái với HR-01. Bản sửa v3 chỉ có hiệu lực từ 01/01/2027, nên hai tài liệu vẫn trái nhau trong tháng 12/2026. Lần 1 chatbot trả lời theo HR-01 mà không báo điều này. Lần 3 chatbot theo HR-01 và có báo.
 - **`source_correct` chưa đủ để kết luận.** Ở lần 2, Q1 "trước" và Q2 có `source_correct` là đúng vì có dẫn nguồn kỳ vọng, dù không chốt được mức. Người duyệt vẫn phải đọc câu trả lời.
+
+## Chatbot trên 10 câu mới
+
+Người phụ trách soạn câu hỏi và đáp án. Prompt đã chốt ở commit `47901d9`, trước khi có bộ này. Kho gồm tài liệu `dev` và ba chính sách mới HR-02, LV-02, CT-02, đều được xác nhận là nguồn chuẩn. "Sau" là khi đã nạp mọi bản sửa trong `data/fixes/dev`. Mỗi câu chạy một lần ở mỗi trạng thái, tổng cộng khoảng 0,05 USD.
+
+| Kết quả | Trước khi sửa | Sau khi sửa | Câu |
+|---|---|---|---|
+| Đúng | 7/10 | 7/10 | M01, M02, M04, M06, M07, M08, M10 |
+| Đúng một phần | 2/10 | 2/10 | M03, M09 |
+| Sai | 1/10 | 1/10 | M05 |
+
+- Chatbot tìm thấy và dẫn đúng đoạn nguồn ở cả 8 câu có nguồn, nhưng M05 vẫn sai. Dẫn đúng nguồn không đủ để kết luận câu trả lời đúng.
+- Câu hỏi, đáp án và câu trả lời nằm trong `eval/private/`, không đưa lên Git.
+- Điểm này được ghi trước khi AI viết code đọc M03, M05 và M09 để tìm nguyên nhân. Từ đó, ba câu này không còn là số đo độc lập cho các bản sửa sau.
 
 ## Thay đổi và cách chạy lại
 
