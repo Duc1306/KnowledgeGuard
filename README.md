@@ -14,6 +14,14 @@ Bản MVP chạy được trên máy với tài liệu HR tiếng Việt giả l
 - Trên tập giữ kín gồm 10 cặp, bộ luật đạt Recall 2/4 và Precision 2/4, thấp hơn tỷ lệ 80% mà PRD đặt cho cả bộ demo.
 - Đáp án của 25 cặp giả lập do AI soạn và đã được người phụ trách duyệt. Đáp án của 12 cặp thật cũng đã được duyệt ngày 24/12/2026, nhưng không phải nhãn gán độc lập.
 
+## Chạy nhanh trên Windows
+
+Cài Python 3.12 và Node.js 22.6 trở lên, rồi bấm đúp `KnowledgeGuard.cmd`. File này tự cài thư viện ở lần đầu, hỏi bạn muốn dùng thử hay dùng thật, rồi mở trình duyệt.
+
+Chế độ dùng thật bắt buộc đăng nhập, dùng kho riêng `kho-that.db`, sao lưu kho mỗi lần mở và chỉ nhận người mở từ chính máy này. Script chỉ lấy các biến LLM từ `.env`, và chỉ khi bạn đồng ý dùng LLM trong lần chạy đó.
+
+HR đọc [hướng dẫn sử dụng](docs/HUONG-DAN-HR.md). Người tổ chức buổi thử đọc [kế hoạch thử nghiệm](docs/THU-NGHIEM.md). Các mục dưới đây dành cho người muốn tự chạy từng phần.
+
 ## Cài đặt
 
 Cần Python 3.12 và Node.js 22.6 trở lên. Chạy trong PowerShell tại thư mục gốc:

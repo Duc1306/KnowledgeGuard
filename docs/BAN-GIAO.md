@@ -85,7 +85,7 @@ Các màn hình gồm tổng quan, kho tài liệu, tải lên và quét, rà so
 ### 4.4. Kiểm tra chất lượng code
 
 - Hai lượt soi lỗi do AI không viết phần code đó thực hiện, tìm ra 12 rồi 11 lỗi. 21 lỗi đã sửa. Hai lỗi còn lại, thuộc phần bộ luật và phần che thông tin, đã sửa các ca được nêu nhưng vẫn còn giới hạn ở mục 5.
-- 708 test Python và 50 test giao diện đều đạt.
+- 716 test Python và 50 test giao diện đều đạt.
 - Phần đăng nhập được soi bảo mật riêng. Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác đã sửa, trừ những giới hạn ghi trong [ADR-006](delivery-plan/architecture.md).
 - Một script tự mở trình duyệt, đi hết luồng demo với API thật và báo đạt.
 
@@ -130,7 +130,7 @@ Xếp theo thứ tự nên làm.
 |---|---|---|
 | Đo lại chatbot bằng câu hỏi mới | Trên 10 câu bạn soạn, chatbot đúng 7, đúng một phần 2, sai 1. Ba câu chưa đạt đã được sửa, nên không dùng để đo lại được nữa. Chi tiết nằm trong [MVP](evidence/MVP.md) | Bạn hoặc người khác soạn thêm câu hỏi |
 | Soạn bộ giữ kín mới | Bộ cũ đã chấm một lần, không dùng lại được để đo bản đã cải tiến | Làm trước lần chấm cuối tiếp theo |
-| Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30% | Người dùng thật tham gia |
+| Đo thời gian rà soát thủ công so với khi dùng hệ thống | PRD đặt mục tiêu giảm ít nhất 30%. [Kế hoạch thử nghiệm](THU-NGHIEM.md) có sẵn cách chia lượt, phiếu ghi và đáp án | Bạn mời 3 đến 5 người |
 | Quay video hoặc tập demo 3 phút | Kịch bản có ở mục 9 của PRD | Bạn |
 | Chạy qua `https` | Mật khẩu đi qua mạng không mã hóa khi người dùng mở từ máy khác bằng `http` | Bạn chọn máy chủ hoặc nơi cài đặt |
 
@@ -154,6 +154,8 @@ Google Drive, SharePoint, đọc ảnh scan và gửi email nằm ngoài phạm 
 - Code gọi tuyến toàn cầu của Bedrock. Nếu tài khoản chỉ cho dùng tuyến Úc, cần sửa một dòng trong `llm_judge.py`.
 
 ## 9. Tự chạy thử
+
+Cách nhanh nhất là bấm đúp `KnowledgeGuard.cmd` rồi gõ `1`. Cách chạy tay ở dưới dùng khi bạn muốn đổi cấu hình.
 
 Mở PowerShell tại thư mục dự án.
 
@@ -198,6 +200,7 @@ Những quy tắc phiên sau phải giữ:
 
 | Muốn biết | Mở file |
 |---|---|
+| Cách dùng, viết cho HR | [Hướng dẫn cho HR](HUONG-DAN-HR.md) |
 | Yêu cầu và kịch bản demo | [PRD](../PRD.md) |
 | Cài đặt, cấu hình | [README](../README.md) |
 | Kết quả từng tiêu chí | [Bằng chứng nghiệm thu MVP](evidence/MVP.md) |
