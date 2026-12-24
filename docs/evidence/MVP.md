@@ -18,10 +18,25 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Che thông tin cá nhân trước khi gọi LLM | `tests/test_privacy.py`, `tests/test_chatbot.py` | Các cách viết trong test đều được che | Đạt, còn giới hạn ở mục dưới |
 | Tập giữ kín | `scripts/eval_judge.py --judge rules --split holdout --final`, chạy một lần ngày 24/12/2026 | Recall 2/4. Precision 2/3 trên các cặp có đáp án, 2/4 khi tính cả một cảnh báo ngoài đáp án. Trích dẫn 4/4, xác minh 1/2 | Dưới ngưỡng nếu xét riêng tập này |
 | Đối chiếu bằng LLM trên tập `dev`, cả luồng quét | Ngày 24/12/2026 với `gpt-6.2-sol`, cùng cách chấm như `scripts/eval_judge.py`, mỗi lượt 57 lần gọi, khoảng 0,26 USD | Lượt 1: Recall 6/6, Precision 6/7, xác minh 2/3, sai P10. Lượt 2, sau khi sửa prompt vì P10: 6/6, 6/6, 3/3 | Đạt ngưỡng PRD trên `dev`. Lượt 2 không phải số đo độc lập, vì prompt đã sửa theo bộ này |
-| Chatbot bằng LLM | | | Chưa chạy |
+| Chatbot bằng LLM, trước và sau khi sửa tài liệu | Ngày 24/12/2026 với `gpt-6.2-sol`, 4 câu trong `eval/chatbot_questions.jsonl`, chạy qua `chatbot.run_questions` | Sau khi sửa tài liệu và sửa prompt: Q1, Q3, Q4 đúng kỳ vọng, Q2 không chốt được mức. Xem mục Chatbot | Chưa đạt đủ 4 câu |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
+
+## Chatbot trước và sau khi sửa tài liệu
+
+Kho gồm tài liệu `dev` và HR-02. "Trước" là khi HB-04 và FAQ-HN còn ghi mức cũ. "Sau" là khi đã nạp hai bản sửa trong `data/fixes/dev`. Ngày chạy là 04/01/2027. Mỗi câu chạy một lần ở mỗi trạng thái, cả hai lần tốn khoảng 0,035 USD.
+
+| Câu | Kỳ vọng | Lần 1, trước | Lần 1, sau | Lần 2, trước | Lần 2, sau |
+|---|---|---|---|---|---|
+| Q1. Hà Nội, 04/01/2027 | 1 ngày, HR-02 | Không chốt được, thấy ba mức | 1 ngày, kèm câu "chưa thể xác nhận" ngày áp dụng | Không chốt được, nêu rõ ba tài liệu ghi 1, 2 và 3 ngày | 1 ngày |
+| Q2. Hà Nội, 12/2026 | 2 ngày, HR-01 | 2 ngày | 2 ngày | Không chốt được, HR-01 ghi 2 ngày, FAQ-HN ghi 3 ngày | Không chốt được, như bên trái |
+| Q3. Đà Nẵng, 01/2027 | 2 ngày, FAQ-DN | 2 ngày, kèm câu "chưa thể xác nhận" | 2 ngày, kèm câu "chưa thể xác nhận" | 2 ngày | 2 ngày |
+| Q4. Không nêu nơi làm việc | Hỏi lại | Hỏi lại | Hỏi lại | Hỏi lại | Hỏi lại |
+
+- **Giữa hai lần.** Ở lần 1, prompt không cho chatbot biết ngày được hỏi và ngày hiệu lực của từng đoạn, nên chatbot rào đón dù hệ thống đã lọc theo ngày. Từ lần 2, prompt có các thông tin này. Vì prompt được sửa theo chính 4 câu, lần 2 không phải số đo độc lập.
+- **Q2.** FAQ-HN v2 ghi 3 ngày từ 01/06/2026, trái với HR-01. Bản sửa v3 chỉ có hiệu lực từ 01/01/2027, nên hai tài liệu vẫn trái nhau trong tháng 12/2026. Lần 1 chatbot trả lời theo HR-01 mà không báo điều này. Chatbot cũng chưa được cho biết tài liệu nào là nguồn chuẩn.
+- **`source_correct` chưa đủ để kết luận.** Ở lần 2, Q1 "trước" và Q2 có `source_correct` là đúng vì có dẫn nguồn kỳ vọng, dù không chốt được mức. Người duyệt vẫn phải đọc câu trả lời.
 
 ## Thay đổi và cách chạy lại
 

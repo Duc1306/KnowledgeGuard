@@ -21,7 +21,7 @@ from knowledgeguard.llm_judge import (
     LLMRequest,
     cost_usd,
 )
-from knowledgeguard.models import TOP_K, Chunk
+from knowledgeguard.models import TOP_K, Chunk, DocVersion
 from knowledgeguard.privacy import mask_all, restore
 from knowledgeguard.retrieve import Retriever
 from knowledgeguard.store import Store
@@ -35,6 +35,9 @@ _MONTH = re.compile(r"(?<![\d/])(\d{1,2})/(\d{4})(?!\d)")
 _SYSTEM = """Bạn là chatbot nội bộ trả lời câu hỏi của nhân viên về chính sách nhân sự.
 
 - Chỉ dùng các đoạn trong khối du_lieu. Không dùng kiến thức bên ngoài.
+- Hệ thống đã lọc theo ngày: mọi đoạn trong khối du_lieu đều đang có hiệu lực vào ngày được hỏi. \
+hieu_luc_den là "không ghi" khi tài liệu không nêu ngày hết hiệu lực, không phải là đã hết hiệu lực. \
+Đừng nói rằng chưa xác nhận được hiệu lực vào ngày đó.
 - Nếu câu hỏi thiếu nơi làm việc hoặc nhóm nhân viên mà các đoạn quy định khác nhau theo thông tin đó, \
 hãy hỏi lại thay vì chọn một mức.
 - Nếu các đoạn không có câu trả lời, nói rõ là không tìm thấy.
@@ -91,19 +94,30 @@ class Chatbot:
     client: LLMClient | None
     budget: Budget
 
-    def reply(self, question: str, passages: list[Chunk]) -> tuple[str, tuple[str, ...]]:
-        """Trả về câu trả lời và các chunk_id được dẫn."""
+    def reply(
+        self, question: str, on: date, passages: list[tuple[Chunk, DocVersion]]
+    ) -> tuple[str, tuple[str, ...]]:
+        """Trả về câu trả lời và các chunk_id được dẫn. Mọi đoạn phải có hiệu lực vào ngày `on`."""
         if self.client is None:
             raise ChatbotError(NO_KEY)
-        texts = [text for chunk in passages for text in (chunk.doc_id, chunk.heading, chunk.quote)]
+        texts = [text for chunk, _ in passages for text in (chunk.doc_id, chunk.heading, chunk.quote)]
         masked, mapping = mask_all([*texts, question])
         fields = iter(masked)
         blocks = [
-            {"so": number, "tai_lieu": next(fields), "muc": next(fields), "nguyen_van": next(fields)}
-            for number in range(1, len(passages) + 1)
+            {
+                "so": number,
+                "tai_lieu": next(fields),
+                "muc": next(fields),
+                "hieu_luc_tu": doc.effective_from.isoformat(),
+                "hieu_luc_den": doc.effective_to.isoformat() if doc.effective_to else "không ghi",
+                "nguyen_van": next(fields),
+            }
+            for number, (_, doc) in enumerate(passages, 1)
         ]
         data = json.dumps(blocks, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e")
-        prompt = f"<du_lieu>\n{data}\n</du_lieu>\n\nCâu hỏi: {next(fields)}"
+        prompt = (
+            f"Ngày được hỏi: {on.isoformat()}\n\n<du_lieu>\n{data}\n</du_lieu>\n\nCâu hỏi: {next(fields)}"
+        )
         raw = self._call(self.client, prompt)
         if raw.stop_reason != "end_turn":
             raise ChatbotError(f"Chatbot dừng giữa chừng ({raw.stop_reason}).")
@@ -113,7 +127,7 @@ class Chatbot:
             raise ChatbotError("Chatbot trả về đầu ra sai định dạng.") from error
         if any(not 1 <= number <= len(passages) for number in reply.cited):
             raise ChatbotError("Chatbot dẫn một nguồn không nằm trong các đoạn đã truy xuất.")
-        cited = dict.fromkeys(passages[number - 1].chunk_id for number in reply.cited)
+        cited = dict.fromkeys(passages[number - 1][0].chunk_id for number in reply.cited)
         return restore(reply.answer, mapping), tuple(cited)
 
     def _call(self, client: LLMClient, prompt: str) -> LLMReply:
@@ -185,7 +199,9 @@ def _answer(
     passages = [hit.chunk for hit in retriever_on(on).search(question.question, TOP_K, inactive)]
     answer, cited, error = None, (), None
     try:
-        answer, cited = chatbot.reply(question.question, passages)
+        answer, cited = chatbot.reply(
+            question.question, on, [(chunk, in_force[chunk.doc_id]) for chunk in passages]
+        )
     except (ChatbotError, JudgeError, BudgetExceeded) as problem:
         error = str(problem)
     return ChatAnswer(

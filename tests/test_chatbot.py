@@ -17,7 +17,7 @@ from knowledgeguard.chatbot import (
 )
 from knowledgeguard.ingest import parse_dir, parse_file
 from knowledgeguard.llm_judge import Budget, LLMReply, LLMRequest
-from knowledgeguard.models import Chunk
+from knowledgeguard.models import Chunk, DocStatus, DocVersion
 from knowledgeguard.pipeline import build_retriever
 from knowledgeguard.store import Store
 
@@ -39,12 +39,15 @@ class FakeClient:
         return LLMReply(self.answer(request), 100, 10)
 
 
+def blocks(request: LLMRequest) -> list[dict]:
+    return json.loads(request.user.split("<du_lieu>\n")[1].split("\n</du_lieu>")[0])
+
+
 def cite(doc_id: str) -> Callable[[LLMRequest], str]:
     """Trả lời và dẫn đoạn đầu tiên của `doc_id`, hoặc không dẫn gì khi không thấy."""
 
     def answer(request: LLMRequest) -> str:
-        data = request.user.split("<du_lieu>\n")[1].split("\n</du_lieu>")[0]
-        numbers = [block["so"] for block in json.loads(data) if block["tai_lieu"] == doc_id]
+        numbers = [block["so"] for block in blocks(request) if block["tai_lieu"] == doc_id]
         return json.dumps({"answer": "1 ngày", "cited": numbers[:1]})
 
     return answer
@@ -110,6 +113,19 @@ def test_model_receives_the_question_but_not_the_expected_answer(store: Store) -
     assert "MẬT" not in request.system + request.user
 
 
+def test_model_knows_the_asked_date_and_when_each_passage_applies(store: Store) -> None:
+    client = FakeClient(cite("HR-02"))
+
+    ask(store, client)
+
+    january, december, *_ = client.requests
+    assert january.user.startswith("Ngày được hỏi: 2027-01-04\n")
+    assert december.user.startswith("Ngày được hỏi: 2026-12-01\n")
+    dates = {b["tai_lieu"]: (b["hieu_luc_tu"], b["hieu_luc_den"]) for b in blocks(january) + blocks(december)}
+    assert dates["HR-02"] == ("2027-01-01", "không ghi")
+    assert dates["HR-01"][1] == "2026-12-31"
+
+
 def test_source_is_correct_only_when_the_expected_clause_is_cited(store: Store) -> None:
     right, *_, clarifying = ask(store, FakeClient(cite("HR-02"))).answers
     wrong = ask(store, FakeClient(cite("HB-04"))).answers[0]
@@ -157,10 +173,11 @@ def test_thong_tin_ca_nhan_dau_dong_khong_toi_mo_hinh() -> None:
     quote = "Mẫu khai:\nc1234567\nB7654321\tanh Nam\nEmail:\nlan@vsf.vn\n0912345678\nHộ chiếu:\nd7654321"
     passage = Chunk("HB-01", "v1", "Mục 1", "Mục 1. Hộ chiếu và liên hệ", quote)
     client = FakeClient(lambda request: json.dumps({"answer": f"Số {request.user[-11:]}", "cited": [1]}))
-    answer, cited = Chatbot(client, Budget(1, 1.0, 60)).reply("Hộ chiếu của tôi là B7654321", [passage])
+    doc = DocVersion("HB-01", "v1", "Sổ tay", "Phòng Nhân sự", DocStatus.PUBLISHED, date(2026, 1, 1))
+    chatbot = Chatbot(client, Budget(1, 1.0, 60))
+    answer, cited = chatbot.reply("Hộ chiếu của tôi là B7654321", AS_OF, [(passage, doc)])
     [request] = client.requests
     for secret in ("7654321", "lan@", "vsf.vn", "0912345678"):
         assert secret not in request.user
-    data = request.user.split("<du_lieu>\n")[1].split("\n</du_lieu>")[0]
-    assert json.loads(data)[0]["nguyen_van"].startswith("Mẫu khai:\n")
+    assert blocks(request)[0]["nguyen_van"].startswith("Mẫu khai:\n")
     assert (answer, cited) == ("Số B7654321", (passage.chunk_id,))
