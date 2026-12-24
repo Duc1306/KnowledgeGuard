@@ -1,0 +1,64 @@
+.fields,
+.readers {
+	display: grid;
+	gap: 0.9rem;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.fields legend {
+	padding: 0 0 0.35rem;
+	font-weight: 600;
+}
+
+.note,
+.field small {
+	max-width: 40rem;
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.field {
+	display: grid;
+	gap: 0.2rem;
+	max-width: 32rem;
+}
+
+.field label {
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.field[data-narrow="true"] input {
+	max-width: 11rem;
+}
+
+.readers {
+	gap: 0.35rem;
+}
+
+.readers legend {
+	font-size: 0.875rem;
+}
+
+.readers label {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	min-height: 1.75rem;
+	cursor: pointer;
+}
+
+.readers input {
+	width: 1.05rem;
+	height: 1.05rem;
+	margin: 0;
+	accent-color: var(--pen);
+}
+
+.error {
+	color: var(--stamp);
+	font-size: 0.875rem;
+}

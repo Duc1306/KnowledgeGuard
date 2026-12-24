@@ -21,7 +21,8 @@ flowchart LR
 
 | Module | Việc làm | Dùng LLM |
 |---|---|---|
-| `ingest.py` | Đọc Markdown và PDF có lớp văn bản, giữ nguyên văn từng đoạn | Không |
+| `ingest.py` | Đọc Markdown, Word và PDF có lớp văn bản, giữ nguyên văn từng đoạn. Word và PDF được chuyển sang dạng Markdown của kho | Không |
+| `docx_reader.py` | Đọc file Word: tiêu đề, số thứ tự tự động, bảng, và báo phần không đọc được | Không |
 | `store.py` | Lưu phiên bản, cảnh báo, quyết định và lượt chạy trong SQLite | Không |
 | `diff.py` | Tìm điều khoản đổi, thêm và bỏ | Không |
 | `retrieve.py` | Xếp hạng các đoạn liên quan cho mỗi điều khoản | Embedding tùy chọn, chạy trên máy |

@@ -58,7 +58,7 @@ Bảng mô tả từng file code nằm trong [Kiến trúc MVP](delivery-plan/ar
 
 ### 4.1. Chức năng
 
-- **Kho tài liệu.** Đọc file Markdown và PDF có chữ (không đọc ảnh scan). Giữ mọi phiên bản cũ, không ghi đè.
+- **Kho tài liệu.** Đọc file Word (.docx), PDF có chữ và Markdown (không đọc ảnh scan). Với Word và PDF, người tải lên nhập mã, phiên bản, ngày hiệu lực và ai được xem. Giữ mọi phiên bản cũ, không ghi đè.
 - **Quét khi chính sách đổi.** Tìm điều khoản được sửa, thêm hoặc bỏ, rồi tìm đoạn liên quan trong kho.
 - **Xét ngày hiệu lực.** Sổ tay ghi 2 ngày vẫn đúng vào 23/12/2026 và chỉ lỗi thời từ 01/01/2027. Bạn đổi được ngày kiểm tra trên màn hình.
 - **Trích dẫn hai bên.** Mỗi cảnh báo có hai đoạn nguyên văn. Nếu trích dẫn không khớp tài liệu lưu trữ, hệ thống khóa nút duyệt.

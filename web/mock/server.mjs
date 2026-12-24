@@ -32,7 +32,8 @@ const canRead = (role, docId) => !VISIBLE_TO[docId] || VISIBLE_TO[docId].include
 function documentView(version, role) {
 	const info = { ...version, sections: undefined };
 	const versions = store.versions.filter((v) => v.doc_id === info.doc_id).map((v) => v.version);
-	return { ...info, versions, readable: canRead(role, info.doc_id) };
+	const readable = canRead(role, info.doc_id);
+	return { ...info, versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
 }
 
 function passage(version, locator, role) {
@@ -237,7 +238,7 @@ function upload(text, role) {
 				"version_conflict",
 				`Kho đã có ${parsed.doc_id} ${parsed.version} với nội dung khác. Tăng số phiên bản trong file rồi tải lại.`,
 			);
-		return { document: documentView(same, role), kind: "unchanged", changed_clauses: [] };
+		return { document: documentView(same, role), kind: "unchanged", changed_clauses: [], warnings: [] };
 	}
 	const base = quotes(previous ?? latest(parsed.supersedes));
 	store.versions.push(parsed);
@@ -245,6 +246,7 @@ function upload(text, role) {
 		document: documentView(parsed, role),
 		kind: previous ? "new_version" : "new",
 		changed_clauses: parsed.sections.filter((s) => base.get(s.locator) !== s.quote).map((s) => s.locator),
+		warnings: [],
 	};
 }
 

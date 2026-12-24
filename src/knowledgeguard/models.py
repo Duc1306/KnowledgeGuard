@@ -65,6 +65,8 @@ class ParsedDoc:
     version: DocVersion
     chunks: tuple[Chunk, ...]
     raw_text: str
+    # Phần của file gốc không đọc được. Chỉ để báo cho người tải lên, không lưu vào kho.
+    warnings: tuple[str, ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True)

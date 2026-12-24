@@ -1,6 +1,6 @@
-"""Đọc tài liệu Markdown và PDF có lớp văn bản thành `ParsedDoc`."""
+"""Đọc tài liệu Markdown, Word và PDF có lớp văn bản thành `ParsedDoc`."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from knowledgeguard.docx_reader import DocxError, Section, read_docx
 from knowledgeguard.models import Chunk, DocStatus, DocVersion, ParsedDoc
 
 _REQUIRED = ("id", "version", "title", "owner", "status", "effective_from")
@@ -18,6 +19,10 @@ _OPTIONAL = (
     "visible_to",
     *_PROVENANCE,
 )
+
+
+# File không tự ghi được thông tin đầu trang, nên cần tệp `.meta` đi kèm.
+NEEDS_META = frozenset({".docx", ".pdf"})
 
 
 class Role(StrEnum):
@@ -38,13 +43,13 @@ class IngestError(Exception):
 
 
 def parse_file(path: Path) -> ParsedDoc:
-    """Đọc một tài liệu `.md` hoặc `.pdf` (kèm tệp `.meta`)."""
+    """Đọc một tài liệu `.md`, hoặc `.docx` và `.pdf` kèm tệp `.meta`."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".md":
         return _parse_markdown(path)
-    if suffix == ".pdf":
-        return _parse_pdf(path)
+    if suffix in NEEDS_META:
+        return _parse_with_meta(path)
     raise IngestError(path, f"không hỗ trợ phần mở rộng '{path.suffix}'")
 
 
@@ -54,7 +59,7 @@ def parse_dir(path: Path) -> list[ParsedDoc]:
     if not path.is_dir():
         raise IngestError(path, "không phải thư mục")
     files = sorted(p for p in path.iterdir() if not p.name.startswith("."))
-    sidecars = {p.with_suffix(".meta") for p in files if p.suffix.lower() == ".pdf"}
+    sidecars = {p.with_suffix(".meta") for p in files if p.suffix.lower() in NEEDS_META}
     return [parse_file(p) for p in files if p not in sidecars]
 
 
@@ -68,7 +73,10 @@ def _read_text(path: Path) -> str:
 
 
 def _parse_markdown(path: Path) -> ParsedDoc:
-    text = _read_text(path)
+    return _parse_text(path, _read_text(path))
+
+
+def _parse_text(path: Path, text: str, warnings: tuple[str, ...] = ()) -> ParsedDoc:
     lines = text.split("\n")
     if lines[0].strip() != "---":
         raise IngestError(path, "thiếu frontmatter mở đầu bằng '---'")
@@ -80,7 +88,7 @@ def _parse_markdown(path: Path) -> ParsedDoc:
         _chunk(path, version, heading, body) for heading, body in _sections(path, lines[end + 1 :])
     )
     _check_chunks(path, chunks)
-    return ParsedDoc(version, chunks, text)
+    return ParsedDoc(version, chunks, text, warnings)
 
 
 def _sections(path: Path, lines: Iterable[str]) -> list[tuple[str, str]]:
@@ -196,17 +204,38 @@ def _page_texts(path: Path) -> list[str]:
         raise IngestError(path, f"không đọc được PDF: {error}") from error
 
 
-def _parse_pdf(path: Path) -> ParsedDoc:
-    meta = path.with_suffix(".meta")
-    if not meta.is_file():
-        raise IngestError(path, f"thiếu tệp metadata '{meta.name}'")
-    version = _doc_version(meta, _fields(meta, _read_text(meta).split("\n")))
+def _pages(path: Path) -> list[Section]:
     texts = _page_texts(path)
     for number, text in enumerate(texts, start=1):
         if not text:
             raise IngestError(path, f"trang {number} không có lớp văn bản")
-    chunks = tuple(
-        _chunk(path, version, f"Trang {number}", text) for number, text in enumerate(texts, start=1)
-    )
-    _check_chunks(path, chunks)
-    return ParsedDoc(version, chunks, "\n\n".join(texts))
+    return [Section(f"Trang {number}", text) for number, text in enumerate(texts, start=1)]
+
+
+def _parse_with_meta(path: Path) -> ParsedDoc:
+    """Chuyển file sang dạng Markdown của kho, để bản nháp sửa dựng được như mọi tài liệu khác."""
+    meta = path.with_suffix(".meta")
+    if not meta.is_file():
+        raise IngestError(path, f"thiếu tệp metadata '{meta.name}'")
+    header = _read_text(meta).strip()
+    _doc_version(meta, _fields(meta, header.split("\n")))  # báo lỗi thông tin trước khi đọc nội dung
+    warnings: tuple[str, ...] = ()
+    if path.suffix.lower() == ".pdf":
+        sections = _pages(path)
+    else:
+        try:
+            sections, warnings = read_docx(path)
+        except DocxError as error:
+            raise IngestError(path, str(error)) from error
+    body = "\n".join(f"## {heading}\n\n{_escape(text)}\n" for heading, text in sections)
+    return _parse_text(path, f"---\n{header}\n---\n\n{body}", warnings)
+
+
+def _escape(text: str) -> str:
+    """Dòng của file gốc mở đầu bằng '## ' không được thành một mục mới."""
+    return "\n".join(f"\\{line}" if line.startswith("## ") else line for line in text.split("\n"))
+
+
+def meta_text(fields: Mapping[str, str]) -> str:
+    """Nội dung tệp `.meta` từ các trường người dùng nhập."""
+    return "\n".join(f'{key}: "{" ".join(value.split())}"' for key, value in fields.items())

@@ -24,11 +24,11 @@ import numpy as np
 from fastapi import APIRouter, Depends, FastAPI, File, Form, Header, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
 from knowledgeguard import chatbot, pipeline
-from knowledgeguard.ingest import IngestError, Role, parse_dir, parse_file
+from knowledgeguard.ingest import NEEDS_META, IngestError, Role, meta_text, parse_dir, parse_file
 from knowledgeguard.llm_judge import (
     Budget,
     JudgeError,
@@ -101,6 +101,34 @@ ViewerDep = Annotated[Viewer, Depends(_viewer)]
 
 # Chặn ngày quá xa, vì hạn xử lý được tính bằng cách cộng thêm ngày làm việc.
 AsOf = Annotated[date, Field(ge=date(1900, 1, 1), le=date(2999, 12, 31))]
+
+
+class DocumentMeta(BaseModel):
+    """Thông tin người dùng nhập khi file không tự ghi được, như Word và PDF."""
+
+    doc_id: str = Field(min_length=1, max_length=80)
+    version: str = Field(min_length=1, max_length=40)
+    title: str = Field(min_length=1, max_length=300)
+    owner: str = Field(min_length=1, max_length=200)
+    effective_from: AsOf
+    effective_to: AsOf | None = None
+    supersedes: str = Field(default="", max_length=80)
+    visible_to: list[Role] = Field(min_length=1)
+
+    def as_text(self) -> str:
+        return meta_text(
+            {
+                "id": self.doc_id,
+                "version": self.version,
+                "title": self.title,
+                "owner": self.owner,
+                "status": "published",
+                "effective_from": self.effective_from.isoformat(),
+                "effective_to": self.effective_to.isoformat() if self.effective_to else "",
+                "supersedes": self.supersedes,
+                "visible_to": ", ".join(dict.fromkeys(self.visible_to)),
+            }
+        )
 
 
 class ScanRequest(BaseModel):
@@ -214,6 +242,7 @@ class Service:
             "effective_to": doc.effective_to,
             "supersedes": doc.supersedes,
             "versions": [version.version for version in self.store.versions(doc.doc_id)],
+            "visible_to": sorted(doc.visible_to or set(Role)) if readable else None,
             "readable": readable,
         }
 
@@ -384,17 +413,19 @@ def upload_document(
     viewer: ViewerDep,
     file: Annotated[UploadFile, File()],
     authoritative: Annotated[bool, Form()] = False,
+    meta: Annotated[str, Form(max_length=5000)] = "",
 ) -> dict[str, Any]:
     viewer.require_role(EDITORS, "tải tài liệu lên")
     if authoritative:
         viewer.require_role(DECIDERS, "xác nhận nguồn chuẩn")
-    parsed = _read_upload(file, service.settings.max_upload_bytes)
+    parsed = _read_upload(file, meta, service.settings.max_upload_bytes)
     with service.writing:
         kind = _add_document(service, viewer, parsed, authoritative)
     return {
         "document": service.document_view(parsed.version, viewer),
         "kind": kind,
         "changed_clauses": [] if kind == "unchanged" else _changed_locators(service.store, parsed, viewer),
+        "warnings": list(parsed.warnings),
     }
 
 
@@ -444,18 +475,25 @@ def _changed_locators(store: Store, parsed: ParsedDoc, viewer: Viewer) -> list[s
     return list(dict.fromkeys([*kept, *removed]))
 
 
-def _read_upload(file: UploadFile, limit: int) -> ParsedDoc:
+def _read_upload(file: UploadFile, meta: str, limit: int) -> ParsedDoc:
     suffix = Path(file.filename or "").suffix.lower()
-    if suffix == ".pdf":
-        raise _invalid("Bản này chưa nhận PDF tải lên. Chuyển nội dung sang file .md rồi tải lại.")
-    if suffix != ".md":
-        raise _invalid("Chỉ nhận file .md. Đổi định dạng rồi tải lại.")
+    if suffix == ".doc":
+        raise _invalid("Chưa đọc được file .doc đời cũ. Mở bằng Word, lưu thành .docx rồi tải lại.")
+    if suffix != ".md" and suffix not in NEEDS_META:
+        raise _invalid("Chỉ nhận file Word (.docx), PDF (.pdf) và Markdown (.md). Đổi định dạng rồi tải lại.")
+    if suffix == ".md" and meta:
+        raise _invalid(
+            "File .md lấy thông tin từ đầu trang của chính nó. Bỏ phần thông tin nhập tay rồi tải lại."
+        )
+    header = _read_meta(meta) if suffix in NEEDS_META else None
     content = file.file.read(limit + 1)
     if len(content) > limit:
         raise _too_large(limit)
     with tempfile.TemporaryDirectory(prefix="kg-upload-") as folder:
-        path = Path(folder) / "upload.md"
+        path = Path(folder) / f"upload{suffix}"
         path.write_bytes(content)
+        if header is not None:
+            path.with_suffix(".meta").write_text(header, encoding="utf-8")
         try:
             return parse_file(path)
         except IngestError as error:
@@ -463,12 +501,38 @@ def _read_upload(file: UploadFile, limit: int) -> ParsedDoc:
             raise _invalid(f"Không đọc được file: {problem}. Sửa file rồi tải lại.") from error
 
 
+def _read_meta(meta: str) -> str:
+    if not meta:
+        raise _invalid("File Word và PDF cần kèm thông tin tài liệu. Điền mã, phiên bản, tên, ngày hiệu lực.")
+    try:
+        return DocumentMeta.model_validate_json(meta).as_text()
+    except ValidationError as error:
+        fields = ", ".join(
+            dict.fromkeys(_META_NAMES[str(item["loc"][0])] for item in error.errors() if item["loc"])
+        )
+        raise _invalid(f"Thông tin tài liệu còn thiếu hoặc sai: {fields or 'sai định dạng'}.") from error
+
+
+_META_NAMES = {
+    "doc_id": "mã tài liệu",
+    "version": "phiên bản",
+    "title": "tên tài liệu",
+    "owner": "người phụ trách",
+    "effective_from": "ngày hiệu lực",
+    "effective_to": "ngày hết hiệu lực",
+    "supersedes": "tài liệu bị thay thế",
+    "visible_to": "vai được xem",
+}
+
+
 def _invalid(message: str) -> ApiError:
     return ApiError(400, "invalid_document", message)
 
 
 def _too_large(limit: int) -> ApiError:
-    return _invalid(f"File vượt giới hạn {limit // 1000} KB. Chia nhỏ tài liệu rồi tải lại.")
+    return _invalid(
+        f"File vượt giới hạn {limit / 1_000_000:g} MB. Bỏ bớt ảnh hoặc chia nhỏ tài liệu rồi tải lại."
+    )
 
 
 @router.post("/scans")

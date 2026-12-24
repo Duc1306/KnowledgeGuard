@@ -19,6 +19,7 @@ const label = oneOf("CONFLICT", "STALE", "COMPATIBLE", "NEEDS_REVIEW");
 const alertStatus = oneOf("pending", "approved", "exception", "verifying", "resolved");
 const decisionKind = oneOf("approve", "exception", "verify");
 const stage = oneOf("before", "after");
+const role = oneOf("hr", "doc_owner", "ai_team", "staff");
 
 export type Label = Decoded<typeof label>;
 export type AlertStatus = Decoded<typeof alertStatus>;
@@ -44,6 +45,8 @@ export const documentInfo = object({
 	effective_to: nullable(isoDate),
 	supersedes: nullable(string),
 	versions: array(string),
+	/** `null` khi vai đang chọn không được xem tài liệu. */
+	visible_to: nullable(array(role)),
 	readable: boolean,
 });
 export type DocumentInfo = Decoded<typeof documentInfo>;
@@ -84,6 +87,8 @@ export const upload = object({
 	document: documentInfo,
 	kind: oneOf("new", "new_version", "unchanged"),
 	changed_clauses: array(string),
+	/** Phần của file gốc mà hệ thống không đọc được. */
+	warnings: array(string),
 });
 export type Upload = Decoded<typeof upload>;
 

@@ -20,7 +20,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /health` | | `{status, judge, retrieval, llm_configured, today}` |
 | `GET /documents` | | `Document[]` |
 | `GET /documents/{doc_id}/versions/{version}` | | `{document: Document, chunks: Passage[]}` |
-| `POST /documents` | multipart `file`, `authoritative` (`true` hoặc `false`) | `{document, kind, changed_clauses}`; `kind` là `new`, `new_version` hoặc `unchanged` |
+| `POST /documents` | multipart `file` (`.md`, `.docx`, `.pdf`, tối đa 8 MB), `authoritative` (`true` hoặc `false`), `meta` (JSON `DocumentMeta`, bắt buộc với `.docx` và `.pdf`, không được có với `.md`) | `{document, kind, changed_clauses, warnings}`; `kind` là `new`, `new_version` hoặc `unchanged`; `warnings` là các phần của file gốc không đọc được |
 | `POST /scans` | `{doc_id, as_of}` | `ScanResult` |
 | `GET /alerts` | query `status`, `label` | `Alert[]`, sắp theo `due_on` |
 | `GET /alerts/{alert_id}` | | `Alert` |
@@ -35,6 +35,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 ## Kiểu dữ liệu
 
 ```ts
+type Role = "hr" | "doc_owner" | "ai_team" | "staff";
 type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
 type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
 
@@ -43,6 +44,13 @@ type Document = {
 	status: "published" | "archived";
 	effective_from: string; effective_to: string | null; supersedes: string | null;
 	versions: string[]; readable: boolean;
+	visible_to: Role[] | null; // null khi vai trò không được xem tài liệu
+};
+
+// Thông tin nhập tay cho Word và PDF. File .md tự ghi các trường này ở đầu trang.
+type DocumentMeta = {
+	doc_id: string; version: string; title: string; owner: string;
+	effective_from: string; effective_to: string | null; supersedes: string; visible_to: Role[];
 };
 
 // Đoạn mà vai trò không được xem: quote là null và chỉ chunk_id, doc_id, owner có giá trị.
@@ -84,6 +92,8 @@ type ChatRun = { run_id: string; stage: "before" | "after"; as_of: string; model
 ```
 
 `hidden` là `true` khi vai trò không được xem một trong hai nguồn điều khoản cũ mà nguồn thay thế, hoặc phiên bản chính sách đã bỏ điều khoản đó. Khi đó `reason`, `question`, `ask` và `proposed_text` đều là `null`, và cả hai đoạn được trả về như đoạn bị ẩn. `compatible`, `upcoming` và `unchecked` theo cùng quy tắc, `reason` được thay bằng câu báo bị ẩn.
+
+File Word được chia theo tiêu đề và theo các dòng "Điều", "Mục", "Chương" gõ tay. Số thứ tự tự động của Word được tính lại để vị trí trùng với số người dùng thấy. File không có tiêu đề nào thì mỗi đoạn là một vị trí. Mỗi dòng của bảng thành một dòng chữ. File còn thay đổi chưa chốt trong Track Changes bị từ chối. Mỗi trang PDF là một vị trí.
 
 `unchecked` liệt kê điều khoản không được quét và đoạn liên quan chưa được đối chiếu, kèm lý do. Giao diện phải hiện danh sách này, vì "không có cảnh báo" không có nghĩa là đã kiểm tra hết.
 
