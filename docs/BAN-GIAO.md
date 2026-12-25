@@ -7,7 +7,7 @@ File này cho bạn và phiên AI kế tiếp biết dự án đang ở đâu, p
 - **Dự án làm gì.** Khi HR đổi một chính sách, KnowledgeGuard tìm những tài liệu khác còn ghi quy định cũ hoặc ghi trái, rồi đưa cho người phụ trách duyệt và sửa.
 - **Mục tiêu ngày 30/12.** Cho người dùng thật thử.
 - **Đang ở đâu.** Phần code cho buổi thử đã xong và nằm trên `main`. Chưa có người dùng thật nào thử.
-- **Điểm yếu nhất.** Độ chính xác. Trên bộ giữ kín, bộ luật chỉ tìm ra 2/4 lỗi. LLM làm tốt hơn trên các bộ đã có nhưng chưa được đo bằng bộ giữ kín mới.
+- **Điểm yếu nhất.** Độ chính xác. Trên bộ giữ kín, bộ luật chỉ tìm ra 2/4 lỗi. LLM tìm ra 4/4 trên cùng bộ, nhưng bộ này chỉ có 10 cặp và mới chạy một lần.
 - **Việc gần nhất của bạn.** Bấm đúp `KnowledgeGuard.cmd`, gõ `1`, đi thử một vòng, rồi mời 3 đến 5 người thử theo [kế hoạch thử nghiệm](THU-NGHIEM.md).
 
 ## 2. Phiên này đã làm gì
@@ -89,7 +89,7 @@ Code xử lý và API nằm ở `src/knowledgeguard/`, giao diện ở `web/`. M
 | Bộ dữ liệu | Bộ luật | LLM `gpt-6.2-sol` | Đáng tin đến đâu |
 |---|---|---|---|
 | 15 cặp `dev` | Recall 6/6, Precision 6/6 | Recall 6/6, Precision 6/7. Sau khi sửa prompt: 6/6 và 6/6 | Thấp. Luật và prompt đã sửa theo bộ này |
-| 10 cặp giữ kín | Recall 2/4, Precision 2/4 | Chưa chạy | Cao nhất hiện có, nhưng chỉ có 10 cặp |
+| 10 cặp giữ kín | Recall 2/4, Precision 2/4 | Recall 4/4, Precision 4/4, đúng nhãn 9/10. Chạy một lần ngày 25/12 | Cao nhất hiện có, nhưng chỉ có 10 cặp |
 | 12 cặp thật | Đúng nhãn 3/12, bỏ sót 6 trong 8 cặp có vấn đề | Đúng nhãn 10/12, bỏ sót 0. Theo đáp án cũ: 8/12, bỏ sót 1 | Vừa. Với 10 cặp, bạn đã xem ý kiến LLM trước khi chốt đáp án |
 | 10 câu hỏi chatbot bạn soạn | Không áp dụng | Đúng 7, đúng một phần 2, sai 1 | Vừa. Chỉ có 10 câu |
 
