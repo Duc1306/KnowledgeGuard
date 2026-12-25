@@ -1,7 +1,7 @@
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -99,7 +99,7 @@ def store_of(*docs: ParsedDoc, official: str | None = None) -> Store:
     for doc in docs:
         store.add_document(doc)
     if official:
-        store.confirm_authority(official, "v1")
+        store.set_authority(official, "v1", True, "HR")
     return store
 
 
@@ -182,7 +182,7 @@ def test_second_run_gives_the_same_alerts_and_no_duplicates(dev: Store) -> None:
 
 def test_passage_repeating_a_replaced_clause_is_stale_with_a_proposal(dev: Store) -> None:
     dev.add_document(parse_file(DATA / "updates" / "dev" / "HR-02.md"))
-    dev.confirm_authority("HR-02", "v2")
+    dev.set_authority("HR-02", "v2", True, "HR")
 
     found = {sides(alert): alert for alert in run(dev).alerts}[("HR-02@v2#Mục 2.1", HANDBOOK)]
 
@@ -214,7 +214,7 @@ def test_confirming_a_source_later_replaces_the_undecided_alert() -> None:
     store = store_of(parking("A", 2), parking("B", 3))
     [before] = run(store).alerts
     assert before.source.doc_id == "A"
-    store.confirm_authority("B", "v1")
+    store.set_authority("B", "v1", True, "HR")
 
     [after] = run(store).alerts
 
@@ -247,7 +247,7 @@ def test_trying_a_future_date_first_does_not_postpone_the_deadline() -> None:
 def test_source_confirmed_before_the_next_run_replaces_the_older_alert() -> None:
     store = store_of(parking("A", 2), parking("B", 3))
     run(store)
-    store.confirm_authority("B", "v1")
+    store.set_authority("B", "v1", True, "HR")
 
     [after] = run(store, day=date(2027, 1, 11)).alerts
 
@@ -260,7 +260,7 @@ def test_decided_alert_keeps_its_direction_after_a_source_is_confirmed(decision:
     store = store_of(parking("A", 2), parking("B", 3))
     [before] = run(store).alerts
     store.record_decision(before.alert_id, decision, "an")
-    store.confirm_authority("B", "v1")
+    store.set_authority("B", "v1", True, "HR")
 
     [after] = run(store).alerts
 
@@ -464,7 +464,7 @@ def test_unchecked_pairs_hide_the_restricted_side(tmp_path: Path) -> None:
 def test_alert_says_whether_its_source_was_confirmed(client: TestClient) -> None:
     assert {alert["source_official"] for alert in post(client).json()["alerts"]} == {False}
 
-    client.app.state.service.store.confirm_authority("B", "v1")
+    client.app.state.service.store.set_authority("B", "v1", True, "HR")
 
     confirmed = {a["source"]["doc_id"]: a["source_official"] for a in post(client).json()["alerts"]}
     assert confirmed == {"B": True, "A": False}
@@ -489,11 +489,14 @@ def test_confirming_a_source_from_the_library_and_taking_it_back(client: TestCli
 
 
 def test_only_hr_and_owners_who_can_read_it_confirm_a_source(client: TestClient) -> None:
-    owner = {"X-KG-User": "owner", "X-KG-Role": "doc_owner"}
+    owner = {"X-KG-User": quote("Chủ B"), "X-KG-Role": "doc_owner"}
+    stranger = {"X-KG-User": quote("Chủ A"), "X-KG-Role": "doc_owner"}
 
     assert confirm(client, "B", headers=STAFF).status_code == 403
     assert confirm(client, "B", headers=AI_TEAM).status_code == 403
     assert confirm(client, "BOD", headers=owner).status_code == 403
+    assert confirm(client, "B", headers=stranger).status_code == 403
+    assert confirm(client, "B", headers={**HR, "X-KG-User": ""}).status_code == 403
     assert confirm(client, "KHONG-CO").status_code == 404
     assert confirm(client, "B", headers=owner).status_code == 200
     assert not client.app.state.service.store.is_authoritative("BOD", "v1")
@@ -528,3 +531,22 @@ def test_impossible_dates_are_refused(client: TestClient) -> None:
     empty = post(client, as_of="2020-01-01")
     assert empty.status_code == 400
     assert "01/01/2020" in empty.json()["error"]["message"]
+
+
+def test_library_shows_who_confirmed_a_source_and_when(client: TestClient) -> None:
+    owner = {"X-KG-User": quote("Chủ B"), "X-KG-Role": "doc_owner"}
+    for headers, confirmed in ((owner, True), (owner, True), (HR, False), (HR, False)):
+        assert confirm(client, "B", confirmed, headers=headers).status_code == 200
+
+    changes = client.get("/api/documents/B/versions/v1").json()["document"]["authority_changes"]
+
+    assert [(c["changed_by"], c["confirmed"]) for c in changes] == [("Chủ B", True), ("Phòng Nhân sự", False)]
+    assert all(datetime.fromisoformat(c["changed_at"]).tzinfo for c in changes)
+
+
+def test_history_of_a_hidden_source_stays_hidden(client: TestClient) -> None:
+    confirm(client, "BOD")
+
+    [hidden] = [d for d in client.get("/api/documents", headers=STAFF).json() if d["doc_id"] == "BOD"]
+
+    assert hidden["authority_changes"] == []

@@ -3,6 +3,7 @@
 ## Các phần
 
 - Vai không được duyệt thì không có nút quyết định.
+- Chủ tài liệu của đơn vị khác đọc được cảnh báo, nhưng không quyết định và không xác nhận nguồn chuẩn được.
 - Vai không được xem một tài liệu chỉ thấy mã tài liệu và người phụ trách.
 - Chỉ HR và chủ tài liệu được tải bản sửa.
 

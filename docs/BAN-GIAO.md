@@ -104,7 +104,8 @@ Chi tiết và các cặp sai nằm trong [MVP](evidence/MVP.md) và [ghi chép 
 - **Bộ luật** không hiểu câu tiếng Anh, câu diễn đạt tự do và số viết bằng chữ như "năm trăm nghìn". Đôi khi nó hỏi thừa khi hai câu chỉ khác cách viết.
 - **Chế độ dùng thật chỉ mở được trên máy đang chạy.** Muốn người khác vào từ máy của họ thì cần `https`.
 - **Rà soát vào ngày khác** tạo cảnh báo mới cho cặp đã được đồng ý mà tài liệu chưa sửa. Với LLM, lượt này phải trả tiền lại.
-- **Kho chưa ghi ai là người xác nhận nguồn chuẩn.**
+- **Chatbot vừa đổi cách tìm đoạn (25/12).** Nó đọc thêm phụ lục được dẫn chiếu. Câu trả lời bằng LLM sau thay đổi này chưa được đo.
+- **Tải phiên bản mới chưa giới hạn theo đơn vị.** Quyết định và xác nhận nguồn chuẩn thì đã giới hạn: chủ tài liệu chỉ làm được với tài liệu của đơn vị mình.
 - **Che thông tin cá nhân** có thể sót số điện thoại hoặc số giấy tờ bị xuống dòng giữa chừng.
 
 ## 6. Việc còn lại

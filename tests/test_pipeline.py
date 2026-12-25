@@ -78,7 +78,7 @@ def store() -> Store:
     for doc in parse_dir(DATA / "docs" / "dev"):
         store.add_document(doc)
     store.add_document(parse_file(DATA / "updates" / "dev" / "HR-02.md"))
-    store.confirm_authority("HR-02", "v2")
+    store.set_authority("HR-02", "v2", True, "HR")
     return store
 
 
@@ -275,7 +275,7 @@ def test_conflict_between_two_policies_goes_to_both_owners() -> None:
     text = "Nhân viên được gửi xe miễn phí tối đa {} ngày mỗi tuần."
     store.add_document(document("P1", {"Mục 1": text.format(2)}, title="Quy định gửi xe"))
     store.add_document(document("P2", {"Mục 1": text.format(4)}, title="Quy định khu văn phòng"))
-    store.confirm_authority("P1", "v1")
+    store.set_authority("P1", "v1", True, "HR")
 
     [alert] = run(store, doc_id="P1").alerts
 
@@ -794,12 +794,12 @@ def test_text_is_proposed_only_when_the_quoted_version_was_confirmed() -> None:
         document("P", {"Mục 1": REMOTE.format(1)}, "v2", effective_from=NEW_YEAR),
         faq("FAQ", 2),
     )
-    store.confirm_authority("P", "v1")
+    store.set_authority("P", "v1", True, "HR")
 
     [alert] = run(store, doc_id="P").alerts
     assert alert.verdict.proposed_text is None
 
-    store.confirm_authority("P", "v2")
+    store.set_authority("P", "v2", True, "HR")
     [alert] = run(store, doc_id="P").alerts
     assert alert.verdict.proposed_text == REMOTE.format(1)
 

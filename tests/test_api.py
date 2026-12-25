@@ -349,13 +349,15 @@ def test_other_sites_get_no_cors_permission(client: TestClient) -> None:
 
 
 def test_fix_never_shows_a_newer_version_the_viewer_cannot_read(empty: TestClient) -> None:
-    add(empty, markdown("P-01", {"Mục 1. Hạn mức": remote(2)}), markdown("FAQ", {"Câu 1. Remote": remote(2)}))
+    handbook = "Chủ tài liệu Handbook"
+    faq = markdown("FAQ", {"Câu 1. Remote": remote(2)}, owner=handbook)
+    add(empty, markdown("P-01", {"Mục 1. Hạn mức": remote(2)}), faq)
     upload_text(empty, new_policy(), data={"authoritative": "true"})
     [alert] = scan_policy(empty)["alerts"]
     url = f"/api/alerts/{alert['alert_id']}/fix"
     assert empty.get(url, headers=OWNER).status_code == 200
     restricted = {"Câu 1. Remote": remote(2), "Câu 2. Lương": "Lương giám đốc 900 triệu."}
-    add(empty, markdown("FAQ", restricted, "v2", visible_to="hr"))
+    add(empty, markdown("FAQ", restricted, "v2", visible_to="hr", owner=handbook))
 
     refused = empty.get(url, headers=OWNER)
 
@@ -653,3 +655,63 @@ def test_two_documents_replacing_each_other_are_refused(empty: TestClient) -> No
 
     assert (response.status_code, response.json()["error"]["code"]) == (400, "invalid_document")
     assert [doc["doc_id"] for doc in empty.get("/api/documents").json()] == ["A"]
+
+
+def owner_of(unit: str) -> dict[str, str]:
+    return {"X-KG-User": quote(unit), "X-KG-Role": "doc_owner"}
+
+
+def test_owner_of_another_document_may_read_but_not_decide(client: TestClient) -> None:
+    alert = by_target(scan(client)["alerts"])["HB-04"]
+    url, other = f"/api/alerts/{alert['alert_id']}", owner_of("Nhóm Onboarding")
+
+    seen = client.get(url, headers=other).json()
+    assert (seen["hidden"], seen["can_decide"], seen["can_approve"]) == (False, False, False)
+    for decision in ("approve", "exception", "verify"):
+        refused = client.post(f"{url}/decisions", json={"decision": decision}, headers=other)
+        assert error(refused) == (403, "forbidden")
+        assert "Chủ tài liệu Handbook" in refused.json()["error"]["message"]
+    assert error(client.get(f"{url}/fix", headers=other)) == (403, "forbidden")
+    assert client.get(url).json()["status"] == "pending"
+
+
+@pytest.mark.parametrize("unit", ["Chủ tài liệu Handbook", "  chủ tài liệu   HANDBOOK ", "Phòng Nhân sự"])
+def test_owner_of_either_side_decides(client: TestClient, unit: str) -> None:
+    alert = by_target(scan(client)["alerts"])["HB-04"]
+    url, owner = f"/api/alerts/{alert['alert_id']}", owner_of(unit)
+
+    assert client.get(url, headers=owner).json()["can_decide"] is True
+    decided = client.post(f"{url}/decisions", json={"decision": "approve"}, headers=owner)
+    assert decided.json()["status"] == "approved"
+
+
+@pytest.mark.parametrize("headers", [owner_of("Nhóm Onboarding"), AI_TEAM])
+def test_only_hr_or_the_current_owner_hands_a_document_over(
+    client: TestClient, headers: dict[str, str]
+) -> None:
+    alert = by_target(scan(client)["alerts"])["HB-04"]
+    url = f"/api/alerts/{alert['alert_id']}"
+    text = (DATA / "docs/dev/HB-04.md").read_text(encoding="utf-8").replace("version: v3", "version: v3b")
+    moved = text.replace("owner: Chủ tài liệu Handbook", "owner: Nhóm Onboarding")
+
+    assert error(upload_text(client, moved, headers=headers)) == (403, "forbidden")
+    assert client.get(url, headers=owner_of("Nhóm Onboarding")).json()["can_decide"] is False
+
+    assert upload_text(client, moved).status_code == 200
+    assert client.get(url, headers=owner_of("Nhóm Onboarding")).json()["can_decide"] is True
+    assert client.get(url, headers=OWNER).json()["can_decide"] is False
+
+
+def test_owner_confirms_only_what_replaces_their_own_documents(empty: TestClient) -> None:
+    mine = owner_of("Chủ P-02")
+    add(empty, markdown("P-01", {"Mục 1. Hạn mức": remote(2)}))
+    confirmed = {"data": {"authoritative": "true"}, "headers": mine}
+
+    assert error(upload_text(empty, new_policy(), **confirmed)) == (403, "forbidden")
+    assert [doc["doc_id"] for doc in empty.get("/api/documents").json()] == ["P-01"]
+
+    alone = markdown("P-02", {"Mục 1. Hạn mức": remote(1)})
+    document = upload_text(empty, alone, **confirmed).json()["document"]
+    assert (document["confirmed"], document["can_confirm"]) == (True, True)
+    others = empty.get("/api/documents", headers=owner_of("Chủ P-01")).json()
+    assert {doc["doc_id"]: doc["can_confirm"] for doc in others} == {"P-01": True, "P-02": False}

@@ -44,9 +44,15 @@ export const account = object({
 	role,
 	active: boolean,
 	must_change_password: boolean,
+	/** Khớp với người phụ trách ghi trong tài liệu. Trống khi vai trò không cần. */
+	unit: string,
 });
 export type Account = Decoded<typeof account>;
 export const accounts = array(account);
+
+/** Một lần xác nhận hoặc bỏ xác nhận nguồn chuẩn. */
+const authorityChange = object({ confirmed: boolean, changed_by: string, changed_at: string });
+export type AuthorityChange = Decoded<typeof authorityChange>;
 
 export const documentInfo = object({
 	doc_id: string,
@@ -59,6 +65,10 @@ export const documentInfo = object({
 	supersedes: nullable(string),
 	/** Đã có người xác nhận phiên bản này là nguồn chuẩn. */
 	confirmed: boolean,
+	/** Người đang xem được xác nhận hoặc bỏ xác nhận phiên bản này. */
+	can_confirm: boolean,
+	/** Cũ nhất trước. Trống khi kho xác nhận từ trước khi có lịch sử, hoặc khi người xem không đủ quyền. */
+	authority_changes: array(authorityChange),
 	versions: array(string),
 	/** `null` khi vai đang chọn không được xem tài liệu. */
 	visible_to: nullable(array(role)),
@@ -130,6 +140,8 @@ const rawAlert = object({
 	ask: nullable(string),
 	proposed_text: nullable(string),
 	problems: array(string),
+	/** Người đang xem phụ trách cảnh báo này. */
+	can_decide: boolean,
 	can_approve: boolean,
 	source: passage,
 	/** Đã có người xác nhận tài liệu ở `source` là nguồn chuẩn. */

@@ -592,7 +592,7 @@ def _find_context(store: Store, pair: JudgeInput, query: str, include_scope: boo
     known = {pair.source, pair.target, *pair.context}
     pool = [chunk for chunk in dict.fromkeys(pool) if chunk not in known]
     found = [candidate.chunk for candidate in Retriever(pool, None).search(query, TOP_K)]
-    background = [c for c in pool if include_scope and (_is_background(c) or _is_parent(c, pair.target))]
+    background = [c for c in pool if include_scope and (is_background(c) or _is_parent(c, pair.target))]
     return list(dict.fromkeys([*background, *found]))
 
 
@@ -602,9 +602,8 @@ def _cited_documents(store: Store, chunks: Iterable[Chunk], pair: JudgeInput) ->
     for doc in store.versions_in_force(pair.as_of).values():
         if doc.doc_id in (pair.source.doc_id, pair.target.doc_id):
             continue
-        cited = re.search(rf"(?<![\w-]){re.escape(doc.doc_id)}(?![\w-])", text)
         # Lý do cảnh báo có thể nhắc lại ngữ cảnh, nên không đọc tài liệu kín hơn hai nguồn.
-        if cited and (not doc.visible_to or (readers and readers <= doc.visible_to)):
+        if cites(text, doc.doc_id) and (not doc.visible_to or (readers and readers <= doc.visible_to)):
             yield doc
 
 
@@ -619,12 +618,17 @@ def _is_parent(chunk: Chunk, target: Chunk) -> bool:
     return chunk.doc_id == target.doc_id and target.locator.startswith(f"{chunk.locator}.")
 
 
+def cites(text: str, doc_id: str) -> bool:
+    """`text` có nhắc đúng mã tài liệu này, không phải một mã dài hơn chứa nó."""
+    return re.search(rf"(?<![\w-]){re.escape(doc_id)}(?![\w-])", text) is not None
+
+
 def is_context_only(chunk: Chunk) -> bool:
     """Điều khoản chỉ nêu phạm vi, hiệu lực hoặc dẫn sang phụ lục, không đặt ra mức hay quy định nào."""
-    return _is_background(chunk) and not _STATES_RULE.search(normalize(chunk.quote).lower())
+    return is_background(chunk) and not _STATES_RULE.search(normalize(chunk.quote).lower())
 
 
-def _is_background(chunk: Chunk) -> bool:
+def is_background(chunk: Chunk) -> bool:
     """Điều khoản không có mức nào và giúp hiểu phạm vi của các điều khoản khác."""
     if parse_quantities(chunk.quote):
         return False

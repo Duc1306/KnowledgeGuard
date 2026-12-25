@@ -8,7 +8,8 @@ import { ErrorNotice, Loading } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, DocumentVersion } from "@/lib/contract";
-import { canDecide, canRun, viewOnlyNote } from "@/lib/identity";
+import { canDecide, canRun, otherOwnerNote, viewOnlyNote } from "@/lib/identity";
+import { formatTime } from "@/lib/dates";
 import { passageHref, validityOf, versionHref } from "@/lib/wording";
 import styles from "./version-screen.module.css";
 
@@ -103,10 +104,19 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 					) : null}
 					<div>
 						<dt>Nguồn chuẩn</dt>
-						<dd>{document.confirmed ? "Đã được xác nhận" : "Chưa ai xác nhận"}</dd>
+						<dd>{document.confirmed ? "Đã được xác nhận" : "Chưa được xác nhận"}</dd>
+						{document.authority_changes.map((change, index) => (
+							<dd key={index} className={styles.change}>
+								{change.changed_by} {change.confirmed ? "xác nhận" : "bỏ xác nhận"} lúc {formatTime(change.changed_at)}
+							</dd>
+						))}
 					</div>
 				</dl>
-				{canDecide(identity) ? <SourceConfirmation document={document} onChanged={setDocument} /> : null}
+				{document.can_confirm ? (
+					<SourceConfirmation document={document} onChanged={setDocument} />
+				) : canDecide(identity) ? (
+					<p>{otherOwnerNote([document.owner], "xác nhận nguồn chuẩn")}</p>
+				) : null}
 				{mayRun ? (
 					<div className={styles.actions}>
 						<Link href={`/kho/quet?doc=${doc}`}>Quét kho theo {document.doc_id}</Link>

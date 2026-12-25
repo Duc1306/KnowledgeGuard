@@ -182,6 +182,20 @@ try {
 	assert.equal(await page.getByRole("button", { name: "Đồng ý sửa" }).count(), 0);
 	step("Vai nhân viên không có nút duyệt");
 
+	await persona("onboarding");
+	await page.goto(alertUrl);
+	await see("Phần này do Phòng Nhân sự và Chủ tài liệu Handbook phụ trách");
+	assert.equal(await page.getByRole("button", { name: "Đồng ý sửa" }).count(), 0);
+	await shot("khong-phu-trach");
+	const asOther = { "X-KG-User": encodeURIComponent("Nhóm Onboarding"), "X-KG-Role": "doc_owner", "Content-Type": "application/json" };
+	const alertPath = `${WEB}/api/alerts/${new URL(alertUrl).searchParams.get("alert")}/decisions`;
+	const refused = await fetch(alertPath, { method: "POST", headers: asOther, body: JSON.stringify({ decision: "approve" }) });
+	assert.equal(refused.status, 403, "Chủ tài liệu khác vẫn quyết định được");
+	await page.goto(`${WEB}/kho/HB-04/v3`);
+	await see("Phần này do Chủ tài liệu Handbook phụ trách");
+	assert.equal(await page.getByRole("button", { name: "Xác nhận là nguồn chuẩn" }).count(), 0);
+	step("Chủ tài liệu khác đọc được nhưng không quyết định và không xác nhận nguồn chuẩn được");
+
 	const asStaff = await fetch(`${WEB}/api/alerts`, { headers: { "X-KG-User": "Nhan%20vien", "X-KG-Role": "staff" } });
 	const seen = await asStaff.text();
 	const faqAlert = JSON.parse(seen).find(({ target }) => target.doc_id === "FAQ-HN");
@@ -319,6 +333,7 @@ try {
 	await page.goto(`${WEB}/kho/HB-04/v3`);
 	await click("button", "Xác nhận là nguồn chuẩn");
 	await see("Đã được xác nhận");
+	await see(/HR thử nghiệm \(lan\) xác nhận lúc/);
 	await shot("nguon-chuan");
 	await page.goto(`${WEB}/kho/ra-soat`);
 	await page.getByLabel("Đối chiếu vào ngày").fill("04/01/2027");
@@ -334,6 +349,17 @@ try {
 	await page.getByLabel("Mật khẩu", { exact: true }).fill("một mật khẩu khác");
 	await page.locator("form button[type=submit]").first().click();
 	await page.getByRole("button", { name: "Sửa tài khoản minh" }).waitFor();
+	await page.getByLabel("Tên đăng nhập").fill("ha");
+	await page.getByLabel("Tên hiển thị").first().fill("Người giữ sổ tay");
+	await page.getByLabel("Vai trò").first().selectOption("doc_owner");
+	await page.getByLabel("Mật khẩu", { exact: true }).fill("một mật khẩu khác");
+	await page.locator("form button[type=submit]").first().click();
+	await see("Chủ tài liệu cần có đơn vị phụ trách");
+	await page.getByLabel("Đơn vị phụ trách").fill("Chủ tài liệu Handbook");
+	await page.locator("form button[type=submit]").first().click();
+	await page.getByRole("button", { name: "Sửa tài khoản ha" }).waitFor();
+	await see("Chủ tài liệu, Chủ tài liệu Handbook");
+	step("Tài khoản chủ tài liệu phải có đơn vị phụ trách");
 	await shot("tai-khoan");
 	await click("button", "Đăng xuất");
 	await page.waitForURL(/dang-nhap/);

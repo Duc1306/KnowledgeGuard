@@ -41,7 +41,8 @@ _SCHEMA = """
 CREATE TABLE IF NOT EXISTS accounts (
     username TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL,
     password_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1,
-    must_change_password INTEGER NOT NULL DEFAULT 0
+    must_change_password INTEGER NOT NULL DEFAULT 0,
+    unit TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, username TEXT NOT NULL REFERENCES accounts (username),
@@ -77,6 +78,7 @@ class Account:
     role: Role
     active: bool
     must_change_password: bool  # mật khẩu do HR đặt chỉ dùng để vào lần đầu
+    unit: str  # khớp với người phụ trách ghi trong tài liệu, trống khi vai này không cần
 
 
 def _now() -> float:
@@ -143,6 +145,29 @@ def _checked_name(display_name: str) -> str:
     return name
 
 
+def _checked_unit(unit: str) -> str:
+    name = " ".join(unit.split())
+    if len(name) > 200 or not name.isprintable():
+        raise AccountError("invalid_account", "Đơn vị phụ trách cần tối đa 200 ký tự và nằm trên một dòng.")
+    return name
+
+
+def _require_unit(account: Account) -> None:
+    if account.role is Role.DOC_OWNER and not account.unit:
+        raise AccountError(
+            "invalid_account",
+            "Chủ tài liệu cần có đơn vị phụ trách. Ghi đúng như người phụ trách của các tài liệu họ giữ.",
+        )
+
+
+def same_unit(left: str, right: str) -> bool:
+    """So tên đơn vị, bỏ qua chữ hoa, khoảng trắng thừa và cách mã hóa dấu tiếng Việt."""
+    first, second = (
+        " ".join(unicodedata.normalize("NFC", name).split()).casefold() for name in (left, right)
+    )
+    return first == second
+
+
 def _checked_password(password: str, username: str) -> str:
     text = unicodedata.normalize("NFKC", password).lower()
     if not MIN_PASSWORD <= len(text) <= MAX_PASSWORD:
@@ -198,6 +223,10 @@ class Accounts:
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(_SCHEMA)
+        # Kho tạo trước khi có cột này. Chủ tài liệu cũ chưa quyết định được cho tới khi HR điền đơn vị.
+        if "unit" not in {row["name"] for row in self._rows("PRAGMA table_info(accounts)")}:
+            with self._transaction() as db:
+                db.execute("ALTER TABLE accounts ADD COLUMN unit TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         with self._lock:
@@ -223,17 +252,40 @@ class Accounts:
         return [_account(row) for row in self._rows("SELECT * FROM accounts ORDER BY username")]
 
     def add(
-        self, username: str, display_name: str, role: Role, password: str, *, temporary: bool = False
+        self,
+        username: str,
+        display_name: str,
+        role: Role,
+        password: str,
+        *,
+        unit: str = "",
+        temporary: bool = False,
     ) -> Account:
         """`temporary` là mật khẩu do người khác đặt, phải đổi ở lần đăng nhập đầu tiên."""
-        account = Account(_checked_username(username), _checked_name(display_name), role, True, temporary)
+        account = Account(
+            _checked_username(username),
+            _checked_name(display_name),
+            role,
+            True,
+            temporary,
+            _checked_unit(unit),
+        )
+        _require_unit(account)
         password_hash = _hash_password(_checked_password(password, account.username))
         try:
             with self._transaction() as db:
                 db.execute(
-                    "INSERT INTO accounts (username, display_name, role, password_hash, must_change_password)"
-                    " VALUES (?, ?, ?, ?, ?)",
-                    (account.username, account.display_name, role.value, password_hash, temporary),
+                    "INSERT INTO accounts"
+                    " (username, display_name, role, password_hash, must_change_password, unit)"
+                    " VALUES (?, ?, ?, ?, ?, ?)",
+                    (
+                        account.username,
+                        account.display_name,
+                        role.value,
+                        password_hash,
+                        temporary,
+                        account.unit,
+                    ),
                 )
         except sqlite3.IntegrityError as error:
             message = f"Đã có tài khoản {account.username}. Chọn tên đăng nhập khác."
@@ -246,6 +298,7 @@ class Accounts:
         *,
         display_name: str | None = None,
         role: Role | None = None,
+        unit: str | None = None,
         active: bool | None = None,
         password: str | None = None,
         temporary: bool = False,
@@ -260,11 +313,22 @@ class Accounts:
                 raise AccountError("not_found", f"Không có tài khoản {name}. Tải lại danh sách tài khoản.")
             db.execute(
                 "UPDATE accounts SET display_name = COALESCE(?, display_name), role = COALESCE(?, role),"
-                " active = COALESCE(?, active), password_hash = COALESCE(?, password_hash),"
+                " unit = COALESCE(?, unit), active = COALESCE(?, active),"
+                " password_hash = COALESCE(?, password_hash),"
                 " must_change_password = COALESCE(?, must_change_password) WHERE username = ?",
-                (shown, role and role.value, active, password_hash, temporary if password else None, name),
+                (
+                    shown,
+                    role and role.value,
+                    None if unit is None else _checked_unit(unit),
+                    active,
+                    password_hash,
+                    temporary if password else None,
+                    name,
+                ),
             )
             after = _account(self._row(name))
+            if role is not None or unit is not None:
+                _require_unit(after)
             self._require_active_hr(before)
             if password_hash or not after.active or after.role != before["role"]:
                 db.execute("DELETE FROM sessions WHERE username = ?", (name,))
@@ -365,6 +429,7 @@ def _account(row: sqlite3.Row) -> Account:
         Role(row["role"]),
         bool(row["active"]),
         bool(row["must_change_password"]),
+        row["unit"],
     )
 
 
@@ -394,6 +459,7 @@ def _parser() -> argparse.ArgumentParser:
     add = commands.add_parser("add", help="thêm tài khoản", allow_abbrev=False)
     add.add_argument("--name", required=True, help="tên hiển thị")
     add.add_argument("--role", required=True, choices=[role.value for role in Role])
+    add.add_argument("--unit", default="", help="đơn vị phụ trách, bắt buộc với vai doc_owner")
     reset = commands.add_parser("reset-password", help="đặt lại mật khẩu", allow_abbrev=False)
     for command in (add, reset):
         command.add_argument("username", help="tên đăng nhập")
@@ -409,7 +475,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             password = _read_password(args.password_stdin)
             if args.command == "add":
-                account = accounts.add(args.username, args.name, Role(args.role), password)
+                account = accounts.add(args.username, args.name, Role(args.role), password, unit=args.unit)
                 done = f"Đã thêm tài khoản {account.username}"
             else:
                 account = accounts.update(args.username, password=password)

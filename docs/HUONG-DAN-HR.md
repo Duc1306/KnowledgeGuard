@@ -42,7 +42,7 @@ Khi được hỏi có dùng LLM không, chọn không nếu công ty chưa cho 
 1. Mở **Kho tài liệu**, rồi chọn **Rà soát toàn kho**.
 2. Chọn ngày và bấm **Rà soát toàn kho**.
 
-Nếu cảnh báo ghi chưa ai xác nhận nguồn chuẩn, mở tài liệu có thẩm quyền trong kho, bấm **Xác nhận là nguồn chuẩn**, rồi rà soát lại.
+Nếu cảnh báo ghi chưa ai xác nhận nguồn chuẩn, mở tài liệu có thẩm quyền trong kho, bấm **Xác nhận là nguồn chuẩn**, rồi rà soát lại. Trang của tài liệu ghi lại ai đã xác nhận và lúc nào.
 
 ## Xử lý cảnh báo
 
@@ -75,6 +75,7 @@ Mở **Tổng quan**, rồi bấm **Tải báo cáo Word**. Báo cáo chỉ có 
 ## Tài khoản và dữ liệu
 
 - HR thêm người dùng ở trang **Tài khoản**. Người mới phải đổi mật khẩu ở lần đăng nhập đầu tiên.
+- Với vai **Chủ tài liệu**, điền **Đơn vị phụ trách** đúng như ô **Người phụ trách** của các tài liệu họ giữ. Họ chỉ quyết định được cảnh báo có tài liệu của đơn vị mình. HR quyết định được mọi cảnh báo.
 - Nên có hai tài khoản HR. Nếu một người quên mật khẩu, người kia đặt lại được.
 - Dữ liệu nằm trong file `kho-that.db` trong thư mục dự án. Mỗi lần mở, công cụ chép một bản vào thư mục `sao-luu` và giữ 10 bản mới nhất, cùng bản cuối của 14 ngày dùng gần nhất.
 - Muốn quay về bản cũ, dừng công cụ, đổi tên file `kho-that.db` để giữ lại, rồi chép bản sao lưu ra và đặt tên là `kho-that.db`.

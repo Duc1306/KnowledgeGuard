@@ -33,7 +33,7 @@ function documentView(version, role) {
 	const info = { ...version, sections: undefined };
 	const versions = store.versions.filter((v) => v.doc_id === info.doc_id).map((v) => v.version);
 	const readable = canRead(role, info.doc_id);
-	return { ...info, confirmed: Boolean(info.supersedes), versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
+	return { ...info, confirmed: Boolean(info.supersedes), can_confirm: readable && DECIDERS.includes(role), authority_changes: [], versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
 }
 
 function passage(version, locator, role) {
@@ -83,6 +83,7 @@ function alertView(alert, role) {
 		reason: hidden ? null : alert.reason,
 		question: hidden ? null : alert.question,
 		proposed_text: hidden || !replace ? null : quote.replace(...replace),
+		can_decide: !hidden && DECIDERS.includes(role),
 		can_approve: !hidden && alert.problems.length === 0 && DECIDERS.includes(role),
 		source: view(source),
 		source_official: true,

@@ -85,8 +85,8 @@ async function read<T>(identity: Identity | null, path: string, decoder: Decoder
 
 const segment = encodeURIComponent;
 
-export type NewAccount = { username: string; display_name: string; role: Role; password: string };
-export type AccountChange = { display_name?: string; role?: Role; active?: boolean; password?: string };
+export type NewAccount = { username: string; display_name: string; role: Role; unit: string; password: string };
+export type AccountChange = { display_name?: string; role?: Role; unit?: string; active?: boolean; password?: string };
 
 export const api = {
 	health: (who: Identity | null, signal?: AbortSignal) => read(who, "/health", contract.health, { signal }),

@@ -201,7 +201,7 @@ def test_demo_reset_never_touches_a_real_store(handbook: ParsedDoc, alert: Alert
     demo.reset_demo([handbook])
     demo.save_alert(alert)
     demo.record_decision(alert.alert_id, AlertStatus.VERIFYING, "an")
-    demo.confirm_authority("HB-04", "v3")
+    demo.set_authority("HB-04", "v3", True, "HR")
     demo.reset_demo([handbook])
     assert demo.list_documents() == [handbook.version]
     assert demo.list_alerts() == []
@@ -226,7 +226,7 @@ def test_confirming_a_policy_makes_what_it_replaced_official_for_its_own_time(ha
         store.add_document(doc)
 
     assert not any(store.is_official(doc.version) for doc in (oldest, old, first, confirmed, later, faq))
-    store.confirm_authority("P2", "v2")
+    store.set_authority("P2", "v2", True, "HR")
 
     assert all(store.is_official(doc.version) for doc in (oldest, old, first, confirmed))
     assert not store.is_official(later.version), "bản mới hơn phải được xác nhận riêng"
@@ -335,3 +335,9 @@ def test_carried_exception_keeps_its_history_and_never_replaces_a_decision(alert
     original, copied = store.decisions("KG-001"), store.decisions("KG-002")
     assert [replace(d, alert_id="KG-001") for d in copied] == original
     assert [d.decided_by for d in store.decisions("KG-003")] == ["chi"]
+
+
+def test_confirming_a_source_needs_a_name() -> None:
+    store = Store(":memory:")
+    with pytest.raises(StoreError):
+        store.set_authority("HB-04", "v3", True, "  ")

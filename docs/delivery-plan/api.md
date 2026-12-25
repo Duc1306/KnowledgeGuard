@@ -13,7 +13,11 @@ Vai trò: `hr`, `doc_owner`, `ai_team`, `staff`. Biến `KG_AUTH` chọn cách A
 | Đối chiếu cảnh báo vào ngày khác (`evaluate`) | Mọi vai trò xem được các nguồn |
 | Tải tài liệu lên, quét, quét lại, rà soát toàn kho, chạy bộ câu hỏi chatbot, nạp lại kho demo | `hr`, `doc_owner`, `ai_team` |
 | Quản lý tài khoản | `hr` |
-| Xác nhận nguồn chuẩn, quyết định cảnh báo, tải bản sửa | `hr`, `doc_owner` |
+| Quyết định cảnh báo, tải bản sửa | `hr`, và `doc_owner` phụ trách một trong hai tài liệu của cảnh báo |
+| Xác nhận hoặc bỏ xác nhận nguồn chuẩn | `hr`, và `doc_owner` phụ trách tài liệu đó cùng tài liệu mà nó thay thế |
+| Đổi người phụ trách của tài liệu đã có | `hr`, và `doc_owner` đang phụ trách tài liệu đó |
+
+`doc_owner` phụ trách một tài liệu khi đơn vị của họ trùng với `owner` ở phiên bản hiện tại của tài liệu. Phép so bỏ qua chữ hoa và khoảng trắng thừa. Đơn vị là `unit` của tài khoản, hoặc tên trong `X-KG-User` ở chế độ `demo`.
 
 Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong khoảng 1900-01-01 đến 2999-12-31.
 
@@ -51,11 +55,12 @@ Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_A
 | `DELETE /session` | | 204, xóa phiên đang dùng |
 | `POST /session/password` | `{current_password, new_password}` | 204, kết thúc mọi phiên của tài khoản, kể cả phiên đang dùng |
 | `GET /accounts` | | `Account[]` |
-| `POST /accounts` | `{username, display_name, role, password}` | `Account` |
-| `PATCH /accounts/{username}` | một hoặc nhiều trường `display_name`, `role`, `active`, `password` | `Account` |
+| `POST /accounts` | `{username, display_name, role, unit, password}` | `Account` |
+| `PATCH /accounts/{username}` | một hoặc nhiều trường `display_name`, `role`, `unit`, `active`, `password` | `Account` |
 
 - Mọi đường dẫn đều trả 401 khi chưa có phiên, trừ `GET /health` và `POST /session`.
 - Phiên hết hạn sau 12 giờ. Đổi mật khẩu, đổi vai trò hoặc khóa tài khoản sẽ kết thúc mọi phiên của tài khoản đó.
+- `unit` bắt buộc khi `role` là `doc_owner`. Đổi `unit` có hiệu lực ngay, không cần đăng nhập lại.
 - Tên đăng nhập không phân biệt chữ hoa và chữ thường. Mật khẩu cần từ 10 đến 200 ký tự. Dãy phím liền nhau, một ký tự lặp lại hoặc tên đăng nhập kèm vài ký tự bị từ chối.
 - `must_change_password` là `true` khi mật khẩu do HR đặt qua `POST /accounts` hoặc `PATCH`. Khi đó tài khoản chỉ gọi được `GET /session`, `DELETE /session` và `POST /session/password`. Đường dẫn khác trả 403 `password_change_required`. Mật khẩu mới phải khác mật khẩu đang dùng.
 - Đăng nhập lại trên cùng trình duyệt sẽ kết thúc phiên cũ của trình duyệt đó.
@@ -70,7 +75,7 @@ Các đường dẫn dưới đây chỉ có khi `KG_AUTH=password`. Với `KG_A
 
 ```ts
 type Role = "hr" | "doc_owner" | "ai_team" | "staff";
-type Account = { username: string; display_name: string; role: Role; active: boolean; must_change_password: boolean };
+type Account = { username: string; display_name: string; role: Role; active: boolean; must_change_password: boolean; unit: string };
 
 type Label = "CONFLICT" | "STALE" | "COMPATIBLE" | "NEEDS_REVIEW";
 type AlertStatus = "pending" | "approved" | "exception" | "verifying" | "resolved";
@@ -80,6 +85,8 @@ type Document = {
 	status: "published" | "archived";
 	effective_from: string; effective_to: string | null; supersedes: string | null;
 	confirmed: boolean; // đã có người xác nhận phiên bản này là nguồn chuẩn
+	can_confirm: boolean; // người gọi được xác nhận hoặc bỏ xác nhận phiên bản này
+	authority_changes: { confirmed: boolean; changed_by: string; changed_at: string }[]; // cũ nhất trước
 	versions: string[]; readable: boolean;
 	visible_to: Role[] | null; // null khi vai trò không được xem tài liệu
 };
@@ -105,7 +112,7 @@ type Alert = {
 	assignee: string; due_on: string; overdue: boolean; judge: string;
 	hidden: boolean;
 	reason: string | null; question: string | null; ask: string | null; proposed_text: string | null;
-	problems: string[]; can_approve: boolean;
+	problems: string[]; can_decide: boolean; can_approve: boolean;
 	source: Passage; source_official: boolean; target: Passage; superseded: Passage | null;
 	decisions: Decision[];
 };

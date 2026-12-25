@@ -13,7 +13,7 @@ import table from "./accounts-screen.module.css";
 import { PASSWORD_HINT, PasswordField, textOf } from "./password-field";
 
 const ROLE_HINT =
-	"HR quản lý tài khoản, quét và quyết định. Chủ tài liệu quét và quyết định. Nhóm AI chỉ quét. Vai chỉ xem không thay đổi được gì.";
+	"HR quản lý tài khoản, quét và quyết định. Chủ tài liệu quét, và quyết định cảnh báo của đơn vị mình. Nhóm AI chỉ quét. Vai chỉ xem không thay đổi được gì.";
 
 export function AccountsScreen() {
 	const identity = useIdentity();
@@ -35,7 +35,10 @@ export function AccountsScreen() {
 }
 
 function Manager() {
+	const identity = useIdentity();
 	const accounts = useResource("accounts", (signal) => api.accounts(signal));
+	const documents = useResource("documents", (signal) => api.documents(identity, signal));
+	const units = [...new Set(documents.data?.map((document) => document.owner))].sort((a, b) => a.localeCompare(b, "vi"));
 	const [editing, setEditing] = useState<Account | null>(null);
 	const [done, setDone] = useState("");
 	const shown = accounts.data ?? accounts.last;
@@ -57,9 +60,9 @@ function Manager() {
 			) : (
 				<AccountTable accounts={shown} onEdit={setEditing} />
 			)}
-			<AddAccount onSaved={saved} />
+			<AddAccount units={units} onSaved={saved} />
 			{editing === null ? null : (
-				<EditAccount key={editing.username} account={editing} onSaved={saved} onClose={() => setEditing(null)} />
+				<EditAccount key={editing.username} account={editing} units={units} onSaved={saved} onClose={() => setEditing(null)} />
 			)}
 		</>
 	);
@@ -88,7 +91,10 @@ function AccountTable({ accounts, onEdit }: AccountTableProps) {
 							{account.username}
 						</th>
 						<td>{account.display_name}</td>
-						<td>{roleLabel(account.role)}</td>
+						<td>
+							{roleLabel(account.role)}
+							{account.role === "doc_owner" ? `, ${account.unit || "chưa có đơn vị phụ trách"}` : null}
+						</td>
 						<td>{account.active ? "Đang dùng" : "Đã khóa"}</td>
 						<td>
 							<button type="button" aria-label={`Sửa tài khoản ${account.username}`} onClick={() => onEdit(account)}>
@@ -115,19 +121,52 @@ function roleOf(form: FormData): Role {
 	return role;
 }
 
-function RoleField({ id, initial }: { id: string; initial: Role }) {
+type RoleFieldsProps = { id: string; initial: Role; unit?: string; units: readonly string[] };
+
+/** Vai trò, và đơn vị phụ trách khi vai trò là chủ tài liệu. */
+function RoleFields({ id, initial, unit = "", units }: RoleFieldsProps) {
+	const [role, setRole] = useState<Role>(initial);
 	return (
-		<div className={styles.field}>
-			<label htmlFor={id}>Vai trò</label>
-			<select id={id} name="role" defaultValue={initial} aria-describedby={`${id}-hint`}>
-				{ROLES.map((role) => (
-					<option key={role} value={role}>
-						{roleLabel(role)}
-					</option>
-				))}
-			</select>
-			<small id={`${id}-hint`}>{ROLE_HINT}</small>
-		</div>
+		<>
+			<div className={styles.field}>
+				<label htmlFor={id}>Vai trò</label>
+				<select
+					id={id}
+					name="role"
+					value={role}
+					aria-describedby={`${id}-hint`}
+					onChange={(event) => setRole(ROLES.find((option) => option === event.target.value) ?? initial)}
+				>
+					{ROLES.map((option) => (
+						<option key={option} value={option}>
+							{roleLabel(option)}
+						</option>
+					))}
+				</select>
+				<small id={`${id}-hint`}>{ROLE_HINT}</small>
+			</div>
+			{role === "doc_owner" ? (
+				<div className={styles.field}>
+					<label htmlFor={`${id}-unit`}>Đơn vị phụ trách</label>
+					<input
+						id={`${id}-unit`}
+						name="unit"
+						type="text"
+						autoComplete="off"
+						required
+						defaultValue={unit}
+						list={`${id}-units`}
+						aria-describedby={`${id}-unit-hint`}
+					/>
+					<datalist id={`${id}-units`}>
+						{units.map((name) => (
+							<option key={name} value={name} />
+						))}
+					</datalist>
+					<small id={`${id}-unit-hint`}>Ghi đúng như ô Người phụ trách của các tài liệu họ giữ.</small>
+				</div>
+			) : null}
+		</>
 	);
 }
 
@@ -149,7 +188,10 @@ function NameField({ id, initial }: { id: string; initial?: string }) {
 	);
 }
 
-function AddAccount({ onSaved }: { onSaved: (message: string) => void }) {
+type AddAccountProps = { units: readonly string[]; onSaved: (message: string) => void };
+
+function AddAccount({ units, onSaved }: AddAccountProps) {
+	const [round, setRound] = useState(0);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<ApiError | null>(null);
 
@@ -164,9 +206,11 @@ function AddAccount({ onSaved }: { onSaved: (message: string) => void }) {
 				username: textOf(form, "new-username"),
 				display_name: textOf(form, "display-name"),
 				role: roleOf(form),
+				unit: textOf(form, "unit"),
 				password: textOf(form, "new-password"),
 			});
 			element.reset();
+			setRound((previous) => previous + 1);
 			onSaved(`Đã thêm tài khoản ${added.username}. Báo tên đăng nhập và mật khẩu cho người dùng. Họ sẽ phải đổi mật khẩu ở lần đăng nhập đầu tiên.`);
 		} catch (cause) {
 			setError(toApiError(cause));
@@ -194,7 +238,7 @@ function AddAccount({ onSaved }: { onSaved: (message: string) => void }) {
 					<small id="new-username-hint">Dùng chữ không dấu và số, ví dụ lan.nguyen.</small>
 				</div>
 				<NameField id="new-name" />
-				<RoleField id="new-role" initial="staff" />
+				<RoleFields key={round} id="new-role" initial="staff" units={units} />
 				<PasswordField label="Mật khẩu" name="new-password" autoComplete="new-password" hint={PASSWORD_HINT} />
 				<button type="submit" data-primary="" disabled={busy}>
 					{busy ? "Đang thêm…" : "Thêm tài khoản"}
@@ -209,9 +253,9 @@ function AddAccount({ onSaved }: { onSaved: (message: string) => void }) {
 	);
 }
 
-type EditAccountProps = { account: Account; onSaved: (message: string) => void; onClose: () => void };
+type EditAccountProps = { account: Account; units: readonly string[]; onSaved: (message: string) => void; onClose: () => void };
 
-function EditAccount({ account, onSaved, onClose }: EditAccountProps) {
+function EditAccount({ account, units, onSaved, onClose }: EditAccountProps) {
 	const identity = useIdentity();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [busy, setBusy] = useState(false);
@@ -237,7 +281,7 @@ function EditAccount({ account, onSaved, onClose }: EditAccountProps) {
 	const saveProfile = (event: FormEvent<HTMLFormElement>) => {
 		event.preventDefault();
 		const form = new FormData(event.currentTarget);
-		const change = { display_name: textOf(form, "display-name"), role: roleOf(form) };
+		const change = { display_name: textOf(form, "display-name"), role: roleOf(form), unit: textOf(form, "unit") };
 		void save(change, `Đã lưu thay đổi cho ${username}.`);
 	};
 
@@ -257,7 +301,7 @@ function EditAccount({ account, onSaved, onClose }: EditAccountProps) {
 			)}
 			<form method="post" className={styles.form} noValidate onSubmit={saveProfile}>
 				<NameField id="edit-name" initial={account.display_name} />
-				<RoleField id="edit-role" initial={account.role} />
+				<RoleFields id="edit-role" initial={account.role} unit={account.unit} units={units} />
 				<button type="submit" data-primary="" disabled={busy}>
 					Lưu thay đổi
 				</button>

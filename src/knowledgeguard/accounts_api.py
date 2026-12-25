@@ -47,12 +47,14 @@ class NewAccount(BaseModel):
     username: str = Field(max_length=200)
     display_name: str
     role: Role
+    unit: str = ""
     password: Password
 
 
 class AccountChange(BaseModel):
     display_name: str | None = None
     role: Role | None = None
+    unit: str | None = None
     active: bool | None = None
     password: Password | None = None
 
@@ -123,7 +125,10 @@ def list_accounts(_: HrDep, accounts: AccountsDep) -> list[dict[str, Any]]:
 @router.post("/accounts")
 def add_account(body: NewAccount, _: HrDep, accounts: AccountsDep) -> dict[str, Any]:
     password = body.password.get_secret_value()
-    return asdict(accounts.add(body.username, body.display_name, body.role, password, temporary=True))
+    account = accounts.add(
+        body.username, body.display_name, body.role, password, unit=body.unit, temporary=True
+    )
+    return asdict(account)
 
 
 @router.patch("/accounts/{username}")
@@ -136,6 +141,7 @@ def change_account(username: str, body: AccountChange, hr: HrDep, accounts: Acco
         username,
         display_name=body.display_name,
         role=body.role,
+        unit=body.unit,
         active=body.active,
         password=None if body.password is None else body.password.get_secret_value(),
         temporary=True,

@@ -63,6 +63,11 @@
 	font-size: 0.875rem;
 }
 
+.about .change {
+	color: var(--ink-soft);
+	overflow-wrap: anywhere;
+}
+
 .actions {
 	display: grid;
 	gap: 0.5rem;

@@ -81,6 +81,8 @@ Bản demo cho mọi người tự chọn vai. Khi có người dùng thật, b�
 
 Nên có ít nhất hai tài khoản HR để người này đặt lại mật khẩu được cho người kia. Kho đã có tài khoản không mở được ở chế độ demo.
 
+Với vai `doc_owner`, thêm `--unit "Hành chính Hà Nội"`. Tên đơn vị phải trùng với người phụ trách ghi trong tài liệu, vì chủ tài liệu chỉ quyết định được cảnh báo của đơn vị mình.
+
 Lệnh tạo tài khoản in ra đường dẫn của kho đang dùng. Lệnh không đọc file `.env`.
 
 Nếu HR duy nhất quên mật khẩu, chạy `.venv\Scripts\python -m knowledgeguard.accounts reset-password lan`.

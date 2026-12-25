@@ -120,7 +120,7 @@ def run(split: str, judge_name: str, embedder: Embedder | None, max_usd: float) 
             store.add_document(doc)
         policy = parse_file(path)
         store.add_document(policy)
-        store.confirm_authority(policy.version.doc_id, policy.version.version)
+        store.set_authority(policy.version.doc_id, policy.version.version, True, "Người chấm")
         mine = [case for case in cases if case["source"]["doc"] == policy.version.doc_id]
         for as_of in sorted({date.fromisoformat(case["as_of"]) for case in mine}):
             budget = Budget(max_calls=200, max_usd=max_usd - cost, max_seconds=900)

@@ -12,7 +12,7 @@ import tempfile
 import threading
 from collections.abc import AsyncIterator, Iterable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date
 from itertools import count
 from pathlib import Path
@@ -28,7 +28,7 @@ from pydantic import BaseModel, Field, ValidationError
 from starlette.exceptions import HTTPException
 
 from knowledgeguard import accounts_api, chatbot, pipeline, report
-from knowledgeguard.accounts import Accounts
+from knowledgeguard.accounts import Accounts, same_unit
 from knowledgeguard.audit import audit
 from knowledgeguard.docx_fix import tracked_fix
 from knowledgeguard.errors import ApiError
@@ -71,6 +71,7 @@ def _forbidden(message: str) -> ApiError:
 class Viewer:
     user: str
     role: Role
+    unit: str  # đơn vị phụ trách, so với người phụ trách ghi trong tài liệu
     advice: str = "Chọn vai trò HR hoặc chủ tài liệu."
 
     def can_read(self, doc: DocVersion) -> bool:
@@ -82,6 +83,12 @@ class Viewer:
                 raise _forbidden(
                     f"Vai trò này không được xem {doc.doc_id}. Liên hệ {doc.owner} để xin quyền."
                 )
+
+    def in_charge(self, *owners: str) -> bool:
+        """HR phụ trách mọi tài liệu. Chủ tài liệu chỉ phụ trách tài liệu ghi tên đơn vị của họ."""
+        if self.role is Role.DOC_OWNER and self.unit:
+            return any(same_unit(self.unit, owner) for owner in owners)
+        return self.role is Role.HR
 
     def require_role(self, allowed: frozenset[Role], action: str) -> None:
         if self.role not in allowed:
@@ -95,10 +102,11 @@ def _viewer(
         account = accounts_api.current_account(request)
         # Tên hiển thị có thể trùng, nên lịch sử quyết định ghi thêm tên đăng nhập.
         name = f"{account.display_name} ({account.username})"
-        return Viewer(name, account.role, "Liên hệ HR nếu bạn cần quyền này.")
+        return Viewer(name, account.role, account.unit, "Liên hệ HR nếu bạn cần quyền này.")
     if x_kg_role not in set(Role):
         raise _forbidden(f"Thiếu header X-KG-Role hợp lệ. Dùng một trong {', '.join(Role)}.")
-    return Viewer(unquote(x_kg_user).strip(), Role(x_kg_role))
+    user = unquote(x_kg_user).strip()
+    return Viewer(user, Role(x_kg_role), user)  # vai xem thử mang tên chính đơn vị phụ trách
 
 
 ViewerDep = Annotated[Viewer, Depends(_viewer)]
@@ -234,6 +242,33 @@ class Service:
             raise ApiError(404, "not_found", f"Không có cảnh báo {alert_id}. Quay lại danh sách cảnh báo.")
         return alert
 
+    def alert_owners(self, alert: Alert) -> list[str]:
+        """Người đang phụ trách hai tài liệu. Bên nguồn xử lý khi cảnh báo quá hạn hoặc cần phân xử."""
+        return list(dict.fromkeys(self.current(c.doc_id).owner for c in (alert.source, alert.target)))
+
+    def decidable_alert(self, alert_id: str, viewer: Viewer) -> Alert:
+        alert = self.readable_alert(alert_id, viewer)
+        owners = self.alert_owners(alert)
+        if not viewer.in_charge(*owners):
+            raise _forbidden(f"Cảnh báo này do {' và '.join(owners)} phụ trách. Nhờ họ hoặc HR quyết định.")
+        return alert
+
+    def source_owners(self, doc: DocVersion) -> list[str]:
+        """Người phụ trách tài liệu và tài liệu mà nó thay thế. Xác nhận nguồn chuẩn ảnh hưởng tới cả hai."""
+        known = [self.store.current_version(doc_id) for doc_id in (doc.doc_id, doc.supersedes) if doc_id]
+        return list(dict.fromkeys(version.owner for version in (doc, *known) if version))
+
+    def may_confirm(self, doc: DocVersion, viewer: Viewer) -> bool:
+        return all(viewer.in_charge(owner) for owner in self.source_owners(doc))
+
+    def require_confirm(self, doc: DocVersion, viewer: Viewer) -> None:
+        viewer.require_role(DECIDERS, "xác nhận nguồn chuẩn")
+        if not viewer.user:
+            raise _forbidden("Thiếu tên người xác nhận. Gửi header X-KG-User.")
+        if not self.may_confirm(doc, viewer):
+            owners = " và ".join(self.source_owners(doc))
+            raise _forbidden(f"{doc.doc_id} do {owners} phụ trách. Nhờ họ hoặc HR xác nhận nguồn chuẩn.")
+
     def readable_alert(self, alert_id: str, viewer: Viewer) -> Alert:
         alert = self.alert(alert_id)
         viewer.require_read(*self.alert_evidence(Lineage(self.store), alert))
@@ -261,6 +296,12 @@ class Service:
             "effective_to": doc.effective_to,
             "supersedes": doc.supersedes,
             "confirmed": self.store.is_authoritative(doc.doc_id, doc.version),
+            "can_confirm": readable and self.may_confirm(doc, viewer),
+            "authority_changes": [
+                asdict(change) for change in self.store.authority_changes(doc.doc_id, doc.version)
+            ]
+            if readable
+            else [],
             "versions": [version.version for version in self.store.versions(doc.doc_id)],
             "visible_to": sorted(doc.visible_to or set(Role)) if readable else None,
             "readable": readable,
@@ -304,6 +345,7 @@ class Service:
         superseded = lineage.superseded(alert.source)
         overdue = alert.due_on < self.today and alert.status in pipeline.OPEN_STATUSES
         verdict = alert.verdict
+        can_decide = not hidden and viewer.in_charge(*self.alert_owners(alert))
         return {
             "alert_id": alert.alert_id,
             "label": verdict.label,
@@ -319,7 +361,8 @@ class Service:
             "ask": None if hidden else verdict.ask,
             "proposed_text": None if hidden else verdict.proposed_text,
             "problems": [] if hidden else list(alert.problems),
-            "can_approve": alert.can_approve and not hidden and viewer.role in DECIDERS,
+            "can_decide": can_decide,
+            "can_approve": alert.can_approve and can_decide,
             "source": self.passage_view(alert.source, viewer, hidden),
             "source_official": lineage.is_official(self.document_of(alert.source)),
             "target": self.passage_view(alert.target, viewer, hidden),
@@ -435,12 +478,11 @@ def set_authority(
     doc_id: str, version: str, body: AuthorityRequest, service: ServiceDep, viewer: ViewerDep
 ) -> dict[str, Any]:
     """Xác nhận hoặc bỏ xác nhận nguồn chuẩn. Cảnh báo đã có chỉ đổi ở lượt đối chiếu sau."""
-    viewer.require_role(DECIDERS, "xác nhận nguồn chuẩn")
     with service.writing:
         doc = service.version(doc_id, version)
         viewer.require_read(doc)
-        change = service.store.confirm_authority if body.confirmed else service.store.withdraw_authority
-        change(doc_id, version)
+        service.require_confirm(doc, viewer)
+        service.store.set_authority(doc_id, version, body.confirmed, viewer.user)
     return service.document_view(doc, viewer)
 
 
@@ -453,8 +495,6 @@ def upload_document(
     meta: Annotated[str, Form(max_length=5000)] = "",
 ) -> dict[str, Any]:
     viewer.require_role(EDITORS, "tải tài liệu lên")
-    if authoritative:
-        viewer.require_role(DECIDERS, "xác nhận nguồn chuẩn")
     parsed = _read_upload(file, meta, service.settings.max_upload_bytes)
     with service.writing:
         kind = _add_document(service, viewer, parsed, authoritative)
@@ -476,6 +516,13 @@ def _add_document(service: Service, viewer: Viewer, parsed: ParsedDoc, authorita
     before = store.current_version(doc.doc_id)
     replaced = store.current_version(doc.supersedes) if doc.supersedes else None
     viewer.require_read(*[known for known in (before, replaced) if known])
+    if authoritative:
+        service.require_confirm(doc, viewer)
+    if before and not same_unit(before.owner, doc.owner) and not viewer.in_charge(before.owner):
+        raise _forbidden(
+            f"{doc.doc_id} do {before.owner} phụ trách. Chỉ họ hoặc HR được đổi người phụ trách."
+            f" Ghi lại {before.owner} ở ô người phụ trách rồi tải lại."
+        )
     is_known = store.get_version(doc.doc_id, doc.version) is not None
     if doc.supersedes and doc.doc_id in store.predecessors(doc.supersedes):
         raise _invalid(
@@ -492,7 +539,7 @@ def _add_document(service: Service, viewer: Viewer, parsed: ParsedDoc, authorita
         message = f"{error}. Tăng số phiên bản trong file rồi tải lại."
         raise ApiError(409, "version_conflict", message) from error
     if authoritative:
-        store.confirm_authority(doc.doc_id, doc.version)
+        store.set_authority(doc.doc_id, doc.version, True, viewer.user)
     return "unchanged" if is_known else "new_version" if before else "new"
 
 
@@ -701,7 +748,7 @@ def decide(alert_id: str, body: DecisionRequest, service: ServiceDep, viewer: Vi
     viewer.require_role(DECIDERS, "quyết định cảnh báo")
     if not viewer.user:
         raise _forbidden("Thiếu tên người quyết định. Gửi header X-KG-User.")
-    alert = service.readable_alert(alert_id, viewer)
+    alert = service.decidable_alert(alert_id, viewer)
     status = DECISION_STATUS[body.decision]
     if alert.status is AlertStatus.RESOLVED:
         raise ApiError(409, "blocked", "Cảnh báo này đã xử lý xong nên không nhận thêm quyết định.")
@@ -723,7 +770,7 @@ def _is_repeat(history: list[Decision], status: AlertStatus, user: str, note: st
 @router.get("/alerts/{alert_id}/fix")
 def download_fix(alert_id: str, service: ServiceDep, viewer: ViewerDep) -> Response:
     viewer.require_role(DECIDERS, "tải bản sửa")
-    alert = service.readable_alert(alert_id, viewer)
+    alert = service.decidable_alert(alert_id, viewer)
     viewer.require_read(service.current(alert.target.doc_id))
     if not alert.can_approve:
         problems = "; ".join(alert.problems)

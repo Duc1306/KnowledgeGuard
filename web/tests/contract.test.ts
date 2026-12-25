@@ -40,6 +40,7 @@ const raw = {
 	ask: null,
 	proposed_text: null,
 	problems: [],
+	can_decide: true,
 	can_approve: true,
 	source: visible,
 	target: visible,

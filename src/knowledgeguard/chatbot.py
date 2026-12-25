@@ -3,7 +3,7 @@
 import json
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -22,11 +22,14 @@ from knowledgeguard.llm_judge import (
     cost_usd,
 )
 from knowledgeguard.models import TOP_K, Chunk, DocVersion
+from knowledgeguard.pipeline import cites, is_background, is_context_only
 from knowledgeguard.privacy import mask_all, restore
 from knowledgeguard.retrieve import Retriever
 from knowledgeguard.store import Store
 
 Stage = Literal["before", "after"]
+LINK_ROUNDS = 2  # quy định chung dẫn sang phụ lục, rồi phụ lục nêu dành cho ai
+MAX_LINKED = 5  # số đoạn đọc thêm tối đa cho một câu hỏi
 NO_KEY = "Chưa có khóa LLM nên chatbot chưa trả lời. Đặt khóa theo phần Cấu hình trong README rồi chạy lại."
 
 _DAY = re.compile(r"(?<!\d)(\d{1,2})/(\d{1,2})/(\d{4})(?!\d)")
@@ -223,8 +226,7 @@ def _answer(
 ) -> ChatAnswer:
     on = asked_date(question.question, as_of)
     in_force = store.versions_in_force(on)
-    inactive = frozenset(doc.doc_id for doc in store.list_documents() if doc.doc_id not in in_force)
-    passages = [hit.chunk for hit in retriever_on(on).search(question.question, TOP_K, inactive)]
+    passages = passages_for(store, retriever_on(on), question.question, in_force)
     answer, cited, error = None, (), None
     try:
         answer, cited = chatbot.reply(
@@ -243,6 +245,41 @@ def _answer(
         source_correct=None if answer is None else _is_source_correct(passages, cited, question.source),
         error=error,
     )
+
+
+def passages_for(
+    store: Store, retriever: Retriever, question: str, in_force: Mapping[str, DocVersion]
+) -> list[Chunk]:
+    """Các đoạn khớp câu hỏi nhất, rồi tới các đoạn cần đọc kèm để hiểu chúng.
+
+    Một phụ lục thường tách mức áp dụng và nhóm được áp dụng thành hai mục, và câu hỏi hiếm khi khớp cả hai.
+    """
+    inactive = frozenset(doc.doc_id for doc in store.list_documents() if doc.doc_id not in in_force)
+    found = [hit.chunk for hit in retriever.search(question, TOP_K, inactive)]
+    limit = len(found) + MAX_LINKED
+    fresh = found
+    for _ in range(LINK_ROUNDS):
+        pool = [chunk for chunk in _linked(store, fresh, in_force) if chunk not in found]
+        ranked = [hit.chunk for hit in Retriever(pool, None).search(question, len(pool))]
+        scopes = [chunk for chunk in pool if is_background(chunk)]
+        # `pool` đứng cuối để giữ cả đoạn không chung từ nào với câu hỏi, ví dụ "Số lượng tối đa là 4 bộ".
+        fresh = list(dict.fromkeys([*scopes, *ranked, *pool]))[: limit - len(found)]
+        found = [*found, *fresh]
+    return found
+
+
+def _linked(store: Store, chunks: list[Chunk], in_force: Mapping[str, DocVersion]) -> list[Chunk]:
+    """Phạm vi và ngoại lệ của tài liệu chứa `chunks`, cùng nội dung tài liệu mà chúng dẫn tới."""
+    linked: dict[Chunk, None] = {}
+    for chunk in chunks:
+        siblings = store.chunks(chunk.doc_id, chunk.version)
+        opens_document = is_context_only(chunk)
+        linked |= dict.fromkeys(c for c in siblings if opens_document or is_background(c))
+        text = f"{chunk.heading}\n{chunk.quote}"
+        for doc in in_force.values():
+            if doc.doc_id != chunk.doc_id and cites(text, doc.doc_id):
+                linked |= dict.fromkeys(store.chunks(doc.doc_id, doc.version))
+    return list(linked)
 
 
 def _passage(store: Store, chunk: Chunk, doc: DocVersion) -> Passage:

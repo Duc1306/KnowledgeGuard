@@ -52,6 +52,12 @@ CREATE TABLE IF NOT EXISTS authorities (
     PRIMARY KEY (doc_id, version),
     FOREIGN KEY (doc_id, version) REFERENCES documents (doc_id, version)
 );
+CREATE TABLE IF NOT EXISTS authority_changes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    doc_id TEXT NOT NULL, version TEXT NOT NULL,
+    confirmed INTEGER NOT NULL, changed_by TEXT NOT NULL, changed_at TEXT NOT NULL,
+    FOREIGN KEY (doc_id, version) REFERENCES documents (doc_id, version)
+);
 CREATE TABLE IF NOT EXISTS chat_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL
 );
@@ -71,6 +77,7 @@ _DEMO_TABLES = (
     "alerts",
     "runs",
     "authorities",
+    "authority_changes",
     "originals",
     "chunks",
     "documents",
@@ -94,6 +101,15 @@ class Decision:
     decided_by: str
     note: str
     decided_at: datetime  # UTC
+
+
+@dataclass(frozen=True)
+class AuthorityChange:
+    """Một lần xác nhận hoặc bỏ xác nhận nguồn chuẩn."""
+
+    confirmed: bool
+    changed_by: str
+    changed_at: datetime  # UTC
 
 
 @dataclass(frozen=True)
@@ -210,14 +226,34 @@ class Store:
         """Mã mọi tài liệu mà `doc_id` thay thế, trực tiếp hoặc qua tài liệu khác."""
         return _predecessors([_version(row) for row in self._rows("SELECT * FROM documents")], doc_id)
 
-    def confirm_authority(self, doc_id: str, version: str) -> None:
-        """Ghi nhận người dùng đã xác nhận phiên bản này là nguồn chuẩn."""
+    def set_authority(self, doc_id: str, version: str, confirmed: bool, changed_by: str) -> None:
+        """Xác nhận hoặc bỏ xác nhận nguồn chuẩn. Chỉ ghi nhật ký khi trạng thái thật sự đổi."""
+        if not changed_by.strip():
+            raise StoreError("Thiếu người xác nhận nguồn chuẩn")
+        change = (
+            "INSERT OR IGNORE INTO authorities VALUES (?, ?)"
+            if confirmed
+            else "DELETE FROM authorities WHERE doc_id = ? AND version = ?"
+        )
         with self._transaction() as db:
-            db.execute("INSERT OR IGNORE INTO authorities VALUES (?, ?)", (doc_id, version))
+            if db.execute(change, (doc_id, version)).rowcount:
+                db.execute(
+                    "INSERT INTO authority_changes (doc_id, version, confirmed, changed_by, changed_at)"
+                    " VALUES (?, ?, ?, ?, ?)",
+                    (doc_id, version, confirmed, changed_by, _now()),
+                )
 
-    def withdraw_authority(self, doc_id: str, version: str) -> None:
-        with self._transaction() as db:
-            db.execute("DELETE FROM authorities WHERE doc_id = ? AND version = ?", (doc_id, version))
+    def authority_changes(self, doc_id: str, version: str) -> list[AuthorityChange]:
+        """Lịch sử xác nhận, cũ nhất trước. Trống với lần xác nhận có từ trước khi kho giữ lịch sử này."""
+        rows = self._rows(
+            "SELECT * FROM authority_changes WHERE doc_id = ? AND version = ? ORDER BY id", doc_id, version
+        )
+        return [
+            AuthorityChange(
+                bool(row["confirmed"]), row["changed_by"], datetime.fromisoformat(row["changed_at"])
+            )
+            for row in rows
+        ]
 
     def is_authoritative(self, doc_id: str, version: str) -> bool:
         return bool(self._rows("SELECT 1 FROM authorities WHERE doc_id = ? AND version = ?", doc_id, version))

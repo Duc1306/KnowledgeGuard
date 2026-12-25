@@ -45,6 +45,11 @@ export function viewOnlyNote({ demo }: Identity, roles: string, task: string): s
 		: `Tài khoản của bạn chỉ được xem. Liên hệ HR nếu bạn cần ${task}.`;
 }
 
+/** Câu báo khi vai này được quyết định, nhưng không phải với tài liệu của `owners`. */
+export function otherOwnerNote(owners: readonly string[], task: string): string {
+	return `Phần này do ${[...new Set(owners)].join(" và ")} phụ trách. Nhờ họ hoặc HR ${task}.`;
+}
+
 export const ROLES: readonly Role[] = ["hr", "doc_owner", "ai_team", "staff"];
 
 export const ROLE_NAMES: Record<Role, string> = {

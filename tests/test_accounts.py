@@ -7,6 +7,7 @@ import sys
 import threading
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from contextlib import closing
 from itertools import islice
 from pathlib import Path
 
@@ -121,7 +122,7 @@ def test_every_route_needs_a_session(client: TestClient) -> None:
 def test_identity_comes_only_from_the_session(client: TestClient) -> None:
     log_in(client, "tu")
     who = client.get("/api/session", headers=AS_HR).json()
-    expected = {"username": "tu", "display_name": "Lê Tú", "role": "staff", "active": True}
+    expected = {"username": "tu", "display_name": "Lê Tú", "role": "staff", "active": True, "unit": ""}
     assert who == {**expected, "must_change_password": False}
     scan = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}, headers=AS_HR)
     assert error(scan) == (403, "forbidden")
@@ -394,8 +395,9 @@ def test_account_changes_that_end_sessions(client: TestClient, change: dict, end
 
 def test_hr_manages_accounts(client: TestClient) -> None:
     log_in(client)
-    new = {"username": "Mai.HN", "display_name": "Mai", "role": "doc_owner", "password": OTHER}
-    created = {"username": "mai.hn", "display_name": "Mai", "role": "doc_owner", "active": True}
+    unit = {"unit": "Hành chính Hà Nội"}
+    new = {"username": "Mai.HN", "display_name": "Mai", "role": "doc_owner", "password": OTHER, **unit}
+    created = {"username": "mai.hn", "display_name": "Mai", "role": "doc_owner", "active": True, **unit}
     created["must_change_password"] = True
     assert client.post("/api/accounts", json=new).json() == created
     assert error(client.post("/api/accounts", json={**new, "username": "MAI.hn"})) == (409, "account_exists")
@@ -417,6 +419,9 @@ def test_hr_manages_accounts(client: TestClient) -> None:
         {"username": "../x"},
         {"display_name": "  "},
         {"display_name": "a\nb"},
+        {"role": "doc_owner"},
+        {"role": "doc_owner", "unit": "  "},
+        {"unit": "x" * 201},
         {"password": "123456789"},
         {"password": "1234567890"},
         {"password": "aaaaaaaaaaaa"},
@@ -564,3 +569,40 @@ def test_command_line_prompts_twice(
     assert Accounts(db).login("lan", PASSWORD)
     printed = capsys.readouterr()
     assert PASSWORD not in printed.out + printed.err
+
+
+def test_owner_account_decides_only_for_its_unit(client: TestClient) -> None:
+    log_in(client)
+    for path in [*sorted((DATA / "docs/dev").glob("*.md")), DATA / "updates/dev/HR-02.md"]:
+        files = {"file": (path.name, path.read_bytes(), "text/markdown")}
+        assert client.post("/api/documents", files=files).status_code == 200
+    scanned = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}).json()
+    [handbook] = [a["alert_id"] for a in scanned["alerts"] if a["target"]["doc_id"] == "HB-04"]
+    url, body = f"/api/alerts/{handbook}/decisions", {"decision": "verify"}
+
+    assert error(client.patch("/api/accounts/tu", json={"role": "doc_owner"})) == (400, "invalid_account")
+    change = {"role": "doc_owner", "unit": "Hành chính Hà Nội"}
+    assert client.patch("/api/accounts/tu", json=change).status_code == 200
+    tu = signed_in(client, "tu")
+    assert error(tu.post(url, json=body, headers=AS_HR)) == (403, "forbidden")
+
+    assert client.patch("/api/accounts/tu", json={"unit": "Chủ tài liệu Handbook"}).status_code == 200
+    assert tu.post(url, json=body).json()["decisions"][0]["decided_by"] == "Lê Tú (tu)"
+    assert error(client.patch("/api/accounts/tu", json={"unit": ""})) == (400, "invalid_account")
+
+
+def test_store_from_before_units_opens_and_waits_for_hr(db: Path, three_accounts: Path) -> None:
+    shutil.copy(three_accounts, db)
+    with closing(sqlite3.connect(db)) as old, old:
+        old.execute("ALTER TABLE accounts DROP COLUMN unit")
+        old.execute("UPDATE accounts SET role = 'doc_owner' WHERE username = 'tu'")
+
+    for _ in range(2):
+        opened = Accounts(db)
+        assert {account.username: account.unit for account in opened.all()} == {
+            "lan": "",
+            "minh": "",
+            "tu": "",
+        }
+        assert opened.update("tu", active=False).active is False
+        opened.close()

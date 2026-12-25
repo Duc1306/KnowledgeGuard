@@ -24,6 +24,8 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Chatbot bằng LLM, 10 câu mới do người phụ trách soạn | Ngày 24/12/2026 với `gpt-6.2-sol`, AI viết code chưa xem nội dung trước khi chấm. Người phụ trách chấm trên phiếu | Đúng 7/10, đúng một phần 2/10, sai 1/10, giống nhau trước và sau khi sửa tài liệu. Dẫn đúng nguồn 8/8 | Tham khảo, chỉ có 10 câu. PRD không đặt ngưỡng cho chatbot |
 | Rà soát toàn kho bằng LLM trên tài liệu `dev` | Ngày 25/12/2026 với `gpt-6.2-sol`, ngày đối chiếu 04/01/2027, chạy hai lượt liên tiếp | Hai lượt so được 33/96 cặp liên quan rồi dừng vì hết ngân sách. Có 3 cảnh báo `CONFLICT` và 11 `NEEDS_REVIEW`. Xem mục Rà soát | Chạy được và chạy tiếp được. Chưa có đáp án để tính Recall, Precision |
 | Đăng nhập, phân quyền, đổi mật khẩu lần đầu | `verify.mjs`, `tests/test_accounts.py`, một lượt soi bảo mật do AI không viết phần này thực hiện | Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác tìm thấy đã sửa, trừ giới hạn ở mục dưới | Đạt trên một máy, chưa thử qua `https` |
+| Chủ tài liệu chỉ quyết định cảnh báo của đơn vị mình | `tests/test_api.py`, `tests/test_accounts.py`, `verify.mjs`, ngày 25/12/2026 | Đơn vị khác đọc được nhưng nhận lỗi 403 khi quyết định, tải bản sửa, xác nhận nguồn chuẩn hoặc tự nhận tài liệu về mình | Đạt |
+| Ghi lại ai xác nhận nguồn chuẩn và lúc nào | `tests/test_audit.py`, `verify.mjs`, ngày 25/12/2026 | Trang tài liệu hiện tên và thời điểm của từng lần xác nhận, bỏ xác nhận | Đạt |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
@@ -95,6 +97,10 @@ Người phụ trách soạn câu hỏi và đáp án. Prompt đã chốt ở co
 
 Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 câu khớp đáp án. AI viết code tự đối chiếu, người phụ trách chưa chấm. Hai lượt chạy lại tốn khoảng 0,09 USD: lượt đầu chỉ sửa prompt, M03 vẫn kể thừa phụ lục, nên có thêm phần tên tài liệu. Bảy câu còn lại của bộ mới cũng được chạy lại với bản này ở cả hai trạng thái, tốn khoảng 0,04 USD. Người phụ trách chấm đúng 7/7, nên bản sửa không làm hỏng câu nào. AI viết code vẫn chưa đọc nội dung bảy câu đó. **Điểm độc lập vẫn là 7/10**, vì bản sửa dựa trên ba câu của chính bộ này. Muốn có điểm mới cần câu hỏi mới.
 
+**Đọc theo dẫn chiếu, ngày 25/12/2026.** Bản sửa prompt ở trên không giúp được khi chatbot không nhận đủ đoạn cần thiết. AI viết code soạn 12 câu hỏi mới và ghi trước các đoạn mà mỗi câu phải có. Trước khi sửa, 8/12 câu đủ căn cứ. Bốn câu còn lại đều thiếu một nửa của phụ lục: có mức mà không có nhóm áp dụng, hoặc ngược lại.
+
+Giờ chatbot đọc thêm tối đa 5 đoạn: phạm vi và ngoại lệ của tài liệu vừa tìm thấy, cùng tài liệu mà nó dẫn tới. Đo lại được 12/12, và mỗi câu gửi trung bình 7,6 đoạn thay vì 5. Phép đo này chỉ kiểm tra việc tìm đoạn. **Câu trả lời của LLM sau thay đổi này chưa được đo**, nên điểm 7/10 và 7/7 ở trên thuộc về phiên bản trước.
+
 ## Rà soát toàn kho bằng LLM
 
 Kho gồm tài liệu `dev`, chưa ai xác nhận nguồn chuẩn. Mỗi lượt có trần 40 lần gọi và 0,30 USD.
@@ -123,7 +129,9 @@ Kho gồm tài liệu `dev`, chưa ai xác nhận nguồn chuẩn. Mỗi lượt
 
 - Bộ luật không đọc được số hàng trăm viết bằng chữ ("năm trăm nghìn"), không quy đổi "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần, và không coi "miễn phí" là trái với một mức phí. Phần lớn các ca này được chuyển người xác minh.
 - Rà soát vào ngày khác tạo cảnh báo mới cho cặp đã được đồng ý mà tài liệu chưa sửa, và phải trả tiền LLM lại.
-- Kho chưa ghi ai là người xác nhận nguồn chuẩn.
+- Nguồn chuẩn được xác nhận trước ngày 25/12/2026 không có tên người xác nhận, vì khi đó kho chưa lưu.
+- Chatbot chỉ đọc theo dẫn chiếu khi lượt tìm đầu đã thấy ít nhất một mảnh liên quan.
+- Mọi vai trừ nhân viên đều tải được phiên bản mới cho tài liệu của đơn vị khác. Quét lại sau đó có thể đóng cảnh báo.
 - Bộ luật có thể bỏ sót khi một bên nêu tần suất cụ thể còn bên kia chỉ viết "thường xuyên".
 - Bộ luật đôi khi hỏi thừa khi hai câu chỉ khác cách diễn đạt.
 - Số điện thoại hoặc giấy tờ bị ngắt giữa chừng bằng xuống dòng có thể không được che.

@@ -14,6 +14,8 @@ const handbook = documentInfo(
 		effective_to: null,
 		supersedes: null,
 		confirmed: false,
+		can_confirm: true,
+		authority_changes: [],
 		versions: ["v3", "v4"],
 		visible_to: ["hr"],
 		readable: true,

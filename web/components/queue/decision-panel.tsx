@@ -8,7 +8,7 @@ import { api, type ApiError } from "@/lib/api";
 import type { Alert, Decision, DecisionKind, OpenAlert } from "@/lib/contract";
 import { formatTime } from "@/lib/dates";
 import { trackedChanges, type Edit } from "@/lib/diff";
-import { canDecide, viewOnlyNote } from "@/lib/identity";
+import { canDecide, otherOwnerNote, viewOnlyNote } from "@/lib/identity";
 import { fixedFileName } from "@/lib/document-meta";
 import { saveFile } from "@/lib/save-file";
 import { DECISIONS, exceptionNote, placeOf, STATUSES } from "@/lib/wording";
@@ -21,7 +21,7 @@ type DecisionPanelProps = { alert: OpenAlert; onDecided: (alert: Alert) => void 
 
 export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 	const identity = useIdentity();
-	const readOnly = !canDecide(identity);
+	const task = alert.status === "approved" ? "tải bản nháp đã sửa hoặc đổi quyết định" : "quyết định";
 	return (
 		<div className={styles.panel}>
 			<Proposal alert={alert} />
@@ -30,16 +30,14 @@ export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 					<h2>{STATUSES.resolved}</h2>
 					<p>Bản mới của {alert.target.doc_id} không còn trái với nguồn chuẩn.</p>
 				</section>
-			) : readOnly ? (
+			) : !alert.can_decide ? (
 				<section className={styles.decide}>
 					<h2>{STATUSES[alert.status]}</h2>
 					<Exception alert={alert} />
 					<p>
-						{viewOnlyNote(
-							identity,
-							"HR hoặc chủ tài liệu",
-							alert.status === "approved" ? "tải bản nháp đã sửa hoặc đổi quyết định" : "quyết định",
-						)}
+						{canDecide(identity)
+							? otherOwnerNote([alert.source.owner, alert.target.owner], task)
+							: viewOnlyNote(identity, "HR hoặc chủ tài liệu", task)}
 					</p>
 				</section>
 			) : (
