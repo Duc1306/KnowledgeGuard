@@ -114,7 +114,8 @@ export KG_SOURCE_DIR=/srv/tai-lieu-hr
 | File khai báo thay thế tài liệu khác | Chờ HR đồng ý |
 | Đổi tên hoặc chuyển thư mục con | Vẫn là tài liệu cũ |
 | Xóa file | Phiên bản đó bị chặn khỏi tìm kiếm, chatbot và bản nháp ở lần xem tiếp theo. HR và người phụ trách còn xem được lịch sử. Bản cũ hơn không tự áp dụng trở lại |
-| Đưa file trở lại | Phiên bản đó được mở lại |
+| Đưa file trở lại | Đọc xong file thì phiên bản đó và các bản cũ hơn của file được mở lại |
+| Đưa bản cũ về thay bản mới | Bản mới bị chặn. Bản cũ xem được nhưng chưa tự áp dụng. Muốn áp dụng thì tăng số phiên bản và ghi ngày hiệu lực không sớm hơn bản mới |
 | Xóa file đang có cảnh báo | Cảnh báo ở lại hàng chờ, kể cả khi kiểm tra lại. Chưa đồng ý sửa hay đưa bản nháp ra được cho tới khi file trở lại hoặc có bản khác |
 | Mất kết nối với cả thư mục | Không thu hồi gì. Trang thư mục báo mất kết nối từ lúc nào |
 

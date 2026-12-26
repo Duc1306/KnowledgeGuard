@@ -440,6 +440,64 @@ def test_older_version_does_not_come_back_by_itself(site: Site) -> None:
     assert site.found_by_chat() == set()
 
 
+@pytest.mark.parametrize("is_seen_deleted", [True, False])
+def test_putting_an_older_version_back_does_not_reopen_the_newer_one(
+    site: Site, is_seen_deleted: bool
+) -> None:
+    """Kết quả như nhau dù lần xem thư mục có kịp thấy tệp bị xóa hay không."""
+    path = site.write("a.md", markdown("P-01", 2))
+    site.sync()
+    site.classify("P-01")
+    newer = markdown("P-01", 1, version="v2", effective_from="2026-06-01")
+    path.write_text(newer, encoding="utf-8")
+    site.sync()
+    path.unlink()
+    if is_seen_deleted:
+        site.sync()
+    site.write("a.md", markdown("P-01", 2))
+    site.sync()
+
+    assert site.file("a.md")["version"] == "v1"
+    assert site.rows("SELECT * FROM withdrawals") == [("P-01", "v2")]
+    opened = [site["staff"].get(f"/api/documents/P-01/versions/{v}").status_code for v in ("v1", "v2")]
+    assert opened == [200, 403]
+    assert site.found_by_chat() == set()  # bản cũ hơn không tự áp dụng trở lại
+
+    path.write_text(newer, encoding="utf-8")
+    site.sync()
+    assert site.rows("SELECT * FROM withdrawals") == []
+    assert site.found_by_chat() == {"P-01"}
+
+
+def test_file_that_returns_reopens_the_history_it_carried(site: Site) -> None:
+    """Bản mới có thể chưa tới ngày hiệu lực, nên bản đang áp dụng phải trở lại cùng nó."""
+    path = site.write("a.md", markdown("P-01", 2))
+    site.sync()
+    site.classify("P-01")
+    coming = markdown("P-01", 1, version="v2", effective_from="2027-06-01")
+    path.write_text(coming, encoding="utf-8")
+    site.sync()
+    path.unlink()
+    site.sync()
+    assert site.found_by_chat() == set()
+    site.write("a.md", coming)
+    site.sync()
+    assert site.rows("SELECT * FROM withdrawals") == []
+    assert site.found_by_chat() == {"P-01"}
+
+
+def test_returned_file_stays_blocked_until_it_is_read(site: Site) -> None:
+    path = site.write("a.md", markdown("P-01"))
+    site.sync()
+    site.classify("P-01")
+    path.unlink()
+    site.sync()
+    site.write("a.md", markdown("P-01", 9))  # nội dung khác nhưng vẫn ghi v1
+    site.sync()
+    assert site.file("a.md")["state"] == "needs_fix"
+    assert site.documents()["P-01"]["withdrawn"] is True
+
+
 def test_document_kept_in_another_file_is_not_withdrawn(site: Site) -> None:
     first = site.write("a.md", markdown("P-01"))
     site.write("ban-sao.md", markdown("P-01"))

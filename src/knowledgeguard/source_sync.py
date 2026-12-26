@@ -184,8 +184,7 @@ class SourceSync:
                 continue
             was_missed = file.path in checksums and old.checksum != checksums[file.path]
             if old.state is FileState.REMOVED:
-                old = self._advance(old, EventKind.RESTORED, file)
-                self._withdraw(old, False)
+                old = self._advance(old, EventKind.RESTORED, file)  # còn bị chặn cho tới khi đọc xong
             if file.path != old.path:
                 old = self._advance(old, EventKind.RENAMED, file)
             if file.revision != old.revision or was_missed:
@@ -195,7 +194,7 @@ class SourceSync:
         seen = {file.file_key for file in present.values()}
         for key, old in known.items():
             if key not in seen and old.state is not FileState.REMOVED:
-                self._withdraw(self._advance(old, EventKind.REMOVED, None), True)
+                self._withdraw(self._advance(old, EventKind.REMOVED, None))
 
     def _is_settling(self, file: SourceFile, old: TrackedFile | None) -> bool:
         is_new = old is None or old.revision != file.revision
@@ -294,19 +293,45 @@ class SourceSync:
             self._update(old, **changed)
         return self.file(old.file_key)
 
-    def _withdraw(self, file: TrackedFile, withdrawn: bool) -> None:
-        """Chặn các phiên bản chỉ còn ở tệp này, hoặc mở lại khi tệp trở về."""
-        carried = self._store.rows(
-            "SELECT doc_id, version FROM source_versions v WHERE file_key = ?1 AND (NOT ?2 OR NOT EXISTS"
+    def _withdraw(self, file: TrackedFile) -> None:
+        """Chặn các phiên bản chỉ còn ở tệp này."""
+        for doc_id, version in self._only_in(file):
+            self._store.set_withdrawn(doc_id, version, True, f"Tệp {file.path} không còn trong kho nguồn")
+
+    def _only_in(self, file: TrackedFile) -> list[tuple[str, str]]:
+        """Mã và phiên bản mà tệp này từng chứa và không tệp nào khác đang có trong nguồn từng chứa."""
+        rows = self._store.rows(
+            "SELECT doc_id, version FROM source_versions v WHERE file_key = ?1 AND NOT EXISTS"
             " (SELECT 1 FROM source_versions o JOIN source_files f USING (file_key)"
             " WHERE o.doc_id = v.doc_id AND o.version = v.version AND f.state <> 'removed'"
-            " AND f.file_key <> ?1))",
+            " AND f.file_key <> ?1)",
             file.file_key,
-            withdrawn,
         )
-        reason = f"Tệp {file.path} " + ("không còn trong kho nguồn" if withdrawn else "đã trở lại kho nguồn")
+        return [(row["doc_id"], row["version"]) for row in rows]
+
+    def _reopen(self, file: TrackedFile, doc_id: str, version: str) -> None:
+        """Mở bản tệp đang chứa cùng các bản cũ hơn tệp từng chứa, và chặn các bản mới hơn.
+
+        Bản cũ hơn được mở vì bản đang chứa có thể chưa tới ngày hiệu lực. Bản mới hơn không còn trong tệp:
+        có người đã đưa bản cũ về, dù lần xem thư mục có kịp thấy tệp bị xóa hay không.
+        """
+        carried = self._store.rows(
+            "SELECT d.version, d.seq > held.seq AS is_newer FROM source_versions v"
+            " JOIN documents d USING (doc_id, version)"
+            " JOIN documents held ON held.doc_id = d.doc_id AND held.version = ?3"
+            " WHERE v.file_key = ?1 AND v.doc_id = ?2",
+            file.file_key,
+            doc_id,
+            version,
+        )
+        only_here = set(self._only_in(file))
         for row in carried:
-            self._store.set_withdrawn(row["doc_id"], row["version"], withdrawn, reason)
+            if not row["is_newer"]:
+                reason = f"Tệp {file.path} trong kho nguồn chứa bản này hoặc bản sau nó"
+                self._store.set_withdrawn(doc_id, row["version"], False, reason)
+            elif (doc_id, row["version"]) in only_here:
+                reason = f"Tệp {file.path} đã trở về phiên bản {version}"
+                self._store.set_withdrawn(doc_id, row["version"], True, reason)
 
     # Đọc nội dung mới
 
@@ -341,6 +366,8 @@ class SourceSync:
             if checksum == file.imported_checksum:
                 with self._store.transaction():
                     self._update(file, checksum=checksum, state=FileState.IMPORTED.value, problem=None)
+                    if file.doc_id and file.version:
+                        self._reopen(file, file.doc_id, file.version)
                     return self._close(event, "unchanged")
             parsed = self.parse(file, content, content.meta)
             if not self._writing.acquire(timeout=1.0):
@@ -451,9 +478,7 @@ class SourceSync:
                 "INSERT OR IGNORE INTO source_versions VALUES (?, ?, ?)",
                 (file.file_key, doc.doc_id, doc.version),
             )
-            self._store.set_withdrawn(
-                doc.doc_id, doc.version, False, f"Tệp {file.path} trong kho nguồn chứa bản này"
-            )
+            self._reopen(file, doc.doc_id, doc.version)
             self._update(
                 file,
                 checksum=checksum,
@@ -467,17 +492,10 @@ class SourceSync:
 
     def _drop_document(self, file: TrackedFile, doc_id: str) -> None:
         with self._store.transaction() as db:
-            versions = self._store.rows(
-                "SELECT version FROM source_versions v WHERE file_key = ?1 AND doc_id = ?2 AND NOT EXISTS"
-                " (SELECT 1 FROM source_versions o JOIN source_files f USING (file_key)"
-                " WHERE o.doc_id = v.doc_id AND o.version = v.version AND f.state <> 'removed'"
-                " AND f.file_key <> ?1)",
-                file.file_key,
-                doc_id,
-            )
-            for row in versions:
-                reason = f"Tệp {file.path} đã đổi sang mã tài liệu khác"
-                self._store.set_withdrawn(doc_id, row["version"], True, reason)
+            reason = f"Tệp {file.path} đã đổi sang mã tài liệu khác"
+            for old_id, version in self._only_in(file):
+                if old_id == doc_id:
+                    self._store.set_withdrawn(doc_id, version, True, reason)
             db.execute(
                 "DELETE FROM source_versions WHERE file_key = ? AND doc_id = ?", (file.file_key, doc_id)
             )
