@@ -23,6 +23,13 @@ Viết sáng thứ Bảy 26/12/2026. Hạn buổi thử là thứ Tư 30/12/2026
 | Sao lưu và khôi phục | Có lệnh khôi phục sang file mới và đối chiếu hai kho |
 | Chấm điểm trung thực | Cặp chưa được xét không còn bị tính là đúng |
 
+### Làm thêm trong ngày 26/12
+
+| Việc | Bạn thấy gì khi dùng |
+|---|---|
+| Đọc mức tiền viết bằng chữ | Đổi "500.000" thành "năm trăm nghìn" mà mức vẫn sai thì việc vẫn mở. Chỗ chưa đọc chắc thì hệ thống hỏi lại |
+| Nói rõ đã kiểm tra những gì | Kết quả quét ghi đã đối chiếu bao nhiêu cặp, còn thiếu bao nhiêu. Kho chưa có gì để so thì không còn báo là không có điểm trái |
+
 ### Đã làm nhưng đang tắt
 
 Những phần này mới được thử với dịch vụ giả. Cần thử thật trước khi tin dùng.
@@ -73,6 +80,12 @@ Người thử phải ngồi trên chính máy đang chạy công cụ, vì bả
 | Thử đọc file HR thật đã được phép dùng | Bạn đưa file, AI chạy trên máy | Mới thử trên file tự sinh |
 | Thử thật từng phần đang tắt mà bạn định dùng | Bạn cấp tài khoản, AI làm | Mới thử với bản giả |
 | Soát lỗi độc lập phần giao việc và thông báo | AI khác | Phần này gộp sau lượt soát |
+
+### Chưa làm, cần xong trước khi bật tính năng tương ứng
+
+- KG-15: báo lại khi một việc mất người nhận lần nữa. Cần trước khi giao việc cho nhiều tài khoản.
+- KG-16: chỉ đóng việc chatbot khi mọi câu từng lỗi được kiểm tra lại. Cần trước khi nối chatbot của công ty.
+- KG-17: không trộn kết quả của hai mô hình trong một tác vụ. Cần trước khi đổi mô hình giữa chừng.
 
 ### Chưa làm, vì cần bạn chọn hoặc cấp tài khoản
 

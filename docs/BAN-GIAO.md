@@ -32,7 +32,21 @@ Mỗi việc do một agent riêng làm. Sau đó tôi gộp lại, và một ag
 
 Cách bật các phần đang tắt nằm trong [README](../README.md) và [hướng dẫn vận hành](VAN-HANH.md).
 
+### Chiều tối 26/12, sau lượt rà soát trước đợt thử
+
+[Bản rà soát trước đợt thử](BAN-GIAO-CLAUDE-PILOT-2026-12-26.md) tìm ra năm việc. Hai việc đầu đã làm, ba việc sau chưa.
+
+| Mã | Người dùng được gì | Trạng thái |
+|---|---|---|
+| KG-13 | Viết lại mức tiền sai bằng chữ không còn làm mất việc. Chỗ chưa đọc chắc thì hỏi người phụ trách | [Đã làm](evidence/KG-13.md) |
+| KG-14 | Kết quả quét nói rõ đã đối chiếu bao nhiêu cặp, còn thiếu bao nhiêu và vì sao | [Đã làm](evidence/KG-14.md) |
+| KG-15 | Báo lại khi cùng một việc mất người nhận lần nữa | Chưa làm. Cần trước khi giao việc cho nhiều tài khoản |
+| KG-16 | Chỉ đóng việc chatbot khi mọi câu từng lỗi đều được kiểm tra lại | Chưa làm. Cần trước khi nối chatbot của công ty |
+| KG-17 | Không trộn kết quả của hai mô hình trong một tác vụ | Chưa làm. Cần trước khi đổi mô hình giữa chừng |
+
 ### Tình trạng kiểm tra
+
+Bảng dưới là kết quả sáng 26/12. Kết quả sau KG-13 và KG-14 nằm trong hồ sơ của từng mã.
 
 | Kiểm tra | Kết quả |
 |---|---|
@@ -84,7 +98,7 @@ Chi tiết nằm trong [MVP](evidence/MVP.md), [dữ liệu thật](evidence/REA
 ## 5. Giới hạn đã biết
 
 - **Bản demo chỉ mở được trên chính máy đang chạy.** Người thử ngày 30/12 phải ngồi ở máy đó.
-- **Bộ luật** không hiểu câu tiếng Anh, câu diễn đạt tự do và số viết bằng chữ như "năm trăm nghìn".
+- **Bộ luật** không hiểu câu tiếng Anh và câu diễn đạt tự do. Mức tiền viết bằng chữ như "năm trăm nghìn" đọc được từ KG-13. Cụm tiền chưa đọc chắc thì hệ thống hỏi người phụ trách và giữ việc mở. Còn vài cách viết chưa nhận ra, như mức viết không dấu hoặc "gấp đôi 400.000 đồng". Danh sách nằm trong [KG-13](evidence/KG-13.md).
 - **File Word có chữ ở đầu trang, chân trang hoặc hộp chữ** cần người phụ trách xác nhận đã tự đọc, một lần cho mỗi phiên bản, thì cảnh báo mới đóng.
 - **Mở kho cũ:** tài liệu hiện "Chưa rõ đã đọc đủ chưa" tới khi tải lại đúng file. Cảnh báo của chính sách đã hết hiệu lực có thể tự khép, lịch sử vẫn còn.
 - **Rà soát toàn kho** chậm khi kho lớn: khoảng 1 phút với 800 đoạn.
