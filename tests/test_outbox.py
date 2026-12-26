@@ -172,6 +172,20 @@ def test_person_who_no_longer_holds_the_task_gets_no_mail(
     assert site.emails()[0] == ("an", "dropped")
 
 
+def test_each_absence_sends_hr_one_mail(site: MailSite, box: SmtpSandbox) -> None:
+    site["lan"].patch("/api/accounts/lan", json={"email": "lan@congty.vn"})
+    site.transfer("an", "binh")
+    site.post()
+    before = len(box.inbox)
+
+    for active, sent in ((False, 1), (True, 1), (False, 2)):
+        site.account("binh", active=active)
+        for _ in range(2):
+            site.app.state.notifier.recheck()
+            site.post()
+        assert len(box.inbox) - before == sent
+
+
 def test_several_tasks_go_in_one_mail(site: MailSite, box: SmtpSandbox) -> None:
     site.on(DUE + timedelta(days=1))
     site.now = site.now + timedelta(days=8)

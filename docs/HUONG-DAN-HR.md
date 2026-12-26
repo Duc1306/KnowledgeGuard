@@ -78,7 +78,7 @@ Bản nháp trong thư mục chưa phải là bản công bố. Bạn vẫn ph�
 
 ## Giao việc và hạn xử lý
 
-Công cụ giao mỗi cảnh báo cho các tài khoản thuộc đơn vị phụ trách tài liệu. Đánh dấu **Việc của tôi** ở **Hàng chờ** để chỉ xem việc của bạn. Trang **Thông báo** liệt kê việc mới, việc được chuyển và việc quá hạn.
+Công cụ giao mỗi cảnh báo cho các tài khoản thuộc đơn vị phụ trách tài liệu. Đánh dấu **Việc của tôi** ở **Hàng chờ** để chỉ xem việc của bạn. Trang **Thông báo** liệt kê việc mới, việc được chuyển, việc quá hạn và việc không còn người nhận.
 
 Để chuyển việc:
 

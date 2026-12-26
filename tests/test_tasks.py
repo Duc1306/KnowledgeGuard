@@ -9,6 +9,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from test_access import PASSWORD, markdown, upload
+from test_cases import HOME, REMOTE
+from test_cases import markdown as case_document
 
 from knowledgeguard.accounts import Accounts
 from knowledgeguard.api import create_app
@@ -288,6 +290,164 @@ def test_task_of_someone_who_can_not_act_returns_to_hr_once(site: Site, change: 
 
     site.transfer("lan", "an")
     assert (site.mine("lan"), site.mine("an")) == ([], ["FAQ"])
+
+
+def check_twice(site: Site) -> None:
+    """Hai lần xét liền nhau, để lộ việc báo trùng trong cùng một đợt."""
+    for _ in range(2):
+        site.app.state.notifier.recheck()
+        site.app.state.notifier.step()
+
+
+def read_all(site: Site, who: str) -> int:
+    """Đánh dấu đã đọc mọi thông báo. Trả về số chưa đọc trước đó."""
+    box = site[who].get("/api/notifications").json()
+    ids = [item["id"] for item in box["items"]]
+    site[who].post("/api/notifications/read", json={"ids": ids}).raise_for_status()
+    return box["unread"]
+
+
+def lost(site: Site) -> int:
+    return site.rows("SELECT COUNT(*) FROM task_events WHERE kind = 'unattended'")[0][0]
+
+
+@pytest.mark.parametrize(
+    ("away", "back"),
+    [
+        ({"active": False}, {"active": True}),
+        ({"role": "staff"}, {"role": "doc_owner"}),
+        ({"unit": "Kho vận"}, {"unit": JOINED}),
+    ],
+    ids=["khóa", "mất quyền quyết định", "đổi đơn vị"],
+)
+def test_each_time_a_task_loses_its_holder_hr_is_told_once(site: Site, away: dict, back: dict) -> None:
+    assert site.transfer("an", "binh").status_code == 200
+
+    for time in (1, 2, 3):
+        site.account("binh", **away)
+        check_twice(site)
+        assert (site.mine("lan"), read_all(site, "lan"), lost(site)) == (["FAQ"], 1, time)
+        site.account("binh", **back)
+        check_twice(site)
+        assert (site.mine("lan"), read_all(site, "lan"), lost(site)) == ([], 0, time)
+
+    assert site.case()["due_on"] == DUE.isoformat()
+
+
+def test_restart_during_one_absence_tells_nobody_again(site: Site) -> None:
+    site.transfer("an", "binh")
+    for active in (False, True, False):
+        site.account("binh", active=active)
+        check_twice(site)
+    read_all(site, "lan")
+    site.service.store.close()
+    site.app.state.accounts.close()
+
+    again = Site(site.db)
+    check_twice(again)
+
+    assert (read_all(again, "lan"), lost(again)) == (0, 2)
+    again.service.store.close()
+    again.app.state.accounts.close()
+
+
+def test_other_reason_for_the_same_absence_is_not_a_new_one(site: Site) -> None:
+    site.transfer("an", "binh")
+    site.account("binh", role="staff")
+    check_twice(site)
+    site.account("binh", active=False)
+    check_twice(site)
+
+    assert lost(site) == 1
+
+
+def test_cases_split_again_are_each_told_about_the_next_absence(tmp_path: Path) -> None:
+    """Hai việc cùng mất người, được gộp, có người trở lại rồi được tách ra."""
+    add_people(tmp_path / "kho.db")
+    site = Site(tmp_path / "kho.db")
+    hr = site["lan"]
+    everyone = "hr, doc_owner, ai_team, staff"
+
+    def put(doc_id: str, clauses: dict[str, str], *args: str, owner: str = JOINED, **fields: str) -> None:
+        text = case_document(doc_id, clauses, *args, owner=owner, visible_to=everyone, **fields)
+        assert upload(hr, text, authoritative=str(doc_id == "P-02").lower()).status_code == 200
+
+    def everyone_is(active: bool) -> None:
+        for name in ("an", "binh"):
+            site.account(name, active=active)
+        check_twice(site)
+
+    def link(same: bool) -> None:
+        body = {"other_id": suggested["other_id"], "same": same}
+        assert hr.post(f"/api/cases/{suggested['case_id']}/links", json=body).status_code == 200
+        check_twice(site)
+
+    put("P-01", {"Mục 1": REMOTE.format(2)}, owner="Phòng Chính sách")
+    put("P-02", {"Mục 1": REMOTE.format(1)}, "v1", "2027-01-01", owner="Phòng Chính sách", supersedes="P-01")
+    put("FAQ", {"Câu 1": REMOTE.format(2)})
+    hr.post("/api/scans", json=SCAN).raise_for_status()
+    put("FAQ", {"Câu 1": REMOTE.format(1), "Câu 9": HOME.format(4)}, "v2", "2027-01-02")
+    hr.post("/api/rescans", json={"doc_id": "FAQ", "as_of": "2027-01-20"}).raise_for_status()
+    [suggested] = next(case["links"] for case in hr.get("/api/cases").json() if case["links"])
+    everyone_is(False)
+    first = lost(site)
+    link(True)
+    everyone_is(True)
+    link(False)
+    waiting = len(hr.get("/api/cases?status=pending").json())
+
+    everyone_is(False)
+
+    assert waiting == 2 and lost(site) - first == waiting
+    site.service.store.close()
+    site.app.state.accounts.close()
+
+
+def test_absence_is_not_recorded_without_its_notice(site: Site, monkeypatch: pytest.MonkeyPatch) -> None:
+    site.transfer("an", "binh")
+    site.account("binh", active=False)
+    with monkeypatch.context() as broken:
+        broken.setattr(site.service.outbox, "add", lambda *_: 1 / 0)
+        site.app.state.notifier.recheck()
+        with pytest.raises(ZeroDivisionError):
+            site.app.state.notifier.step()
+    assert lost(site) == 0
+
+    check_twice(site)
+    assert (read_all(site, "lan"), lost(site)) == (1, 1)
+
+
+def test_transfer_ends_an_absence_and_the_next_one_is_new(site: Site) -> None:
+    site.transfer("an", "binh")
+    site.account("binh", active=False)
+    check_twice(site)
+    assert read_all(site, "lan") == 1
+
+    assert site.transfer("lan", "an").status_code == 200
+    check_twice(site)
+    assert (site.mine("lan"), read_all(site, "lan")) == ([], 0)
+    site.account("an", active=False)
+    check_twice(site)
+
+    assert (read_all(site, "lan"), lost(site)) == (1, 2)
+
+
+def test_store_from_before_returns_were_recorded_is_not_flooded(site: Site) -> None:
+    """Kho cũ chỉ ghi lần mất người đầu tiên. Mở lại không báo dồn, và đợt sau vẫn được báo."""
+    site.transfer("an", "binh")
+    for active in (False, True):
+        site.account("binh", active=active)
+        check_twice(site)
+    read_all(site, "lan")
+    with closing(sqlite3.connect(site.db)) as db, db:
+        db.execute("DELETE FROM task_events WHERE kind = 'attended'")
+
+    check_twice(site)
+    assert (read_all(site, "lan"), lost(site)) == (0, 1)
+    site.account("binh", active=False)
+    check_twice(site)
+
+    assert (read_all(site, "lan"), lost(site)) == (1, 2)
 
 
 def test_unit_without_any_account_left_returns_to_hr(site: Site) -> None:

@@ -33,10 +33,12 @@ class EventKind(StrEnum):
     TRANSFERRED = "transferred"
     ESCALATED = "escalated"  # quá hạn, chuyển cho người phụ trách chính sách
     UNATTENDED = "unattended"  # không còn ai nhận, chuyển cho người phân xử
+    ATTENDED = "attended"  # lại có người nhận, nên lần mất người sau là một đợt mới. Không báo cho ai
 
 
 _STARTS = (EventKind.OPENED, EventKind.REOPENED)
 _LIFECYCLE = (*_STARTS, EventKind.EXCUSED, EventKind.CLOSED)
+_ATTENDANCE = (EventKind.UNATTENDED, EventKind.ATTENDED)
 _HISTORY = (EventKind.REOPENED, EventKind.TRANSFERRED, EventKind.ESCALATED)
 
 
@@ -380,7 +382,7 @@ class Desk:
             if last is not now:
                 self._record(board, case_id, now)
         elif started and (alert := board.open_alert(case_id)):
-            self._watch(board, case_id, alert, started, set())
+            self._watch(board, case_id, alert)
 
     # Quá hạn và không còn ai nhận
 
@@ -401,22 +403,39 @@ class Desk:
 
     def watch(self, book: CaseBook) -> None:
         """Báo cho người phân xử về các việc không còn ai nhận. Luồng nền gọi, vì phải xét quyền từng việc."""
-        board, known = self.board(), self._known_keys()
+        board = self.board()
         for state in book.states.values():
             if state.current and state.current.status in OPEN:
-                self._watch(board, state.case_id, state.current, board.cycle(state.case_id), known)
+                self._watch(board, state.case_id, state.current)
 
     def _known_keys(self) -> set[str | None]:
         return {row["event_key"] for row in self._store.rows("SELECT event_key FROM task_events")}
 
-    def _watch(self, board: Board, case_id: str, alert: Alert, cycle: int, known: set[str | None]) -> None:
-        """Báo cho người phân xử một lần khi việc không còn ai nhận."""
-        task = board.task(alert, case_id)
-        key = f"{EventKind.UNATTENDED}|{case_id}|{cycle}|{task.revision}"
-        if task.attention and key not in known:
-            event_id = self._record(board, case_id, EventKind.UNATTENDED, key, alert, reason=task.attention)
-            if event_id is not None:
-                self._host.outbox.add(event_id, board.arbiters(alert))
+    def _watch(self, board: Board, case_id: str, alert: Alert) -> None:
+        """Báo cho người phân xử một lần cho mỗi đợt việc không còn ai nhận.
+
+        Đợt kết thúc khi lại có người nhận. Lần mở lại hoặc lần chuyển việc cũng bắt đầu đợt mới.
+        """
+        task, cycle = board.task(alert, case_id), board.cycle(case_id)
+        since = max(cycle, task.revision)
+        seen = [e for e in board.events(case_id) if e.kind in _ATTENDANCE and e.id > since]
+        last = seen[-1] if seen else None
+        is_told = last is not None and last.kind is EventKind.UNATTENDED
+        # Chưa có người phân xử nào thì để lần xét sau, nếu không đợt này coi như đã báo mà chẳng ai biết.
+        if task.attention and not is_told and (arbiters := board.arbiters(alert)):
+            # Đợt đầu giữ dạng khóa cũ, để kho có từ trước không bị báo lại.
+            key = "|".join(map(str, (EventKind.UNATTENDED, case_id, cycle, task.revision)))
+            key += f"|{last.id}" if last else ""
+            with self._store.transaction():
+                event_id = self._record(
+                    board, case_id, EventKind.UNATTENDED, key, alert, reason=task.attention
+                )
+                if event_id is not None:
+                    self._host.outbox.add(event_id, arbiters)
+        elif is_told and not task.attention:
+            self._record(
+                board, case_id, EventKind.ATTENDED, f"{EventKind.ATTENDED}|{case_id}|{last.id}", alert
+            )
 
     # Chuyển việc
 

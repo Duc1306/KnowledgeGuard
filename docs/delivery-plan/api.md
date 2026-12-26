@@ -472,6 +472,8 @@ Khi không còn ai đủ điều kiện, `attention` nêu lý do và việc là 
 
 Mỗi vụ việc chỉ có một lần `escalated` cho tới khi nó được mở lại. API ghi sự kiện này ở lần đọc đầu tiên sau hạn, hoặc khi luồng nền xét ngày mới.
 
+`unattended` được ghi một lần cho mỗi đợt việc không còn ai nhận. Đợt kết thúc khi lại có người nhận, khi việc được chuyển hoặc mở lại. Mất người lần nữa là một đợt mới, có thông báo chưa đọc mới. Máy chủ xét ngay sau khi tài khoản đổi, và 10 phút một lần cho các thay đổi khác. Người nhận mất rồi trở lại giữa hai lần xét thì không có đợt nào được ghi.
+
 Thông báo được ghi cùng giao dịch với thay đổi của việc, và mỗi người nhận một lần cho mỗi sự kiện. `current` là `false` khi việc đã khép hoặc không còn là việc của người đó. `unread` chỉ đếm thông báo còn `current`. Email có thêm các điều kiện ở [hướng dẫn vận hành](../VAN-HANH.md#thông-báo-và-email).
 
 `FollowUp` tính theo vụ việc mà người xem được biết. `median` là `null` khi chưa có vụ việc nào tính được:

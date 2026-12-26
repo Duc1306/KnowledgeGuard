@@ -48,7 +48,7 @@ Giữ cam kết bảo mật của dự án. Không đọc `.env`, kho thật, b�
 
 **Bằng chứng lịch sử.** [Báo cáo MVP](evidence/MVP.md) ghi nhận trên 10 cặp giữ kín cũ, bộ luật phát hiện 2/4 lỗi, LLM 4/4 ở một lần chạy. Chỉ có bốn lỗi thật. Lần rà soát này không gọi LLM thật và không chạy lại tập đó.
 
-**Đính chính nguồn điểm chatbot.** Phiếu ngày 26/12 gồm 7 câu, mỗi câu có hai trạng thái kho. Trong phiên này AI đã đọc và chấm 7/7 ở mỗi trạng thái theo đáp án có sẵn. Các câu đều đã đúng trước khi sửa nên không đo được mức cải thiện. Cả 14 dòng chỉ đại diện cho 7 câu hỏi khác nhau. [Bàn giao](BAN-GIAO.md), [Đã làm và sắp tới](DA-LAM-VA-SAP-TOI.md) và [MVP](evidence/MVP.md) có chỗ ghi người dùng chấm và AI chưa đọc. Khi cập nhật hồ sơ, ghi riêng kết quả AI chấm và chỉ ghi lượt người duyệt nếu có bằng chứng riêng. Giữ nguyên điểm lịch sử 7 đúng, 2 một phần, 1 sai trên 10 câu. Dùng bộ câu mới ngoài Git cho lần đánh giá độc lập tiếp theo.
+**Đính chính nguồn điểm chatbot.** *Cập nhật tối 26/12: chủ dự án xác nhận đã tự chấm bảy câu này. Nhận định bên dưới rằng AI đã chấm là không đúng.* Phiếu ngày 26/12 gồm 7 câu, mỗi câu có hai trạng thái kho. Trong phiên này AI đã đọc và chấm 7/7 ở mỗi trạng thái theo đáp án có sẵn. Các câu đều đã đúng trước khi sửa nên không đo được mức cải thiện. Cả 14 dòng chỉ đại diện cho 7 câu hỏi khác nhau. [Bàn giao](BAN-GIAO.md), [Đã làm và sắp tới](DA-LAM-VA-SAP-TOI.md) và [MVP](evidence/MVP.md) có chỗ ghi người dùng chấm và AI chưa đọc. Khi cập nhật hồ sơ, ghi riêng kết quả AI chấm và chỉ ghi lượt người duyệt nếu có bằng chứng riêng. Giữ nguyên điểm lịch sử 7 đúng, 2 một phần, 1 sai trên 10 câu. Dùng bộ câu mới ngoài Git cho lần đánh giá độc lập tiếp theo.
 
 ## 2. Hai việc cần làm đầu tiên
 
