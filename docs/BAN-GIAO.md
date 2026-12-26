@@ -41,7 +41,7 @@ Cách bật các phần đang tắt nằm trong [README](../README.md) và [hư�
 | Mở bằng trình khởi động với bản chép kho demo cũ, rồi quét HR-02 | Đạt, ra đúng ba cảnh báo |
 | Chấm bộ luật trên tập `dev` với ngưỡng như CI | Đạt, 15/15 |
 | Soát lỗi độc lập | Tìm ra 6 lỗi, đã sửa. Test nằm ở `tests/test_soat_loi.py` |
-| Bước kiểm tra trình duyệt mới trên GitHub | Chưa chạy |
+| Bước kiểm tra trình duyệt mới trên GitHub | Đạt ngày 26/12 |
 | Chatbot mẫu với LLM thật, ngày 26/12 | 28 lần gọi, 0,10 USD, không lỗi. Bảy câu còn chờ bạn chấm, xem mục 4 |
 | Langfuse thật, email thật, chatbot thật của công ty, OCR thật | Chưa chạy. Chỉ thử bằng bản giả |
 | Người dùng thật thao tác | Chưa chạy |

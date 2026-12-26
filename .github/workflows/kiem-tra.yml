@@ -9,9 +9,14 @@ permissions:
   contents: read
 
 jobs:
+  # Cả bộ test chạy một mạch mất hơn 14 phút, nên chia đều các file cho bốn máy.
   python:
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        phan: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -22,8 +27,14 @@ jobs:
       - run: python -m pip install -e ".[dev,tracing]"
       - run: ruff check .
       - run: ruff format --check src tests scripts
-      - run: python -m pytest -q
+      - name: Chạy phần ${{ matrix.phan }} của bộ test
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=$(ls tests/test_*.py | awk 'NR % 4 == ${{ matrix.phan }}')
+          python -m pytest -q --durations=5 $files
       - name: Chấm bộ luật trên tập dev
+        if: matrix.phan == 0
         run: >-
           python scripts/eval_judge.py --judge rules --embeddings off
           --min-label 15/15 --min-recall 6/6 --min-precision 6/6 --min-review 3/3

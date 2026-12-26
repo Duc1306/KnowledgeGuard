@@ -58,7 +58,6 @@ Những phần này mới được thử với dịch vụ giả. Cần thử th
 |---|---|---|
 | Hôm nay | Bấm đúp `KnowledgeGuard.cmd`, gõ `1`, bấm **Nạp lại kho giả lập**, đi thử một vòng. Ghi lại chỗ khó hiểu | Bạn |
 | Hôm nay | Chấm 14 dòng trong `eval/private/phieu-cham-2026-12-26.csv` | Bạn |
-| Sau khi đẩy code | Xem tab **Actions** trên GitHub, vì bước kiểm tra trình duyệt mới chưa chạy ở đó lần nào | Bạn xem, AI sửa nếu hỏng |
 | 26 đến 27/12 | Hẹn 3 đến 5 người làm HR, mỗi người khoảng 60 phút | Bạn |
 | 28 đến 29/12 | Cho họ thử theo [kế hoạch thử nghiệm](THU-NGHIEM.md) | Bạn |
 | Ngay sau mỗi buổi | Sửa chỗ người thử bị vướng | AI |
