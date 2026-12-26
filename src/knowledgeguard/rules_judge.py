@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 from enum import Enum, auto
 
-from knowledgeguard.models import Chunk, JudgeInput, Label, Verdict
+from knowledgeguard.models import Chunk, DocVersion, JudgeInput, Label, Verdict
 from knowledgeguard.rule_reader import (
     ANY,
     EXCEPTION,
@@ -48,6 +48,9 @@ _APPROVER = re.compile(
     rf"(?<!\w)(?P<before>(?:{_TITLE}){_TITLE_REST})(?: (?:sẽ|phải))? (?:{_APPROVAL})(?!\w)"
     rf"|(?:{_APPROVAL}) (?:của|bởi) (?P<after>(?:{_TITLE}){_TITLE_REST})"
 )
+# Mức đọc được chỉ là một phần của cụm trong bài, ví dụ "500 000 đồng" hoặc "(500 nghìn) đồng".
+_IS_PART = re.compile(r"\d\s$|nửa của\s$|gấp (?:đôi|\w+ lần)\s$", re.IGNORECASE)
+_REPEATS_UNIT = re.compile(r"[\s*_)]*(?:đồng|vnđ|vnd)(?!\w)", re.IGNORECASE)
 _APPROVAL_WORDS = frozenset("phê duyệt chấp thuận chuẩn đơn yêu cầu đề nghị gửi cần".split())
 
 
@@ -148,6 +151,11 @@ def _judge_rule(pair: JudgeInput, sources: list[Rule], target: Rule) -> Verdict:
     nearest = nearest_rules([case.source for case in applicable], target)
     chosen_cases = [case for case in applicable if case.source in nearest]
     chosen = max(map(_decide, chosen_cases), key=lambda verdict: _URGENCY[verdict.label])
+    if chosen.label is Label.COMPATIBLE:
+        # Câu gần nhất có thể không nêu mức tiền. Cụm chưa đọc được vẫn phải so với câu có mức tiền.
+        questions = ((case, _unread_amount(case)) for case in applicable)
+        if found := next(((case, question) for case, question in questions if question), None):
+            return _ask_scope(found[0]) if found[0].missing else found[1]
     if _URGENCY[chosen.label] == 2 and any(case.relation is Relation.SAME for case in chosen_cases):
         return _ask_which(chosen_cases[0])
     return replace(chosen, proposed_text=None) if len(chosen_cases) > 1 else chosen
@@ -171,6 +179,8 @@ def nearest_rules(sources: list[Rule], target: Rule) -> list[Rule]:
 def _decide(case: Comparison) -> Verdict:
     dates = (case.target.expiry, case.target.follows, case.source.expiry, case.source.follows)
     bad_date = next((e for e in dates if e and e.on is None), None)
+    if case.relation in (Relation.NONE, Relation.SAME) and (unread := _unread_amount(case)):
+        return _ask_scope(case) if case.missing else unread
     if case.relation is Relation.NONE and not _dropped_words_kept(case):
         if gap := _incomparable(case):
             return _ask_scope(case) if case.missing else gap
@@ -385,9 +395,13 @@ def _propose(case: Comparison) -> str | None:
     quote, raw = normalize(case.pair.target.quote), case.target.raw
     source, target = parse_quantities(case.source.raw), parse_quantities(raw)
     pairs = [(s, t) for s in source for t in target if comparable(s, t)]
+    if case.source.unread or case.target.unread:
+        return None
     if quote.count(raw) != 1 or len(pairs) != 1 or pairs[0][0].value == pairs[0][1].value:
         return None
     new, old = pairs[0]
+    if _IS_PART.search(raw[: old.start]) or _REPEATS_UNIT.match(raw[old.end :]):
+        return None
     fixed = quote.replace(raw, raw[: old.start] + new.text + raw[old.end :])
     replaced = _replaced_id(case.pair)
     if replaced:
@@ -442,6 +456,27 @@ def _incomparable(case: Comparison) -> Verdict | None:
     if _unmeasured(source, target):
         return _ask_wording(case, target.raw)
     return _other_detail(case)
+
+
+def _unread_amount(case: Comparison) -> Verdict | None:
+    """Câu hỏi khi một bên nêu mức tiền mà code chưa đọc được, còn bên kia có mức tiền để so.
+
+    Hai câu không có số chung có thể nói về hai khía cạnh khác nhau. Ở đây thì không, vì đã thấy mức tiền.
+    """
+    source, target = case.source, case.target
+    if source.unread == target.unread:
+        return None
+    if target.unread and _money(source):
+        return _ask_amount(case.pair.target, case.pair.target_doc, target, case.pair.source, source, case)
+    if source.unread and _money(target):
+        return _ask_amount(case.pair.source, case.pair.source_doc, source, case.pair.target, target, case)
+    return None
+
+
+def _money(rule: Rule) -> str:
+    """Các mức tiền của quy định, gồm cả cụm chưa đọc được."""
+    known = [m.quantity.label for m in rule.measures if m.quantity.unit in MONEY_UNITS]
+    return ", ".join(dict.fromkeys([*known, *rule.unread]))
 
 
 def _other_detail(case: Comparison) -> Verdict | None:
@@ -591,13 +626,37 @@ def _ask_detail(case: Comparison, ours: str, theirs: str) -> Verdict:
     )
 
 
+def _ask_amount(
+    chunk: Chunk, doc: DocVersion, rule: Rule, other_chunk: Chunk, other: Rule, case: Comparison
+) -> Verdict:
+    periods = [m.quantity.period for m in other.measures if m.quantity.unit in MONEY_UNITS]
+    each = f" mỗi {periods[0]}" if periods and periods[0] else ""
+    wording = ", ".join(rule.unread)
+    return _review(
+        case.pair,
+        f"Chưa đọc chắc được mức “{wording}” tại {chunk.locator} của {chunk.doc_id} nên chưa thể kết luận.",
+        f"“{wording}” tại {chunk.locator} của {chunk.doc_id} là bao nhiêu đồng{each},"
+        f" khi {other_chunk.locator} của {other_chunk.doc_id} ghi {_money(other)}?",
+        None,
+        doc.owner,
+    )
+
+
 def _ask_value(case: Comparison) -> Verdict:
     if not (case.source.measures and case.target.measures):
         return _ask_wording(case, case.target.raw)
     question = (
         f"{_subject(case)} tương ứng thế nào với {_values(case.source)} trong {case.pair.source_doc.doc_id}?"
     )
-    return _review(case.pair, "Hai giá trị khác đơn vị hoặc chu kỳ nên chưa so được.", question, None)
+    is_same_measure = all(
+        comparable(s.quantity, t.quantity) for s in case.source.measures for t in case.target.measures
+    )
+    reason = (
+        "Có đoạn ghi nhiều mức khác nhau nên chưa rõ mức nào áp dụng."
+        if is_same_measure
+        else "Hai giá trị khác đơn vị hoặc chu kỳ nên chưa so được."
+    )
+    return _review(case.pair, reason, question, None)
 
 
 def _review(

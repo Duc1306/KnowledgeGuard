@@ -1,9 +1,10 @@
+import time
 import unicodedata
 from decimal import Decimal
 
 import pytest
 
-from knowledgeguard.units import CLOCK_UNIT, comparable, parse_quantities, same_kind
+from knowledgeguard.units import CLOCK_UNIT, comparable, parse_quantities, same_kind, unread_amounts
 
 
 def read(text: str) -> list[tuple[Decimal, str, str | None]]:
@@ -38,6 +39,24 @@ def read(text: str) -> list[tuple[Decimal, str, str | None]]:
         ("mỗi năm một lần", "1 lần/năm"),
         ("mỗi năm hai lần", "2 lần/năm"),
         ("mỗi năm năm ngày", "5 ngày/năm"),
+        ("năm trăm nghìn đồng", "500.000 đồng"),
+        ("bốn trăm ngàn đồng/ngày", "400 nghìn mỗi ngày"),
+        ("bốn trăm linh năm nghìn đồng", "405.000 đồng"),
+        ("bốn trăm lẻ năm nghìn đồng", "405.000 đồng"),
+        ("một trăm mười lăm nghìn đồng", "115.000 đồng"),
+        ("hai trăm năm mươi nghìn đồng", "250.000 đồng"),
+        ("ba trăm hai mươi tư nghìn", "324.000 đồng"),
+        ("một triệu hai trăm nghìn đồng", "1.200.000 đồng"),
+        ("một triệu không trăm năm mươi nghìn đồng", "1.050.000 đồng"),
+        ("nửa triệu đồng", "500.000 đồng"),
+        ("năm trăm đồng", "500 đồng"),
+        ("một trăm năm", "100 năm"),
+        ("ba trăm km", "300 km"),
+        ("500.000 (năm trăm nghìn) đồng", "500.000 đồng"),
+        ("năm trăm nghìn (500.000) đồng", "500.000 đồng"),
+        ("500.000 đồng (năm trăm nghìn đồng) mỗi ngày", "500.000 đồng/ngày"),
+        ("1.200.000 (một triệu hai trăm nghìn) đồng", "1.200.000 đồng"),
+        ("một triệu hai trăm nghìn (1.200.000) đồng", "1.200.000 đồng"),
         ("trước ngày 31/03", "trước 31 tháng 3"),
         ("chậm nhất ngày 20 hằng tháng", "đến hết ngày 20 mỗi tháng"),
     ],
@@ -146,3 +165,192 @@ def test_han_theo_lich_so_duoc_voi_nhau() -> None:
     assert comparable(march, next_year)
     assert not comparable(march, day)
     assert (next_year.label, day.label) == ("trước ngày 31/03 năm sau", "trước ngày 25")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "400.000 (năm trăm nghìn) đồng",
+        "năm trăm nghìn (400.000) đồng",
+        "400.000 đồng (năm trăm nghìn đồng)",
+    ],
+)
+def test_so_va_chu_trai_nhau_thi_giu_ca_hai_gia_tri(text: str) -> None:
+    assert {q.value for q in parse_quantities(text)} == {Decimal(400_000), Decimal(500_000)}
+
+
+@pytest.mark.parametrize("text", ["từ ba trăm đến năm trăm nghìn đồng", "300 - 500 nghìn đồng"])
+def test_khoang_tien_giu_ca_hai_dau(text: str) -> None:
+    assert [q.value for q in parse_quantities(text)] == [Decimal(300_000), Decimal(500_000)]
+
+
+def test_so_viet_bang_chu_giu_dung_vi_tri_trong_nguyen_van() -> None:
+    text = "Được hưởng năm trăm nghìn đồng (500.000 đồng) mỗi ngày."
+    [amount] = parse_quantities(text)
+    assert text[amount.start : amount.end] == amount.text == "năm trăm nghìn đồng (500.000 đồng)"
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("hưởng bốn trăm ngìn đồng mỗi ngày", "bốn trăm ngìn đồng"),
+        ("hưởng vài trăm nghìn đồng mỗi ngày", "vài trăm nghìn đồng"),
+        ("hưởng bốn trăm rưỡi nghìn đồng mỗi ngày", "bốn trăm rưỡi nghìn đồng"),
+        ("hưởng hai trăm hai nghìn mỗi ngày", "hai trăm hai nghìn"),
+        ("hưởng một triệu hai mỗi ngày", "một triệu hai"),
+        ("hưởng 1 triệu 2/ngày", "1 triệu 2"),
+        ("hưởng 5 trăm nghìn đồng mỗi ngày", "5 trăm nghìn đồng"),
+        ("hưởng 400.000 đồng (bốn trăm ngìn đồng)", "bốn trăm ngìn đồng"),
+    ],
+)
+def test_cum_tien_chua_doc_duoc_duoc_neu_ra_chu_khong_doan(text: str, phrase: str) -> None:
+    assert unread_amounts(text) == (phrase,)
+    assert not {q.value for q in parse_quantities(text)} - {Decimal(400_000)}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Hưởng 400.000 đồng mỗi ngày.",
+        "Hưởng năm trăm nghìn đồng, trả trong 2 ngày.",
+        "Thưởng 1 triệu hai lần mỗi năm.",
+        "Nộp hồ sơ trước ngày 5 hằng tháng tại phòng Hành chính.",
+        "Đồng nghiệp hỗ trợ nhau, đầu tư vào đào tạo.",
+        "Tỷ lệ đạt một trăm phần trăm, mỗi năm một lần.",
+        "Hàng triệu người dùng, hàng trăm nhân viên.",
+        "Thứ hai và thứ tư hằng tuần.",
+        "Mua hàng bán lẻ 2 lần mỗi tháng.",
+    ],
+)
+def test_cau_khong_co_cum_tien_kho_doc(text: str) -> None:
+    assert unread_amounts(text) == ()
+
+
+def test_van_ban_lap_lai_so_bang_chu_khong_lam_treo_may() -> None:
+    started = time.monotonic()
+    parse_quantities("năm trăm nghìn " * 4_000)
+    parse_quantities("một trăm (a " * 4_000)
+    assert time.monotonic() - started < 5
+
+
+@pytest.mark.parametrize(
+    ("text", "phrase"),
+    [
+        ("hưởng bốn trăm năm nghìn mỗi ngày", "bốn trăm năm nghìn"),
+        ("hưởng bốn trăm hai mươi năm nghìn đồng", "bốn trăm hai mươi năm nghìn đồng"),
+        ("hưởng bốn đến năm trăm nghìn đồng", "bốn đến năm trăm nghìn đồng"),
+        ("hưởng ba bốn trăm nghìn đồng", "ba bốn trăm nghìn đồng"),
+        ("hưởng bốn năm trăm nghìn đồng", "bốn năm trăm nghìn đồng"),
+        ("hưởng bốn, năm trăm nghìn đồng", "bốn, năm trăm nghìn đồng"),
+        ("hưởng một triệu hai tiền ăn", "một triệu hai"),
+        ("hưởng 1 triệu 2 vào lương", "1 triệu 2"),
+        ("hưởng một triệu hai (tính theo tháng)", "một triệu hai"),
+        ("hưởng hai triệu tư tiền ăn", "hai triệu tư"),
+        ("hưởng một triệu mốt", "một triệu mốt"),
+        ("hưởng 1 triệu 200", "1 triệu 200"),
+        ("hưởng 2 triệu lẻ 5", "2 triệu lẻ 5"),
+        ("hưởng năm trăm mỗi ngày", "năm trăm"),
+        ("hưởng bốn trăm hai mỗi ngày", "bốn trăm hai"),
+        ("hỗ trợ một triệu năm trăm cho nhân viên", "một triệu năm trăm"),
+        ("hỗ trợ một triệu hai trăm năm mươi cho nhân viên", "một triệu hai trăm năm mươi"),
+        ("hỗ trợ 1 triệu năm trăm cho nhân viên", "1 triệu năm trăm"),
+        ("hỗ trợ một triệu năm cho nhân viên", "một triệu năm"),
+        ("hỗ trợ 1 triệu 500.000 cho nhân viên", "1 triệu 500.000"),
+        ("hỗ trợ hai nghìn sáu cho nhân viên", "hai nghìn sáu"),
+        ("hỗ trợ bốn trăm cho nhân viên", "bốn trăm"),
+        ("hỗ trợ hai trăm lẻ năm cho nhân viên", "hai trăm lẻ năm"),
+        ("hưởng ba hay bốn trăm nghìn đồng", "ba hay bốn trăm nghìn đồng"),
+        ("từ ba trăm lên bốn trăm nghìn đồng", "ba trăm lên bốn trăm nghìn đồng"),
+        ("ba cho đến bốn trăm nghìn đồng", "ba cho đến bốn trăm nghìn đồng"),
+        ("3 hay bốn trăm nghìn đồng", "3 hay bốn trăm nghìn đồng"),
+        ("400.000 hoặc năm trăm nghìn đồng", "400.000 hoặc năm trăm nghìn đồng"),
+        ("400.000 hoặc 500.000 đồng", "400.000 hoặc 500.000 đồng"),
+        ("dăm bảy trăm nghìn đồng", "dăm bảy trăm nghìn đồng"),
+        ("không phẩy năm triệu đồng", "không phẩy năm triệu đồng"),
+        ("hưởng hai mươi, ba mươi nghìn đồng", "hai mươi, ba mươi nghìn đồng"),
+    ],
+)
+def test_khong_doc_mot_phan_cua_cum_so(text: str, phrase: str) -> None:
+    assert unread_amounts(text) == (phrase,)
+    assert parse_quantities(text) == ()
+
+
+@pytest.mark.parametrize(
+    ("left", "right"),
+    [
+        ("một triệu rưởi", "1,5 triệu đồng"),
+        ("bốn trăm nghìn năm trăm đồng", "400.500 đồng"),
+        ("400.000 (bốn trăm nghìn đồng)", "400.000 đồng"),
+        ("400.000 (Bốn trăm nghìn đồng chẵn)", "400.000 đồng"),
+        ("400.000 đồng (bằng chữ: bốn trăm nghìn đồng)", "400.000 đồng"),
+        ("400.000 (bằng chữ: bốn trăm nghìn) đồng", "400.000 đồng"),
+        ("năm trăm nghìn Việt Nam đồng", "500.000 đồng"),
+        ("mỗi năm hai trăm nghìn đồng", "200.000 đồng/năm"),
+        ("một năm sáu trăm nghìn đồng", "một năm 600.000 đồng"),
+        ("thứ hai ba trăm nghìn đồng", "300.000 đồng"),
+    ],
+)
+def test_cach_viet_trong_hop_dong(left: str, right: str) -> None:
+    assert parse_quantities(left) == parse_quantities(right) != ()
+    assert unread_amounts(left) == ()
+
+
+def test_chu_trong_ngoac_trai_voi_so_hoac_khong_doc_duoc() -> None:
+    different = parse_quantities("400.000 (bằng chữ: năm trăm nghìn) đồng")
+    assert {q.value for q in different} == {Decimal(400_000), Decimal(500_000)}
+    assert unread_amounts("400.000 (năm trăm ngìn) đồng") == ("năm trăm ngìn",)
+
+
+def test_khoang_tien_hang_chuc_giu_ca_hai_dau() -> None:
+    values = [q.value for q in parse_quantities("hai mươi đến ba mươi nghìn đồng")]
+    assert values == [Decimal(20_000), Decimal(30_000)]
+
+
+def test_khoang_tien_co_dau_duoi_viet_day_du() -> None:
+    values = [q.value for q in parse_quantities("từ 300.000 đến năm trăm nghìn đồng")]
+    assert values == [Decimal(300_000), Decimal(500_000)]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Trả vào ngày hai mươi lăm hằng tháng.",
+        "Nộp hồ sơ vào ngày hai mươi hằng tháng.",
+        "Áp dụng từ hai mươi tuổi, theo Điều hai mươi mốt.",
+        "Có hơn một trăm chi nhánh, mở cửa hai mươi tư trên hai mươi tư.",
+        "Đi từ một trăm ki-lô-mét hoặc một trăm cây số.",
+        "Hàng chục nghìn lượt truy cập.",
+        "Thưởng 1 triệu hai bên thỏa thuận.",
+        "Thưởng 1 triệu năm đầu, 2 triệu năm 2027.",
+        "Từ một triệu 1.200.000 đồng.",
+    ],
+)
+def test_so_bang_chu_thong_thuong_khong_bi_coi_la_tien(text: str) -> None:
+    assert unread_amounts(text) == ()
+
+
+@pytest.mark.parametrize("text", ["400.000đ-500.000đ", "400k-500k", "400.000đ/500.000đ"])
+def test_hai_muc_viet_lien_deu_duoc_doc(text: str) -> None:
+    assert [q.value for q in parse_quantities(text)] == [Decimal(400_000), Decimal(500_000)]
+
+
+def test_so_dau_dong_sau_khong_dinh_vao_muc_tien() -> None:
+    text = "Phụ cấp mỗi tháng là 2 triệu\n2. Hồ sơ gồm vé xe."
+    assert [q.value for q in parse_quantities(text)] == [Decimal(2_000_000)]
+    assert unread_amounts(text) == ()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "1.000.000 (số tiền bằng chữ: Một triệu đồng) mỗi tháng",
+        "1.000.000 đồng, làm tròn đến nghìn đồng",
+        "Phụ cấp ăn (đơn vị: nghìn đồng) do kế toán chi",
+        "nhóm một, một triệu đồng",
+        "bậc hai - một triệu đồng",
+        "hạng ba một triệu đồng",
+        "thưởng 2 triệu năm mươi người",
+    ],
+)
+def test_cach_viet_ro_rang_khong_bi_hoi(text: str) -> None:
+    assert unread_amounts(text) == ()

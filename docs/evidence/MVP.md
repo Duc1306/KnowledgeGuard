@@ -137,7 +137,7 @@ Kho gồm tài liệu `dev`, chưa ai xác nhận nguồn chuẩn. Mỗi lượt
 
 ## Giới hạn đã biết
 
-- Bộ luật không đọc được số hàng trăm viết bằng chữ ("năm trăm nghìn"), không quy đổi "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần, và không coi "miễn phí" là trái với một mức phí. Phần lớn các ca này được chuyển người xác minh.
+- Bộ luật không quy đổi "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần, và không coi "miễn phí" là trái với một mức phí. Phần lớn các ca này được chuyển người xác minh.
 - Quét hoặc rà soát vào ngày khác bằng LLM vẫn phải trả tiền lại, vì ngày đối chiếu nằm trong câu hỏi. Từ ngày 26/12/2026 việc này không còn tạo cảnh báo trùng.
 - Nguồn chuẩn được xác nhận trước ngày 25/12/2026 không có tên người xác nhận, vì khi đó kho chưa lưu.
 - Chatbot chỉ đọc theo dẫn chiếu khi lượt tìm đầu đã thấy ít nhất một mảnh liên quan.

@@ -5,6 +5,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
+from functools import lru_cache
 
 CLOCK_UNIT = "giờ trong ngày"  # giá trị tính bằng phút kể từ 0 giờ
 MONTH_DAY_UNIT = "ngày trong tháng"
@@ -42,7 +43,7 @@ _SCALES = {
 
 # (mẫu, đơn vị chuẩn, hệ số). Mẫu dài đứng trước mẫu ngắn.
 _UNITS: tuple[tuple[str, str, int], ...] = (
-    (r"đồng(?!\s+(?:nghiệp|chí|phục|hồ|thời|ý)(?!\w))|vnđ|vnd|đ", "đồng", 1),
+    (r"(?:việt\s+nam\s+)?đồng(?!\s+(?:nghiệp|chí|phục|hồ|thời|ý)(?!\w))|vnđ|vnd|đ", "đồng", 1),
     (r"usd|đô\s+la(?:\s+mỹ)?|đô", "USD", 1),
     (r"eur|euro", "EUR", 1),
     (r"%|phần\s+trăm", "%", 1),
@@ -50,7 +51,7 @@ _UNITS: tuple[tuple[str, str, int], ...] = (
     (r"tuần", "ngày", 7),
     (r"ngày|hôm", "ngày", 1),
     (r"buổi", "buổi", 1),
-    (r"năm", "tháng", 12),
+    (r"năm(?!\s+(?:trăm|mươi|nghìn|ngàn|triệu|tỷ|tỉ)(?!\w))", "tháng", 12),
     (r"quý", "tháng", 3),
     (r"tháng", "tháng", 1),
     (r"giờ|tiếng|h", "phút", 60),
@@ -63,7 +64,7 @@ _UNITS: tuple[tuple[str, str, int], ...] = (
 )
 
 _DIGIT_WORDS = {
-    "một": 1, "mốt": 1, "hai": 2, "ba": 3, "bốn": 4, "tư": 4, "năm": 5,
+    "không": 0, "một": 1, "mốt": 1, "hai": 2, "ba": 3, "bốn": 4, "tư": 4, "năm": 5,
     "lăm": 5, "sáu": 6, "bảy": 7, "tám": 8, "chín": 9,
 }  # fmt: skip
 _ONES = "một|hai|ba|bốn|năm|sáu|bảy|tám|chín"
@@ -89,16 +90,33 @@ _YEAR_CUES = (
 )
 _NOT_A_YEAR = "".join(rf"(?<!{cue}\s)" for cue in _YEAR_CUES)
 _FIVE = rf"{_NOT_A_YEAR}năm(?=\s*\(|\s+(?:{_SCALE}|{_UNIT})(?!\w))"
+_TENS = rf"(?:mười|(?:{_ONES})\s+mươi)(?:\s+(?:{_ONES_AFTER_TEN}))?"
+_HUNDREDS = rf"(?:không|{_ONES})\s+trăm(?:\s+(?:{_TENS}|(?:linh|lẻ)\s+(?:{_ONES}|tư)))?"
 _WORD_NUMBER = (
-    rf"(?:(?:mười|(?:{_ONES})\s+mươi)(?:\s+(?:{_ONES_AFTER_TEN}))?"
+    rf"(?:{_HUNDREDS}|{_TENS}|nửa(?=\s+(?:triệu|tỷ|tỉ)(?!\w))"
     rf"|{_FIVE}|{_ONES.replace('năm|', '')})(?!\w)"
+)
+# Số viết bằng chữ đứng cạnh chữ số, ví dụ "500.000 (năm trăm nghìn) đồng".
+_SPOKEN = rf"{_WORD_NUMBER}(?:\s+(?:{_SCALE})(?!\w))?(?:\s+{_WORD_NUMBER}\s+(?:{_SCALE})(?!\w)){{0,3}}"
+# "hai nghìn" trong "hai trăm hai nghìn" chỉ là phần đuôi của một số khác.
+_NOT_A_TAIL = r"(?<!(?<!phần\s)trăm\s)" + "".join(
+    rf"(?<!{words}\s)" for words in ("mươi", "chục", r"trăm\slinh", r"trăm\slẻ", r"trăm\srư[ỡở]i")
+)
+# "400.000đ-500.000đ" là hai mức. "200.000đ/2 người" thì không.
+_AFTER_AMOUNT = (
+    "(?:"
+    + "|".join(
+        rf"(?<={end}-)|(?<={end}/)(?=\d{{1,3}}[.,]\d{{3}})" for end in ("đ", "đồng", "k", "nghìn", "triệu")
+    )
+    + ")"
 )
 _PERIOD = r"ngày|tuần|tháng|quý|năm|lần|chuyến|đêm|giờ|buổi|người|nhân\s+viên"
 
 _QUANTITY = re.compile(
-    rf"(?<![\w.,/-])(?:(?:{_WORD_NUMBER})\s*\(\s*)?(?:(?P<low>{_NUMBER})\s*(?:-|–|đến|tới)\s*)?(?P<number>{_NUMBER}|{_WORD_NUMBER})"
-    rf"(?:\s*\([^)\d]*\)|\))?"
-    rf"(?:\s*(?P<scale>{_SCALE})(?!\w))?(?:\s*(?P<unit>{_UNIT})(?!\w))?(?P<half>\s+rưỡi(?!\w))?"
+    rf"(?:(?<![\w.,/-])|{_AFTER_AMOUNT}){_NOT_A_TAIL}(?:(?P<spoken_before>{_SPOKEN})\s*\(\s*)?"
+    rf"(?:(?P<low>{_NUMBER}|{_HUNDREDS}|{_TENS})\s*(?:-|–|đến|tới)\s*)?(?P<number>{_NUMBER}|{_WORD_NUMBER})"
+    rf"(?:\s*\((?P<spoken_after>[^)\d]{{0,80}})\)|\))?"
+    rf"(?:\s*(?P<scale>{_SCALE})(?!\w))?(?:(?(scale)(?!\s*năm(?!\w)))\s*(?P<unit>{_UNIT})(?!\w))?(?P<half>\s+rư[ỡở]i(?!\w))?"
     rf"(?P<periods>(?:\s*(?:/\s*|(?:mỗi|một|hằng|hàng|trên|theo|trong(?:\s+(?:mỗi|một))?)\s+)"
     rf"(?:{_PERIOD})(?!\w))*)",
     re.IGNORECASE,
@@ -121,6 +139,55 @@ _DEADLINE = re.compile(
     re.IGNORECASE,
 )
 _SENTENCE_END = re.compile(r"[.;!?\n]")
+
+_BIG_WORD = rf"(?<!phần )trăm|chục|mươi|{_SCALE.replace('k|', '')}"
+_NUMBER_WORD = rf"{_NUMBER}|{_ONES}|{_BIG_WORD}|mười|mốt|tư|lăm|linh|lẻ|nửa|rư[ỡở]i|vài|mấy|dăm"
+_COUNTED = "|".join(pattern for pattern, name, _ in _UNITS if name not in MONEY_UNITS)
+_NOT_MONEY = rf"{_COUNTED}|bên|đợt|kỳ|bữa|suất|khoản|lượt|khách|bản"
+_AMOUNT_ENDS = (
+    r"\s*(?:$|[/.,;:)\n])|\s+(?:mỗi|một|hằng|hàng|cho|khi|theo|trên|vào|từ|với|tiền|trong|để|và|hoặc)(?!\w)"
+)
+# Một dãy từ chỉ số lớn đọc không trọn. Có chữ "đồng" cách nhiều nhất một từ, có "nghìn", "triệu", hoặc
+# là hàng trăm đứng một mình như "năm trăm mỗi ngày".
+_AMOUNT_WORDS = re.compile(
+    rf"(?<![\w.,/-])(?P<words>(?:{_NUMBER_WORD})(?:\s+(?:{_NUMBER_WORD}))*)(?!\w)"
+    rf"(?!\s+(?:{_NOT_MONEY})(?!\w))(?:(?P<dong>\s+(?:\w+\s+)?(?:{_UNITS[0][0]})(?!\w))|(?P<ends>{_AMOUNT_ENDS}))?",
+    re.IGNORECASE,
+)
+_HAS_BIG_WORD = re.compile(rf"(?<!\w)(?:{_BIG_WORD})(?!\w)", re.IGNORECASE)
+_HAS_SCALE = re.compile(rf"(?<!\w)(?:{_SCALE})(?!\w)", re.IGNORECASE)
+_NUMBERED = re.compile(r"(?<!\w)(?:ngày|điều|khoản|mục|chương|thứ|số|trang|câu|bước)\s+$", re.IGNORECASE)
+# "làm tròn đến nghìn đồng", "đơn vị: nghìn đồng" nói về đơn vị, không nêu mức nào.
+_NAMES_UNIT = re.compile(r"(?<!\w)(?:đơn vị(?: tính)?\s*:?|đến|theo|bằng|hàng)\s+$", re.IGNORECASE)
+
+# Một số còn sót ngay cạnh mức tiền, trên cùng dòng, nghĩa là mức đó chỉ là một phần của cụm.
+_GAP = r"[^\S\n]+"
+# "1 triệu năm đầu", "1 triệu năm 2027" nói về năm lịch.
+_CALENDAR_YEAR = r"năm(?=\s+(?:đầu|cuối|nay|sau|trước|tới|thứ|nào|đó|cũ|mới|học|tài|liền|một|¤|\d)|\s*¤)"
+_NUMBER_RUN = rf"(?:{_NUMBER_WORD})(?!\w)(?:{_GAP}(?:{_NUMBER_WORD})(?!\w))*+"
+# "một triệu hai", "1 triệu 500.000", "một triệu năm trăm cho nhân viên".
+_TAIL = re.compile(
+    rf"{_GAP}(?!{_CALENDAR_YEAR})(?>{_NUMBER_RUN})(?![/-]\d)(?!\s+(?:{_NOT_MONEY})(?!\w))(?!\s*%)",
+    re.IGNORECASE,
+)
+_LABELS = "".join(
+    rf"(?<!{name}\s)" for name in ("thứ", "tháng", "nhóm", "bậc", "hạng", "loại", "đợt", "lần", "quý", "vùng")
+)
+_OR = r"hoặc|hay|đến|tới|lên(?:\s+(?:đến|tới))?|cho\s+(?:đến|tới)|phẩy"
+_YEAR_BEFORE = "(?:" + "|".join(rf"(?<={cue}\s)" for cue in (*_YEAR_CUES, "trong")) + ")"
+# "bốn đến năm trăm nghìn", "ba bốn trăm nghìn", "bốn, năm trăm nghìn".
+_HEAD_OF_WORDS = re.compile(
+    rf"(?<![\w.,/-]){_LABELS}(?!{_YEAR_BEFORE}năm(?!\w))"
+    rf"(?:không|{_NUMBER_RUN})(?:\s*[,–-]\s*|{_GAP}(?:(?:{_OR}){_GAP})?)$",
+    re.IGNORECASE,
+)
+# Mức viết bằng chữ số chỉ tính khi có từ nối, vì "điều 3, 500.000 đồng" không phải một khoảng.
+_HEAD_OF_DIGITS = re.compile(rf"(?<![\w.,/-]){_LABELS}{_NUMBER_RUN}{_GAP}(?:{_OR}){_GAP}$", re.IGNORECASE)
+_IN_WORDS = r"(?:[^():\d]{0,20}?bằng\s+chữ\s*(?:là\s*)?:?\s*)?"
+_ASIDE = re.compile(
+    rf"\s*{_IN_WORDS}(?P<number>{_SPOKEN})(?P<dong>\s+(?:{_UNITS[0][0]}))?(?:\s+chẵn)?[\s./]*", re.IGNORECASE
+)
+_RESTATES = re.compile(rf"\s*\(\s*{_IN_WORDS}", re.IGNORECASE)
 
 _NOT_PERIODIC = r"(?<!mỗi )(?<!hằng )(?<!hàng )(?<!một )(?<!/)"
 _NOT_QUANTITIES = re.compile(
@@ -154,16 +221,83 @@ def blank_references(text: str) -> str:
 
 def parse_quantities(text: str) -> tuple[Quantity, ...]:
     """Trả về các số lượng theo thứ tự xuất hiện. Bỏ qua ngày tháng, số điều khoản và mã tài liệu."""
+    return _read(text)[0]
+
+
+def unread_amounts(text: str) -> tuple[str, ...]:
+    """Các cụm nêu mức tiền mà `parse_quantities` không quy ra được giá trị, theo đúng nguyên văn."""
+    original = normalize(text)
+    return tuple(original[start:end] for start, end in _read(original)[1])
+
+
+def blank_unread_amounts(text: str) -> str:
+    """Thay các cụm tiền chưa đọc được bằng khoảng trắng cùng độ dài. `text` đã chuẩn hóa NFC."""
+    for start, end in _read(text)[1]:
+        text = text[:start] + " " * (end - start) + text[end:]
+    return text
+
+
+@lru_cache(maxsize=4096)
+def _read(text: str) -> tuple[tuple[Quantity, ...], tuple[tuple[int, int], ...]]:
+    """Trả về các số lượng và vị trí các cụm tiền chưa đọc được."""
     original = normalize(text)
     found = [_deadline(match) for match in _DEADLINE.finditer(original)]
     clean = _DEADLINE.sub(lambda match: "¤" * len(match.group()), original)
     clean = blank_references(clean)
     found += [_clock(match, original) for match in _CLOCK.finditer(clean)]
     clean = _CLOCK.sub(lambda match: "¤" * len(match.group()), clean)
+    unread: list[tuple[int, int]] = []
     for match in _QUANTITY.finditer(clean):
         found.extend(_from_match(match, original))
+        aside = match["spoken_after"] or ""
+        if _HAS_BIG_WORD.search(aside) and not _ASIDE.fullmatch(aside):
+            unread.append(match.span("spoken_after"))
     found.sort(key=lambda quantity: quantity.start)
-    return _fill_periods(_merge_adjacent(found, original), clean)
+    merged = _merge_restated(_merge_adjacent(found, original), original)
+    known: list[Quantity] = []
+    rest = _blank(clean, [(quantity.start, quantity.end) for quantity in merged])
+    for quantity in merged:
+        start, end = _whole_phrase(quantity, rest)
+        if (start, end) == (quantity.start, quantity.end):
+            known.append(quantity)
+        else:
+            unread.append((start, end))
+    rest = _blank(rest, unread)
+    for match in _AMOUNT_WORDS.finditer(rest):
+        if _states_amount(match):
+            unread.append((match.start(), match.end("dong" if match["dong"] else "words")))
+    return _fill_periods(known, clean), tuple(sorted(unread))
+
+
+def _states_amount(match: re.Match[str]) -> bool:
+    words = match["words"]
+    before = match.string[max(0, match.start() - 20) : match.start()]
+    if not _HAS_BIG_WORD.search(words) or _NUMBERED.search(before):
+        return False
+    is_long = len(words.split()) > 1
+    if match["dong"]:
+        return is_long or not _NAMES_UNIT.search(before)
+    is_bare_hundreds = match["ends"] is not None and "trăm" in words.lower()
+    return is_long and (is_bare_hundreds or _HAS_SCALE.search(words) is not None)
+
+
+def _whole_phrase(quantity: Quantity, rest: str) -> tuple[int, int]:
+    """Mở rộng mức tiền ra các số còn sót ngay cạnh. `rest` đã xóa mọi số lượng đọc được."""
+    start, end = quantity.start, quantity.end
+    if quantity.unit != "đồng":
+        return start, end
+    is_words = not quantity.text[0].isdigit()
+    line = rest.rfind("\n", 0, start) + 1
+    head = (_HEAD_OF_WORDS if is_words else _HEAD_OF_DIGITS).search(rest, max(line, start - 60), start)
+    has_scale = re.search(rf"(?:{_SCALE})$", quantity.text, re.IGNORECASE)
+    tail = _TAIL.match(rest, end) if has_scale else None
+    return head.start() if head else start, tail.end() if tail else end
+
+
+def _blank(text: str, spans: list[tuple[int, int]]) -> str:
+    for start, end in spans:
+        text = text[:start] + "¤" * (end - start) + text[end:]
+    return text
 
 
 def comparable(left: Quantity, right: Quantity) -> bool:
@@ -228,6 +362,9 @@ def _clock(match: re.Match[str], original: str) -> Quantity:
 
 def _from_match(match: re.Match[str], original: str) -> list[Quantity]:
     scale, unit = match["scale"], match["unit"]
+    aside = _ASIDE.fullmatch(match["spoken_before"] or match["spoken_after"] or "")
+    if aside and aside["dong"] and not unit:
+        unit = "đồng"  # "400.000 (bốn trăm nghìn đồng)"
     before = match.string[: match.start()]
     if not (scale or unit):
         return []
@@ -242,13 +379,26 @@ def _from_match(match: re.Match[str], original: str) -> list[Quantity]:
     half = Decimal("0.5") if match["half"] else Decimal(0)
     start = match.start("number") if match["low"] else match.start()
     end = match.start("periods")
-    values = [(match["number"], half, start, end)]
+    value = (_number(match["number"], grouped) + half) * multiplier
+    found = [Quantity(value, name, period, original[start:end], start, end)]
     if match["low"]:
-        values.insert(0, (match["low"], Decimal(0), *match.span("low")))
-    return [
-        Quantity((_number(raw, grouped) + extra) * multiplier, name, period, original[a:b], a, b)
-        for raw, extra, a, b in values
-    ]
+        low = _number(match["low"], name in MONEY_UNITS)
+        low *= factor if scale and low >= 1000 else multiplier  # "300.000 đến 500 nghìn"
+        a, b = match.span("low")
+        found.insert(0, Quantity(low, name, period, original[a:b], a, b))
+    spoken = _spoken_value(aside["number"]) if aside else None
+    if spoken is not None and spoken not in (_number(match["number"], grouped), found[-1].value / factor):
+        # Chữ và số trong cùng một mức trái nhau. Giữ cả hai để nơi gọi không coi mức này là chắc chắn.
+        found.append(replace(found[-1], value=spoken * factor))
+    return found
+
+
+def _spoken_value(words: str) -> Decimal:
+    """Giá trị của số viết bằng chữ, chưa gồm đơn vị."""
+    parts = re.findall(rf"({_WORD_NUMBER})(?:\s+({_SCALE})(?!\w))?", words, re.IGNORECASE)
+    return sum(
+        (_word_number(number.lower()) * _SCALES.get(scale.lower(), 1) for number, scale in parts), Decimal(0)
+    )
 
 
 def _canonical_unit(raw: str | None) -> tuple[str, int]:
@@ -279,7 +429,12 @@ def _number(raw: str, grouped: bool) -> Decimal:
 
 
 def _word_number(raw: str) -> Decimal:
+    if raw == "nửa":
+        return Decimal("0.5")
     words = raw.split()
+    if len(words) > 1 and words[1] == "trăm":
+        rest = [word for word in words[2:] if word not in ("linh", "lẻ")]
+        return _DIGIT_WORDS[words[0]] * 100 + (_word_number(" ".join(rest)) if rest else Decimal(0))
     if words[0] == "mười":
         return Decimal(10 + (_DIGIT_WORDS[words[1]] if len(words) > 1 else 0))
     if len(words) > 1:
@@ -304,6 +459,25 @@ def _continues(last: Quantity, current: Quantity, original: str) -> bool:
     gap = original[last.end : current.start]
     same_unit = last.unit == current.unit and last.unit not in _CALENDAR_UNITS and last.period is None
     return same_unit and bool(gap) and gap.isspace() and last.value > current.value
+
+
+def _merge_restated(found: list[Quantity], original: str) -> list[Quantity]:
+    """Gộp "500.000 đồng (năm trăm nghìn đồng)" thành một mức. Hai giá trị khác nhau thì giữ cả hai."""
+    merged: list[Quantity] = []
+    for current in found:
+        last = merged[-1] if merged else None
+        closing = re.compile(r"(?:\s+chẵn)?\s*\)").match(original, current.end)
+        if (
+            last
+            and closing
+            and (last.value, last.unit) == (current.value, current.unit)
+            and _RESTATES.fullmatch(original, last.end, current.start)
+        ):
+            end = closing.end()
+            merged[-1] = replace(last, text=original[last.start : end], end=end)
+        else:
+            merged.append(current)
+    return merged
 
 
 def _fill_periods(found: list[Quantity], clean: str) -> tuple[Quantity, ...]:

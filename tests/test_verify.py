@@ -225,3 +225,13 @@ def test_cau_can_cu_chi_duoc_khac_o_khoang_trang() -> None:
     quoted = replace(STALE, source_quote="Gửi xe: - Mức 150.000 đồng/tháng.", target_quote=TARGET.quote)
     assert problems_with(quoted, pair) == ()
     assert problems_with(replace(quoted, source_quote="gửi xe: mức 150.000 đồng/tháng."), pair) != ()
+
+
+def test_muc_tien_truoc_dong_danh_so_van_duoc_kiem_cheo() -> None:
+    """Số thứ tự ở dòng dưới từng bị ghép vào mức tiền, làm bước này bị bỏ qua."""
+    source = replace(SOURCE, quote="Nhân viên được hỗ trợ gửi xe mỗi tháng là 1 triệu đồng.")
+    target = replace(TARGET, quote="Nhân viên nhận tiền gửi xe mỗi tháng là 2 triệu\n2. Hồ sơ gồm vé xe.")
+    problems = check_label(
+        Verdict(Label.COMPATIBLE, "ổn"), replace(make_pair(), source=source, target=target)
+    )
+    assert len(problems) == 1 and "trái với kết quả so mức" in problems[0]

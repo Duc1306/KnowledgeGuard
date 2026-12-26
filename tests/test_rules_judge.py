@@ -3,7 +3,7 @@ from datetime import date
 
 import pytest
 
-from knowledgeguard.models import Chunk, DocStatus, DocVersion, JudgeInput, Label
+from knowledgeguard.models import Chunk, DocStatus, DocVersion, JudgeInput, Label, Verdict
 from knowledgeguard.rules_judge import RulesJudge
 
 SOURCE = "Nhân viên chính thức chi nhánh Hải Phòng được hỗ trợ tiền gửi xe tối đa 150.000 đồng/tháng."
@@ -567,3 +567,132 @@ def test_nhac_lai_muc_cu_la_stale_du_muc_moi_khac_chu_ky() -> None:
     old, source = "Xe tải được rửa 2 lần/tháng.", "Xe tải được rửa 1 lần/tuần."
     assert label_of("Xe tải được rửa mỗi tháng hai lần.", old=old, source=source) is Label.STALE
     assert label_of("Xe tải được rửa 3 lần/tháng.", old=old, source=source) is Label.NEEDS_REVIEW
+
+
+@pytest.mark.parametrize("target", ["bốn trăm ngìn đồng", "150.000 đồng (một trăm rưỡi nghìn đồng)"])
+def test_muc_tien_chua_doc_duoc_thi_hoi_dung_cum_do(target: str) -> None:
+    verdict = RulesJudge().judge(
+        make_pair(f"Nhân viên chính thức tại Hải Phòng nhận tiền gửi xe {target} mỗi tháng.")
+    )
+    assert verdict.label is Label.NEEDS_REVIEW
+    assert verdict.proposed_text is None
+    assert "bao nhiêu đồng mỗi tháng" in verdict.question and "150.000 đồng/tháng" in verdict.question
+
+
+def test_nguon_co_muc_chua_doc_duoc_thi_hoi_ben_giu_nguon() -> None:
+    source = SOURCE.replace("150.000 đồng", "một trăm ngìn đồng")
+    target = "Nhân viên chính thức tại Hải Phòng nhận tiền gửi xe 200.000 đồng/tháng."
+    verdict = RulesJudge().judge(make_pair(target, source=source, old=None))
+    assert (verdict.label, verdict.ask) == (Label.NEEDS_REVIEW, "Hành chính")
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "Hồ sơ nhận tiền gửi xe tại Hải Phòng nộp ở phòng Hành chính.",
+        "Nhân viên chính thức tại Hải Phòng nộp đơn nhận tiền gửi xe trước ngày 5 hằng tháng.",
+        "Nhân viên thử việc tại Hải Phòng nhận tiền gửi xe bốn trăm ngìn đồng mỗi tháng.",
+        "Nhân viên chính thức tại Hải Phòng nhận tiền ăn trưa bốn trăm ngìn đồng mỗi tháng.",
+    ],
+)
+def test_khong_hoi_muc_tien_khi_cau_noi_viec_khac(target: str) -> None:
+    assert label_of(target, old=None) is Label.COMPATIBLE
+
+
+def test_muc_sai_viet_bang_chu_co_ban_sua_dung_cho() -> None:
+    target = "Nhân viên chính thức tại Hải Phòng nhận tiền gửi xe hai trăm nghìn đồng mỗi tháng."
+    verdict = RulesJudge().judge(make_pair(target, old=None))
+    assert verdict.label in (Label.CONFLICT, Label.STALE)
+    assert verdict.proposed_text == target.replace("hai trăm nghìn đồng", "150.000 đồng")
+
+
+def test_so_dung_kem_chu_chua_doc_duoc_khong_co_ban_sua() -> None:
+    target = (
+        "Nhân viên chính thức tại Hải Phòng nhận tiền gửi xe 200.000 đồng (hai trăm ngìn đồng) mỗi tháng."
+    )
+    verdict = RulesJudge().judge(make_pair(target, old=None))
+    assert verdict.label is not Label.COMPATIBLE
+    assert verdict.proposed_text is None
+
+
+def test_so_va_chu_trai_nhau_thi_hoi_muc_nao_dung() -> None:
+    target = "Nhân viên chính thức tại Hải Phòng nhận 150.000 đồng (hai trăm nghìn đồng) tiền gửi xe."
+    verdict = RulesJudge().judge(make_pair(target, old=None))
+    assert verdict.label is Label.NEEDS_REVIEW
+    assert "nhiều mức khác nhau" in verdict.reason
+
+
+def test_cau_viet_lai_nhieu_van_duoc_hoi_ve_muc_tien() -> None:
+    target = (
+        "Tại Hải Phòng, công ty hỗ trợ nhân viên chính thức vài trăm nghìn đồng tiền gửi xe mỗi tháng"
+        " sau khi nộp vé và xác nhận của tòa nhà."
+    )
+    assert label_of(target, old=None) is Label.NEEDS_REVIEW
+
+
+MEAL = "Nhân viên chính thức được hưởng phụ cấp ăn {} khi công tác trong nước."
+
+
+def meal(target: str, source: str = MEAL.format("400.000 đồng mỗi ngày")) -> Verdict:
+    return RulesJudge().judge(make_pair(target, source=source, old=None))
+
+
+@pytest.mark.parametrize(
+    "amount",
+    [
+        "bốn trăm năm nghìn mỗi ngày",
+        "bốn đến năm trăm nghìn đồng mỗi ngày",
+        "ba bốn trăm nghìn đồng mỗi ngày",
+        "400.000 (bằng chữ: năm trăm nghìn) đồng mỗi ngày",
+        "400.000 (năm trăm ngìn) đồng mỗi ngày",
+        "một trăm phần trăm",
+    ],
+)
+def test_cum_tien_doc_do_dang_thi_hoi_va_khong_de_xuat(amount: str) -> None:
+    verdict = meal(MEAL.format(amount))
+    assert (verdict.label, verdict.proposed_text) == (Label.NEEDS_REVIEW, None)
+
+
+def test_cum_chua_doc_duoc_duoc_so_voi_cau_co_muc_tien_trong_nguon_nhieu_cau() -> None:
+    source = "Nhân viên chính thức được hưởng phụ cấp ăn khi công tác trong nước trên 2 ngày. " + MEAL.format(
+        "400.000 đồng mỗi ngày"
+    )
+    for amount in ("một triệu hai", "năm trăm ngìn đồng"):
+        target = MEAL.format(f"{amount} mỗi ngày").replace("trong nước", "trong nước trên 2 ngày")
+        assert meal(target, source).label is Label.NEEDS_REVIEW
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        MEAL.format("400.000 (bốn trăm nghìn đồng) mỗi ngày"),
+        MEAL.format("400.000 đồng mỗi ngày")[:-1] + ", trả vào ngày hai mươi lăm hằng tháng.",
+        "Hồ sơ phụ cấp ăn khi công tác trong nước nộp vào ngày hai mươi hằng tháng.",
+    ],
+    ids=["số kèm chữ", "ngày trả", "ngày nộp"],
+)
+def test_ban_sua_dung_khong_bi_hoi_thua(target: str) -> None:
+    assert meal(target).label is Label.COMPATIBLE
+
+
+@pytest.mark.parametrize(
+    ("inland", "abroad", "label"),
+    [
+        ("năm trăm nghìn đồng/ngày", "1.000.000 đồng/ngày", Label.CONFLICT),
+        ("bốn trăm nghìn đồng/ngày", "một triệu đồng/ngày", Label.COMPATIBLE),
+        ("400.000 đồng/ngày", "một triệu đồng/ngày", Label.COMPATIBLE),
+    ],
+)
+def test_bang_co_o_viet_bang_chu_doc_nhu_o_viet_bang_so(inland: str, abroad: str, label: Label) -> None:
+    table = (
+        "| Khoản | Trong nước | Nước ngoài |\n|---|---|---|\n"
+        f"| Phụ cấp ăn khi công tác | {inland} | {abroad} |"
+    )
+    assert meal(table, "Phụ cấp ăn khi công tác trong nước là 400.000 đồng mỗi ngày.").label is label
+
+
+@pytest.mark.parametrize("amount", ["500 000 đồng", "(500 nghìn) đồng", "**năm trăm nghìn** đồng"])
+def test_khong_de_xuat_cau_bi_lap_hoac_dinh_so(amount: str) -> None:
+    verdict = meal(MEAL.format(f"{amount} mỗi ngày"))
+    assert verdict.label is not Label.COMPATIBLE
+    assert verdict.proposed_text is None

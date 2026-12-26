@@ -7,7 +7,14 @@ from datetime import date
 from itertools import takewhile, zip_longest
 
 from knowledgeguard.models import Chunk, DocVersion
-from knowledgeguard.units import Quantity, blank_references, normalize, parse_quantities
+from knowledgeguard.units import (
+    Quantity,
+    blank_references,
+    blank_unread_amounts,
+    normalize,
+    parse_quantities,
+    unread_amounts,
+)
 
 ANY = "mọi nhóm"
 
@@ -83,7 +90,7 @@ _BARE_NUMBER = re.compile(r"(?<![\w¤.,])\d+(?:[.,]\d+)*(?![\w¤])")
 UNMEASURED = re.compile(
     r"(?:không (?:bị )?(?:giới hạn|hạn chế|khống chế)|tùy ý|(?<!nhân viên )toàn thời gian"
     r"|cả tuần|linh hoạt|thoải mái|bao nhiêu(?: \w+)? cũng được"
-    r"|\d+(?:[.,]\d+)?\s*(?:%|phần trăm))"
+    r"|\d+(?:[.,]\d+)?\s*(?:%|phần trăm)|(?:một trăm|(?:\w+ )?mươi(?: \w+)?|mười) phần trăm)"
     r"(?:\s+(?:về |của |trong )?(?:tổng )?(?:số |mức )?(?:(?P<time>thời gian|ngày|giờ|buổi|tuần)"
     r"|(?P<money>tiền|chi phí|lương|giá))(?!\w))?"
 )
@@ -146,6 +153,7 @@ class Rule:
     named: frozenset[str]  # thứ, ngày, tháng và phòng ban được gọi tên
     expiry: Expiry | None = None
     follows: Expiry | None = None  # quy định chỉ bắt đầu sau khi hạn này kết thúc
+    unread: tuple[str, ...] = ()  # cụm nêu mức tiền mà code không quy ra được giá trị
 
     @property
     def is_about_document(self) -> bool:
@@ -227,12 +235,16 @@ def _table_rows(lines: list[str]) -> Iterator[tuple[str, str]]:
             for name, cell in zip_longest(names, row, fillvalue="")
             if cell and not _ORDINAL_COLUMN.fullmatch(name)
         ]
-        labels = " ".join(cell for _, cell in cells if not re.search(r"\d", cell))
-        numbers = [(name, cell) for name, cell in cells if re.search(r"\d", cell)]
+        labels = " ".join(cell for _, cell in cells if not _has_value(cell))
+        numbers = [(name, cell) for name, cell in cells if _has_value(cell)]
         for name, cell in numbers:
             yield line, f"{labels} {name} {cell}"
         if not numbers:
             yield line, " ".join(f"{name} {cell}" for name, cell in cells)
+
+
+def _has_value(cell: str) -> bool:
+    return bool(re.search(r"\d", cell) or parse_quantities(cell) or unread_amounts(cell))
 
 
 def _rules_of(raw: str, text: str) -> list[Rule]:
@@ -263,14 +275,24 @@ def _measured_parts(sentence: str) -> list[str]:
 def read_rule(raw: str, text: str | None = None) -> Rule:
     plain = plain_text(raw if text is None else text)
     measures = tuple(Measure(quantity, _role(plain, quantity)) for quantity in parse_quantities(plain))
-    wording = _without_values(plain, measures)
+    wording = _without_values(blank_unread_amounts(plain), measures)
     remainder = blank_references(wording)
     numbers = tuple(_BARE_NUMBER.findall(remainder))
     named = frozenset(_NAMED.findall(_EXPIRY.sub(" ", wording)))
     remainder = UNMEASURED.sub(" ", remainder)
     topic, words = content_words(_without_scope(remainder)), content_words(remainder)
     return Rule(
-        raw, plain, scope_of(plain), topic, words, measures, frozenset(), numbers, named, _expiry(plain)
+        raw,
+        plain,
+        scope_of(plain),
+        topic,
+        words,
+        measures,
+        frozenset(),
+        numbers,
+        named,
+        _expiry(plain),
+        unread=unread_amounts(plain),
     )
 
 
