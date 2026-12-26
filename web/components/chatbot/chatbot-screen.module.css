@@ -100,6 +100,7 @@
 }
 
 .target,
+.waiver,
 .review {
 	display: grid;
 	gap: 0.3rem;
@@ -110,10 +111,12 @@
 	max-width: 100%;
 }
 
+.waiver textarea,
 .review input {
 	width: 100%;
 }
 
+.waiver label,
 .review label,
 .target label {
 	font-size: 0.875rem;
@@ -143,9 +146,19 @@
 	overflow-wrap: anywhere;
 }
 
-.taskList {
+.taskList,
+.missingList {
 	display: grid;
 	gap: 0.6rem;
+}
+
+.taskList > li {
+	display: grid;
+	gap: 0.3rem;
+}
+
+.missingList {
+	padding-left: 1rem;
 }
 
 .tasks summary,

@@ -100,7 +100,7 @@ function Targets({ health, runs, targets, tasks, onRun }: TargetsProps) {
 					<p>{target.problem}</p>
 				</Notice>
 			)}
-			<SyncTasks tasks={tasks} />
+			<SyncTasks tasks={tasks} onWaived={onRun} />
 			<Runs
 				key={target.kind}
 				runs={runs.filter((run) => run.target === target.kind)}

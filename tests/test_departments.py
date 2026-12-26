@@ -29,6 +29,7 @@ from knowledgeguard.llm_judge import LLMReply, LLMRequest
 from knowledgeguard.outbound import OutboundPolicy
 from knowledgeguard.settings import Settings, SettingsError
 from knowledgeguard.store import Store
+from knowledgeguard.sync_questions import ExposedQuestion
 
 NS, TC = "Nhân sự", "Tài chính"
 NAMES = (NS, TC)
@@ -376,6 +377,33 @@ def test_unattended_task_waits_for_the_arbiter_of_its_own_department(site: Site)
     site.app.state.notifier.step()
     kinds = [item["kind"] for item in site["tc-hr"].get("/api/notifications").json()["items"]]
     assert "unattended" in kinds
+
+
+def test_absence_waits_for_an_arbiter_instead_of_being_marked_as_told(site: Site) -> None:
+    def check() -> None:
+        site.app.state.notifier.recheck()
+        site.app.state.notifier.step()
+
+    def set_active(who: str, active: bool) -> None:
+        assert site["quan-tri"].patch(f"/api/accounts/{who}", json={"active": active}).status_code == 200
+        check()
+
+    def told() -> int:
+        with closing(sqlite3.connect(site.db)) as db:
+            [count] = db.execute(
+                "SELECT COUNT(*) FROM outbox o JOIN task_events e ON e.id = o.event_id"
+                " WHERE o.username = 'tc-hr' AND e.kind = 'unattended'"
+            ).fetchone()
+        return count
+
+    check()
+    before = told()
+    set_active("tc-hr", False)
+    set_active("tc-chu", False)
+    assert told() == before
+    set_active("tc-hr", True)
+
+    assert told() > before
 
 
 def test_task_can_not_be_given_to_the_other_department(site: Site) -> None:
@@ -776,3 +804,45 @@ def test_command_line_asks_for_department_and_first_admin(
     monkeypatch.delenv("KG_DEPARTMENTS")
     assert accounts_module.main(["add", "tu", "--name", "Tú", "--role", "hr"]) == 1
     assert "KG_DEPARTMENTS" in capsys.readouterr().err
+
+
+def test_sync_task_names_only_questions_about_shared_documents(site: Site) -> None:
+    """Một việc của phòng Tài chính, với một câu hỏi về tài liệu của phòng Nhân sự."""
+    site.app.state.service.store.open_sync_task(
+        "bot",
+        "TC-01",
+        date(2027, 1, 4),
+        [
+            ExposedQuestion.of(f"Q-{name}", "Mấy ngày?", "1 ngày", f"{name}-02, Mục 1")
+            for name in ("NS", "TC")
+        ],
+    )
+
+    def seen(who: str) -> dict | None:
+        return next(iter(site[who].get("/api/chat/sync-tasks").json()), None)
+
+    def waive(who: str, key: int, close: bool = False):  # noqa: ANN202
+        body = {"note": f"Lý do của {who}", "close_task": close}
+        return site[who].post(f"/api/chat/sync-tasks/1/questions/{key}/waiver", json=body)
+
+    theirs, mine = 1, 2
+    for who in PEOPLE.keys() - FINANCE:
+        assert seen(who) is None
+        assert {waive(who, key).status_code for key in (theirs, mine)} == {404}
+    for who in FINANCE:
+        task = seen(who)
+        assert task and [item["id"] for item in task["missing"]] == task["questions"] == ["Q-TC"]
+        assert task["missing_elsewhere"] == 1
+        assert task["missing"][0]["can_waive"] == (who == "tc-hr"), "tc-chu không phụ trách TC-02"
+        assert waive(who, theirs).status_code == 404
+        if who != "tc-hr":
+            assert waive(who, mine).status_code == 403
+    assert waive("tc-hr", mine).json()["closed_at"] is None
+
+    assert site.share("tc-hr", "TC-01", TC, NS).status_code == 204
+    task = seen("ns-hr")
+    assert task and (task["questions"], task["waivers"], task["missing_elsewhere"]) == (["Q-NS"], [], 0)
+    assert waive("ns-hr", theirs).status_code == 409
+    assert waive("ns-hr", theirs, close=True).json()["closed_at"]
+    closed = seen("tc-hr")
+    assert closed and closed["closed_unconfirmed"] and "Lý do của ns-hr" not in str(closed)

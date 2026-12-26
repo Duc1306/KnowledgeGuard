@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { alert, passage } from "../lib/contract.ts";
+import { alert, passage, syncTask } from "../lib/contract.ts";
 import { DecodeError } from "../lib/decode.ts";
 
 const visible = {
@@ -72,4 +72,24 @@ test("cảnh báo mở mà thiếu trích dẫn hoặc sai kiểu bị từ ch�
 	assert.throws(() => alert({ ...raw, target: concealed }, "a"), field("a.target.quote"));
 	assert.throws(() => alert({ ...raw, due_on: "11/01/2027" }, "a"), field("a.due_on"));
 	assert.throws(() => alert({ ...raw, label: "OK" }, "a"), field("a.label"));
+});
+
+test("việc đồng bộ chatbot nêu câu còn thiếu, và lý do lạ bị từ chối", () => {
+	const missing = { key: 2, id: "B", question: null, reason: "not_asked", can_waive: true, closes_task: false };
+	const task = {
+		id: 1,
+		target: "bot.example/hoi",
+		doc_id: "HR-01",
+		as_of: "2027-01-04",
+		questions: ["A", "B"],
+		opened_at: "2027-01-04T00:00:00Z",
+		closed_at: null,
+		closed_by: null,
+		missing: [missing],
+		missing_elsewhere: 0,
+		waivers: [{ id: "C", question: null, waived_by: "Lan", waived_at: "2027-01-05T00:00:00Z", note: "Trùng câu A" }],
+		closed_unconfirmed: false,
+	};
+	assert.deepEqual(syncTask(task, "task").missing, [missing]);
+	assert.throws(() => syncTask({ ...task, missing: [{ ...missing, reason: "khac" }] }, "task"), DecodeError);
 });

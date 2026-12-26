@@ -314,6 +314,30 @@ class Viewer:
             who = f"{owners} hoặc {self.arbiter}" if owners else self.arbiter
             raise forbidden(f"Chỉ {who} được xác nhận câu trả lời này. Nhờ họ xác nhận.")
 
+    def sees_question(self, expected_id: str | None) -> bool:
+        """Câu hỏi về tài liệu của phòng ban khác thì không được nêu cả mã."""
+        return expected_id is None or self.reaches(expected_id)
+
+    def may_waive_question(self, doc_id: str, expected_id: str | None) -> bool:
+        """Bỏ một câu khỏi việc đồng bộ của `doc_id`: đúng người được chốt câu trả lời của câu đó.
+
+        Câu không có nguồn mong đợi, hoặc không còn rõ nguồn, thì HR đang giữ `doc_id` quyết định.
+        """
+        if expected_id is None:
+            return self.role is Role.HR and self.in_charge_of(doc_id)
+        return self.may_review_answer(expected_id) and all(
+            map(self.can_read, self.store.versions(expected_id))
+        )
+
+    def require_waive_question(self, doc_id: str, expected_id: str | None) -> None:
+        self.require_role(DECIDERS, "bỏ câu hỏi khỏi việc đồng bộ chatbot")
+        if not self.user:
+            raise forbidden("Thiếu tên người quyết định. Gửi header X-KG-User.")
+        if not self.may_waive_question(doc_id, expected_id):
+            owners = " và ".join(self._owners(expected_id)) if expected_id else ""
+            who = f"{owners} hoặc {self.arbiter}" if owners else self.arbiter
+            raise forbidden(f"Chỉ {who} được bỏ câu hỏi này. Nhờ họ quyết định.")
+
     def require_report(self) -> None:
         self.require_role(EDITORS, "tải báo cáo")
 

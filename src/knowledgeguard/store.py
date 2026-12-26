@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from knowledgeguard import background_schema, task_schema
+from knowledgeguard import background_schema, sync_questions, task_schema
 from knowledgeguard.case_store import CASE_SCHEMA, CASE_TABLES, CaseTables
 from knowledgeguard.ingest import Role
 from knowledgeguard.models import (
@@ -28,6 +28,7 @@ from knowledgeguard.models import (
     Verdict,
 )
 from knowledgeguard.observability import trace_id
+from knowledgeguard.sync_questions import ExposedQuestion, RequiredQuestion, Waiver
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -140,6 +141,7 @@ _DEMO_TABLES = (
     *CASE_TABLES,
     "reading_closures",
     "chat_runs",
+    "chat_sync_questions",
     "chat_sync_tasks",
     "llm_replies",
     "decisions",
@@ -257,6 +259,8 @@ class SyncTask:
     opened_at: datetime  # UTC
     closed_at: datetime | None
     closed_by: str | None
+    # Trống với việc đã đóng từ trước khi kho lưu nội dung từng câu.
+    required: tuple[RequiredQuestion, ...] = ()
 
 
 class Store(CaseTables):
@@ -270,6 +274,7 @@ class Store(CaseTables):
         self._db.row_factory = sqlite3.Row
         self._db.execute("PRAGMA foreign_keys = ON")
         self._db.executescript(_SCHEMA + background_schema.SCHEMA + CASE_SCHEMA + task_schema.SCHEMA)
+        self._db.executescript(sync_questions.SCHEMA)
         # Kho tạo trước khi có cột này. Câu trả lời cũ được tính tuổi từ lúc nâng cấp.
         if "saved_at" not in {row["name"] for row in self._rows("PRAGMA table_info(llm_replies)")}:
             with self._transaction() as db:
@@ -279,6 +284,7 @@ class Store(CaseTables):
         self._add_columns("decisions", scope="TEXT", basis="TEXT", expires_on="TEXT")
         with self._transaction() as db:
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS runs_by_key ON runs (run_key)")
+            sync_questions.upgrade(db)
 
     def _add_columns(self, table: str, **columns: str) -> None:
         """Thêm cột còn thiếu vào kho cũ."""
@@ -882,8 +888,12 @@ class Store(CaseTables):
                 (payload, run_id),
             )
 
-    def open_sync_task(self, target: str, doc_id: str, as_of: date, questions: Iterable[str]) -> None:
+    def open_sync_task(
+        self, target: str, doc_id: str, as_of: date, exposed: Iterable[ExposedQuestion]
+    ) -> None:
         """Mở việc đồng bộ, hoặc thêm câu hỏi vào việc đang mở của cùng chatbot và tài liệu."""
+        exposed = list(exposed)
+        questions = {question.id for question in exposed}
         with self._transaction() as db:
             rows = self._rows(
                 "SELECT * FROM chat_sync_tasks WHERE target = ? AND doc_id = ? AND closed_at IS NULL",
@@ -891,13 +901,15 @@ class Store(CaseTables):
                 doc_id,
             )
             if not rows:
-                db.execute(
+                opened = db.execute(
                     "INSERT INTO chat_sync_tasks (target, doc_id, as_of, questions, opened_at)"
                     " VALUES (?, ?, ?, ?, ?)",
-                    (target, doc_id, as_of.isoformat(), json.dumps(sorted(set(questions))), _now()),
+                    (target, doc_id, as_of.isoformat(), json.dumps(sorted(questions)), _now()),
                 )
+                sync_questions.add(db, opened.lastrowid, exposed)
                 return
-            known = _sync_task(rows[0])
+            known = _sync_task(rows[0], ())
+            sync_questions.add(db, known.id, exposed)
             db.execute(
                 "UPDATE chat_sync_tasks SET as_of = ?, questions = ? WHERE id = ?",
                 (
@@ -914,10 +926,19 @@ class Store(CaseTables):
                 (_now(), closed_by, task_id),
             )
 
+    def waive_sync_question(self, key: int, waived_by: str, note: str) -> None:
+        with self._transaction() as db:
+            db.execute(
+                "UPDATE chat_sync_questions SET waived_by = ?, waived_note = ?, waived_at = ?"
+                " WHERE id = ? AND waived_at IS NULL",
+                (waived_by, note, _now(), key),
+            )
+
     def sync_tasks(self) -> list[SyncTask]:
         """Việc đang mở trước, rồi tới việc đã đóng, mới nhất trước."""
         rows = self._rows("SELECT * FROM chat_sync_tasks ORDER BY closed_at IS NOT NULL, id DESC")
-        return [_sync_task(row) for row in rows]
+        required = self._rows("SELECT * FROM chat_sync_questions ORDER BY question_id, id")
+        return [_sync_task(row, required) for row in rows]
 
     def llm_reply(self, key: str) -> str | None:
         rows = self._rows("SELECT reply FROM llm_replies WHERE key = ?", key)
@@ -1110,7 +1131,7 @@ def _version(row: sqlite3.Row) -> DocVersion:
     )
 
 
-def _sync_task(row: sqlite3.Row) -> SyncTask:
+def _sync_task(row: sqlite3.Row, required: Iterable[sqlite3.Row]) -> SyncTask:
     return SyncTask(
         id=row["id"],
         target=row["target"],
@@ -1120,7 +1141,16 @@ def _sync_task(row: sqlite3.Row) -> SyncTask:
         opened_at=datetime.fromisoformat(row["opened_at"]),
         closed_at=datetime.fromisoformat(row["closed_at"]) if row["closed_at"] else None,
         closed_by=row["closed_by"],
+        required=tuple(_required_question(item) for item in required if item["task_id"] == row["id"]),
     )
+
+
+def _required_question(row: sqlite3.Row) -> RequiredQuestion:
+    waived_at = row["waived_at"]
+    waiver = (
+        Waiver(row["waived_by"], row["waived_note"], datetime.fromisoformat(waived_at)) if waived_at else None
+    )
+    return RequiredQuestion(row["id"], row["question_id"], row["fingerprint"], row["source"], waiver)
 
 
 def _chunk(row: sqlite3.Row) -> Chunk:

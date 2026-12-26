@@ -430,8 +430,23 @@ function openSyncTask(target, as_of) {
 	if (syncTasks.some((task) => task.target === target && task.closed_at === null)) return;
 	const opened_at = new Date().toISOString();
 	const id = syncTasks.length + 1;
-	syncTasks.unshift({ id, target, doc_id: "HR-01", as_of, questions: ["Q1"], opened_at, closed_at: null, closed_by: null });
+	const task = { id, target, doc_id: "HR-01", as_of, questions: ["Q1"], opened_at, closed_at: null, closed_by: null };
+	syncTasks.unshift({ ...task, missing_elsewhere: 0, waivers: [], closed_unconfirmed: false });
 }
+
+/** Chatbot giả lập không bao giờ đồng bộ, nên câu Q1 luôn còn thiếu và không bỏ được. */
+const syncTaskViews = () =>
+	syncTasks.map((task) => ({
+		...task,
+		missing: task.questions.map((id, key) => ({
+			key,
+			id,
+			question: QUESTIONS.find((question) => question.id === id).question,
+			reason: "wrong_source",
+			can_waive: false,
+			closes_task: true,
+		})),
+	}));
 
 function review(runId, answerId, { correct, note }, user) {
 	const run = runs.find((item) => item.run_id === runId);
@@ -693,7 +708,7 @@ async function handle(request) {
 			return fixDraft(findAlert(id));
 		case "GET chat/x":
 			if (id === "targets") return TARGETS;
-			if (id === "sync-tasks") return syncTasks;
+			if (id === "sync-tasks") return syncTaskViews();
 			return runs.map((run) => chatView(run, role));
 		case "POST chat/x":
 			requireRole(role, RUNNERS, "chạy bộ câu hỏi");

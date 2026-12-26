@@ -338,6 +338,12 @@ export const api = {
 
 	syncTasks: (who: Identity, signal?: AbortSignal) => read(who, "/chat/sync-tasks", contract.syncTasks, { signal }),
 
+	waiveQuestion: (who: Identity, taskId: number, key: number, note: string, closeTask: boolean) =>
+		read(who, `/chat/sync-tasks/${taskId}/questions/${key}/waiver`, contract.syncTask, {
+			method: "POST",
+			body: { note, close_task: closeTask },
+		}),
+
 	chatRuns: (who: Identity, signal?: AbortSignal) => read(who, "/chat/runs", contract.chatRuns, { signal }),
 
 	resetDemo: (who: Identity) => send(who, "/demo/reset", { method: "POST" }),

@@ -99,7 +99,8 @@ from knowledgeguard.pipeline import Lineage, PairOutcome
 from knowledgeguard.retrieve import Embedder, FastEmbedder, RetrievalError, Retriever
 from knowledgeguard.rules_judge import RulesJudge
 from knowledgeguard.settings import Settings, SettingsError
-from knowledgeguard.store import Decision, Store, StoreError
+from knowledgeguard.store import Decision, Store, StoreError, SyncTask
+from knowledgeguard.sync_questions import RequiredQuestion
 from knowledgeguard.tasks import Board, Desk
 
 OUTBOUND_STOPPED = "HR đã dừng việc gửi nội dung ra ngoài"
@@ -221,6 +222,11 @@ class ChatRequest(BaseModel):
 class ReviewRequest(BaseModel):
     correct: bool
     note: str = Field(default="", max_length=2000)
+
+
+class WaiverRequest(BaseModel):
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    close_task: bool = False  # đồng ý đóng việc khi đây là câu cuối cùng
 
 
 class CachedEmbedder:
@@ -978,6 +984,69 @@ class Service:
             and viewer.may_review_answer(expected_id or None),
         }
 
+    def sync_task_views(self, viewer: Viewer) -> list[dict[str, Any]]:
+        tasks = [task for task in self.store.sync_tasks() if viewer.reaches(task.doc_id)]
+        runs = chatbot.list_runs(self.store) if tasks else []
+        texts = {chat_sync.fingerprint_of(answer): answer.question for run in runs for answer in run.answers}
+        return [
+            self._sync_task_view(task, chat_sync.latest_run(runs, task.target), texts, viewer)
+            for task in tasks
+        ]
+
+    def _sync_task_view(
+        self, task: SyncTask, latest: chatbot.ChatRun | None, texts: Mapping[str, str], viewer: Viewer
+    ) -> dict[str, Any]:
+        def text(question: RequiredQuestion) -> str | None:
+            # Như ở lượt chạy: chính câu hỏi có thể nhắc lại nội dung tài liệu.
+            return texts.get(question.fingerprint or "") if viewer.reaches(question.source or "") else None
+
+        shown = [question for question in task.required if viewer.sees_question(question.source)]
+        left = chat_sync.required(task) if task.closed_at is None else []
+        gaps = {question.key: chat_sync.gap_of(self.store, task, question, latest) for question in left}
+        hidden_ids = {question.id for question in task.required} - {question.id for question in shown}
+        return {
+            "id": task.id,
+            "target": task.target,
+            "doc_id": task.doc_id,
+            "as_of": task.as_of,
+            "questions": [question_id for question_id in task.questions if question_id not in hidden_ids],
+            "opened_at": task.opened_at,
+            "closed_at": task.closed_at,
+            "closed_by": task.closed_by,
+            "missing": [
+                {
+                    "key": question.key,
+                    "id": question.id,
+                    "question": text(question),
+                    "reason": gap,
+                    "can_waive": gap in chat_sync.WAIVABLE
+                    and viewer.may_waive_question(task.doc_id, question.source),
+                    "closes_task": chat_sync.closes_task(task, question),
+                }
+                for question in shown
+                if (gap := gaps.get(question.key))
+            ],
+            "missing_elsewhere": sum(
+                gaps[question.key] is not None for question in left if question not in shown
+            ),
+            "waivers": [
+                {
+                    "id": question.id,
+                    "question": text(question),
+                    "waived_by": question.waiver.waived_by,
+                    "waived_at": question.waiver.waived_at,
+                    "note": question.waiver.note
+                    if all(map(viewer.can_read, self.store.versions(question.source or task.doc_id)))
+                    else "",
+                }
+                for question in shown
+                if question.waiver
+            ],
+            "closed_unconfirmed": task.closed_at is not None
+            and bool(task.required)
+            and not chat_sync.required(task),
+        }
+
 
 def _version_name(doc: DocVersion, viewer: Viewer) -> str:
     """Số phiên bản, trừ khi tài liệu thuộc phòng ban khác chưa chia sẻ."""
@@ -1711,8 +1780,44 @@ def list_chat_targets(service: ServiceDep, viewer: ViewerDep) -> list[dict[str, 
 
 @router.get("/chat/sync-tasks")
 def list_sync_tasks(service: ServiceDep, viewer: ViewerDep) -> list[dict[str, Any]]:
-    """Việc cập nhật chỉ mục của chatbot đích, tách khỏi cảnh báo tài liệu. Chỉ có mã, không có nội dung."""
-    return [asdict(task) for task in service.store.sync_tasks() if viewer.reaches(task.doc_id)]
+    """Việc cập nhật chỉ mục của chatbot đích, tách khỏi cảnh báo tài liệu, kèm các câu còn thiếu."""
+    return service.sync_task_views(viewer)
+
+
+@router.post("/chat/sync-tasks/{task_id}/questions/{key}/waiver")
+def waive_sync_question(
+    task_id: int, key: int, body: WaiverRequest, service: ServiceDep, viewer: ViewerDep
+) -> dict[str, Any]:
+    """Người phụ trách bỏ một câu đã bị xóa hoặc thay khỏi bộ câu hỏi. Đây không phải là xác nhận đúng."""
+    with service.writing:
+        task = next((task for task in service.store.sync_tasks() if task.id == task_id), None)
+        question = next((item for item in task.required if item.key == key), None) if task else None
+        if (
+            task is None
+            or question is None
+            or not (viewer.reaches(task.doc_id) and viewer.sees_question(question.source))
+        ):
+            raise ApiError(404, "not_found", "Không có câu hỏi này. Tải lại trang Kiểm tra chatbot.")
+        viewer.require_waive_question(task.doc_id, question.source)
+        if task.closed_at or question.waiver:
+            raise ApiError(409, "blocked", "Câu này đã được giải quyết. Tải lại trang để xem kết quả.")
+        latest = chat_sync.latest_run(chatbot.list_runs(service.store), task.target)
+        if chat_sync.gap_of(service.store, task, question, latest) not in chat_sync.WAIVABLE:
+            raise ApiError(
+                409,
+                "blocked",
+                f"Câu {question.id} vẫn còn trong lượt chạy mới nhất nên chưa bỏ được. Xác nhận câu trả lời,"
+                " hoặc xóa câu này khỏi bộ câu hỏi rồi chạy lại.",
+            )
+        if chat_sync.closes_task(task, question) and not body.close_task:
+            raise ApiError(
+                409,
+                "acknowledgement_required",
+                f"{question.id} là câu cuối cùng của việc này. Bỏ nó sẽ đóng việc dù chưa có câu nào được xác"
+                " nhận đúng. Xác nhận lại nếu vẫn muốn đóng.",
+            )
+        chat_sync.waive(service.store, latest, task, question, viewer.user, body.note)
+    return next(view for view in service.sync_task_views(viewer) if view["id"] == task_id)
 
 
 @router.post("/demo/reset")

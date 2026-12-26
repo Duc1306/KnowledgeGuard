@@ -77,13 +77,41 @@ Mở trang **Kiểm tra chatbot** và chọn chatbot của công ty. Chạy mộ
 | Không lấy được câu trả lời | Lỗi kết nối, hết giờ hoặc sai hợp đồng | Xem thông báo của câu đó |
 | Chưa kiểm tra | Câu hỏi chưa được gửi, do chính sách hoặc do chạm giới hạn của lượt | Xem thông báo của câu đó |
 
-Khi chatbot còn dẫn bản cũ, trang có một **việc đồng bộ chatbot** cho mỗi tài liệu. Việc này không mở lại cảnh báo tài liệu đã đóng. Nó đóng khi ở lượt chạy mới nhất, mọi câu từng lộ bản cũ đều dẫn đúng nguồn và được xác nhận đúng.
+Khi chatbot còn dẫn bản cũ, trang có một **việc đồng bộ chatbot** cho mỗi tài liệu. Việc này không mở lại cảnh báo tài liệu đã đóng. Nó đóng khi ở lượt chạy mới nhất, mọi câu từng lộ bản cũ đều được hỏi lại, dẫn đúng nguồn và được xác nhận đúng.
 
 Trang chỉ báo tốt lên hoặc giảm khi hai lượt cùng chatbot, ngày hỏi, model, prompt và cấu hình truy xuất.
+
+### Khi trang báo còn thiếu một câu
+
+Trang ghi tên từng câu còn thiếu và lý do, ví dụ "Còn thiếu B: chưa được hỏi lại ở lượt chạy mới nhất".
+
+| Lý do | Việc cần làm |
+|---|---|
+| Chưa được hỏi lại | Đưa câu đó trở lại bộ câu hỏi rồi chạy lại, hoặc bỏ câu đó có lý do |
+| Mã nay mang nội dung khác | Trả lại nội dung cũ dưới mã này và đặt mã mới cho câu mới, hoặc bỏ câu cũ có lý do |
+| Nhiều câu cùng mã | Sửa bộ câu hỏi để mỗi câu có một mã rồi chạy lại |
+| Lượt mới nhất hỏi cho ngày sớm hơn | Chạy lại với ngày hỏi mà trang gợi ý |
+| Chatbot chưa trả lời | Xem thông báo lỗi của câu đó rồi chạy lại |
+| Chưa dẫn đúng nguồn đang áp dụng | Cập nhật chỉ mục rồi chạy lại |
+| Chờ người xác nhận câu trả lời | Đọc câu trả lời rồi chốt đúng hoặc sai |
+| Câu trả lời đã bị xác nhận là sai | Xem prompt và model rồi chạy lại |
+| Không còn rõ nội dung câu gốc | Người phụ trách quyết định bỏ câu đó có lý do |
+
+KnowledgeGuard nhớ nội dung mỗi câu từng lộ bản cũ, gồm câu hỏi, đáp án và nguồn mong đợi. Sửa bất kỳ phần nào, dù chỉ một dấu cách, cũng thành câu khác. Nếu câu mới dưới mã cũ cũng lộ bản cũ thì cả hai câu cùng phải được giải quyết.
+
+### Bỏ một câu đã xóa hoặc đã thay
+
+Chọn **Không cần hỏi lại câu này nữa** ở câu đó và ghi lý do. Người bỏ, thời điểm và lý do được lưu và hiện cùng việc đồng bộ.
+
+- Chỉ người được chốt câu trả lời của câu đó mới bỏ được. Câu không có nguồn mong đợi, hoặc không còn rõ nguồn, thì HR đang giữ tài liệu cũ quyết định.
+- Chỉ bỏ được câu không còn trong lượt chạy mới nhất, đã đổi nội dung, hoặc không còn rõ câu gốc. Câu vẫn đang được hỏi thì phải trả lời đúng.
+- Bỏ một câu không có nghĩa là chatbot đã trả lời đúng. Nếu đó là câu cuối cùng, trang nói rõ rằng bỏ nó sẽ đóng việc khi chưa có câu nào được xác nhận đúng. Việc đã đóng cũng ghi như vậy.
+- Câu đã bỏ mà lại lộ bản cũ thì phải được xác nhận lại. Quyết định cũ vẫn được giữ.
 
 ## Giới hạn
 
 - KnowledgeGuard tin phần nguồn do chatbot tự khai. Nếu bộ nối bỏ sót một tài liệu trong `retrieved`, người không được xem tài liệu đó vẫn có thể đọc được nội dung của nó qua câu trả lời.
 - Bộ câu hỏi đang dùng là `eval/chatbot_questions.jsonl`, viết cho tài liệu giả lập. Dùng với kho thật thì cần bộ câu hỏi riêng.
+- Việc mở trước khi có danh sách này được bổ sung nội dung câu hỏi từ các lượt chạy còn lưu. Câu không còn lượt chạy nào thì chờ người quyết định, không tự đóng.
 - Đổi địa chỉ chatbot thì hệ thống coi đó là chatbot khác. Việc đồng bộ đang mở của địa chỉ cũ không tự đóng.
 - Kết nối này mới được thử với chatbot giả trong `tests/chat_sandbox.py`, chưa thử với chatbot thật nào.

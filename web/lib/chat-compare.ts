@@ -1,4 +1,4 @@
-import type { ChatAnswer, ChatRun, Outcome, SourceRef } from "./contract.ts";
+import type { ChatAnswer, ChatRun, Outcome, SourceRef, SyncGap } from "./contract.ts";
 
 export const OUTCOMES: Record<Outcome, string> = {
 	correct: "Đúng nguồn và đúng câu trả lời",
@@ -8,6 +8,19 @@ export const OUTCOMES: Record<Outcome, string> = {
 	wrong_answer: "Đúng nguồn nhưng trả lời sai",
 	unchecked: "Chưa kiểm tra",
 	error: "Không lấy được câu trả lời",
+};
+
+/** Vì sao một câu từng lộ bản cũ vẫn giữ việc đồng bộ mở. */
+export const GAPS: Record<SyncGap, string> = {
+	question_unknown: "không còn lượt chạy nào cho biết nội dung câu gốc, nên cần người quyết định",
+	not_asked: "chưa được hỏi lại ở lượt chạy mới nhất",
+	duplicate_id: "bộ câu hỏi có nhiều câu cùng mã này, nên không rõ câu nào đã đạt",
+	question_changed: "mã này nay mang nội dung khác, câu từng lộ bản cũ chưa được hỏi lại",
+	too_early: "lượt chạy mới nhất hỏi cho ngày sớm hơn ngày cần kiểm tra",
+	no_answer: "chatbot chưa trả lời câu này ở lượt chạy mới nhất",
+	wrong_source: "chưa dẫn đúng nguồn đang áp dụng",
+	not_reviewed: "chờ người xác nhận câu trả lời",
+	wrong_answer: "câu trả lời đã bị xác nhận là sai",
 };
 
 export type Change = "better" | "worse" | "same" | "source_fixed" | "still_failing" | "unknown";

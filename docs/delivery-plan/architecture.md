@@ -44,6 +44,7 @@ flowchart LR
 | `chat_target.py` | Giao diện `ChatTarget` và bộ nối HTTP tới chatbot của công ty, theo [KET-NOI-CHATBOT.md](../KET-NOI-CHATBOT.md) | Gửi câu hỏi tới chatbot đích |
 | `chat_sources.py` | So nguồn chatbot dẫn với bản đang áp dụng để tách chỉ mục cũ và truy xuất thiếu | Không |
 | `chat_sync.py` | Mở và đóng việc đồng bộ chatbot, tách khỏi cảnh báo tài liệu | Không |
+| `sync_questions.py` | Bảng các câu hỏi mỗi việc đồng bộ còn phải chứng minh, dấu nhận diện nội dung và bổ sung cho kho cũ | Không |
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
 | `accounts.py` | Lưu tài khoản, băm mật khẩu, mở phiên và chạy lệnh tạo tài khoản | Không |
 | `docx_fix.py` | Ghi nội dung đề xuất vào file Word gốc bằng Track Changes, rồi đọc lại để chắc chắn chỉ đúng một mục đổi. Chữ nằm trong công thức, trường tự tính hoặc cùng chú thích thì trả bản nháp Markdown | Không |

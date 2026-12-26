@@ -90,6 +90,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `POST /chat/runs/{run_id}/answers/{answer_id}/reviews` | `{correct, note}` | `ChatRun`. Ghi thêm một lần xác nhận câu trả lời, có thể đóng việc đồng bộ. Trả 409 `blocked` khi câu đó sai nguồn hoặc chưa có câu trả lời |
 | `GET /chat/targets` | | `{kind, name, problem}[]`; `problem` khác `null` khi chưa hỏi được chatbot đó |
 | `GET /chat/sync-tasks` | | `SyncTask[]`, việc đang mở đứng trước |
+| `POST /chat/sync-tasks/{id}/questions/{key}/waiver` | `{note, close_task}`; `note` bắt buộc, `close_task` mặc định là `false` | `SyncTask`. Bỏ một câu có lý do. Lỗi ghi ở phần `SyncTask` |
 | `POST /demo/reset` | | `{documents}`; nạp lại kho giả lập, xóa cảnh báo của kho demo. Trả 403 khi `KG_AUTH=password` |
 
 ## Phòng ban
@@ -374,6 +375,14 @@ type ChatRun = {
 type SyncTask = {
 	id: number; target: string; doc_id: string; as_of: string; questions: string[];
 	opened_at: string; closed_at: string | null; closed_by: string | null;
+	missing: {
+		key: number; id: string; question: string | null; can_waive: boolean; closes_task: boolean;
+		reason: "question_unknown" | "not_asked" | "duplicate_id" | "question_changed" | "too_early"
+			| "no_answer" | "wrong_source" | "not_reviewed" | "wrong_answer";
+	}[];
+	missing_elsewhere: number;
+	waivers: { id: string; question: string | null; waived_by: string; waived_at: string; note: string }[];
+	closed_unconfirmed: boolean;
 };
 ```
 
@@ -533,7 +542,14 @@ Người duyệt tự xác nhận câu trả lời của chatbot đúng hay sai 
 - **`needs_review`:** nguồn không có gì sai, chưa ai xác nhận câu trả lời.
 - **`unchecked`:** câu hỏi chưa được gửi, hoặc nguồn mong đợi không được gửi cho LLM. **`error`:** không lấy được câu trả lời hợp lệ.
 
-`SyncTask` đóng khi ở lượt chạy mới nhất của chatbot đó, mọi câu trong `questions` đều `correct` và nguồn vẫn đúng với kho lúc xác nhận. `as_of` của lượt đó không được sớm hơn `as_of` của việc.
+`SyncTask` đóng khi ở lượt chạy mới nhất của chatbot đó, mọi câu từng lộ bản cũ đều có mặt đúng một lần, giữ nguyên nội dung, `correct`, và nguồn vẫn đúng với kho lúc xác nhận. `as_of` của lượt đó không được sớm hơn `as_of` của việc. Câu khác không ảnh hưởng.
+
+- `missing` là các câu chưa đạt và lý do. Hai câu khác nội dung dưới cùng mã là hai dòng khác `key`. `question` là câu gốc, `null` khi lượt chạy đã bị dọn hoặc người gọi không được xem. Trống khi việc đã đóng.
+- `missing_elsewhere` là số câu còn thiếu về tài liệu của phòng ban khác chưa được chia sẻ. Mã của các câu đó không có trong `questions`, `missing` và `waivers`.
+- `waivers` là các câu đã được bỏ. `note` trống khi người gọi không được xem nguồn mong đợi của câu.
+- `closed_unconfirmed` là `true` khi việc đóng vì mọi câu đều bị bỏ, chưa có câu nào được xác nhận đúng.
+
+Bỏ câu cần quyền chốt câu trả lời của câu đó, nếu không thì nhận 403. Câu không có nguồn mong đợi hoặc không còn rõ nguồn cần HR giữ `doc_id`. Việc hoặc câu mà người gọi không được thấy trả 404. Chỉ bỏ được câu có `reason` là `question_unknown`, `not_asked` hoặc `question_changed`, còn lại nhận 409 `blocked`. Khi `closes_task` là `true` mà `close_task` chưa là `true`, nhận 409 `acknowledgement_required` và không có gì thay đổi.
 
 Hợp đồng HTTP với chatbot đích nằm trong [KET-NOI-CHATBOT.md](../KET-NOI-CHATBOT.md).
 

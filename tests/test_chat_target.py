@@ -1,10 +1,11 @@
 """Kiểm tra chatbot đích qua API, với chatbot giả chạy thật trên 127.0.0.1."""
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import replace
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -15,6 +16,7 @@ from fastapi.testclient import TestClient
 from knowledgeguard import chat_target
 from knowledgeguard.api import create_app
 from knowledgeguard.ingest import parse_dir, parse_file
+from knowledgeguard.maintenance import clean
 from knowledgeguard.outbound import ChatEndpoint, OutboundPolicy
 from knowledgeguard.settings import Settings, SettingsError
 from knowledgeguard.store import Store
@@ -577,3 +579,351 @@ def test_stop_switch_also_covers_the_target_chatbot(client: TestClient, sandbox:
     # Q4 không có nguồn mong đợi, nên không có tài liệu nào để hỏi quyền.
     assert set(outcomes(run(client)).values()) == {"unchecked"}
     assert sandbox.requests == []
+
+
+# KG-16: việc đồng bộ chỉ đóng khi mọi câu từng lộ bản cũ đều được hỏi lại và xác nhận
+
+A = {
+    "id": "A",
+    "question": "Ngày 04/01/2027, nhân viên chính thức văn phòng Hà Nội được remote mấy ngày?",
+    "expected": "1 ngày",
+    "citation": {"doc": "HR-02", "locator": "Mục 2.1"},
+}
+B = {**A, "id": "B", "question": A["question"] + " Xin nêu mức tối đa."}
+
+
+class Quiz:
+    """Bộ câu hỏi thay được giữa hai lượt chạy."""
+
+    def __init__(self, path: Path, *rows: dict) -> None:
+        self.path = path
+        self.ask(*rows)
+
+    def ask(self, *rows: dict) -> None:
+        self.path.write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+
+
+@pytest.fixture
+def quiz(tmp_path: Path) -> Quiz:
+    return Quiz(tmp_path / "hoi.jsonl", A, B)
+
+
+@pytest.fixture
+def two(settings: Settings, quiz: Quiz) -> Iterator[TestClient]:
+    """Hai câu A và B cùng lộ HR-01, đang chờ trong một việc."""
+    with TestClient(create_app(replace(settings, questions=quiz.path)), headers=HR) as client:
+        client.post("/api/demo/reset").raise_for_status()
+        publish(client)
+        run(client)
+        assert tasks(client)[0]["questions"] == ["A", "B"]
+        yield client
+
+
+def test_partial_chat_run_keeps_sync_open(two: TestClient, sandbox: Sandbox, quiz: Quiz) -> None:
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A)
+    checked = review(two, run(two), "A")
+    assert outcomes(checked.json())["A"] == "correct"
+    assert tasks(two)[0]["closed_at"] is None
+    assert missing(two) == {"B": "not_asked"}
+
+
+def missing(client: TestClient, **kwargs: object) -> dict[str, str]:
+    [task] = client.get("/api/chat/sync-tasks", **kwargs).json()
+    return {item["id"]: item["reason"] for item in task["missing"]}
+
+
+def waive(client: TestClient, question_id: str, note: str = "Trùng ý với câu A", **kwargs: object):  # noqa: ANN201
+    """Bỏ câu thiếu đầu tiên mang mã này. `close` là đồng ý đóng việc."""
+    is_final = bool(kwargs.pop("close", False))
+    [task] = client.get("/api/chat/sync-tasks").json()
+    key = next(item["key"] for item in task["missing"] if item["id"] == question_id)
+    url = f"/api/chat/sync-tasks/{task['id']}/questions/{key}/waiver"
+    return client.post(url, json={"note": note, "close_task": is_final}, **kwargs)
+
+
+def test_task_closes_once_when_every_question_is_confirmed(two: TestClient, sandbox: Sandbox) -> None:
+    alerts = two.get("/api/alerts").json()
+    sandbox.sync([parse_file(POLICY)])
+    chat = run(two)
+    assert missing(two) == {"A": "not_reviewed", "B": "not_reviewed"}
+    review(two, chat, "A").raise_for_status()
+    assert (tasks(two)[0]["closed_at"], missing(two)) == (None, {"B": "not_reviewed"})
+    review(two, chat, "B").raise_for_status()
+    [closed] = tasks(two)
+    assert closed["closed_at"] and closed["closed_by"] == "Phòng Nhân sự" and closed["missing"] == []
+    assert (closed["waivers"], closed["closed_unconfirmed"]) == ([], False)
+
+    review(two, chat, "B", headers=person("Phòng Nhân sự", "doc_owner")).raise_for_status()
+    assert tasks(two) == [closed], "xác nhận lại không đóng lần nữa"
+    assert two.get("/api/alerts").json() == alerts
+
+
+def test_reason_is_given_for_each_question_still_missing(
+    two: TestClient, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    assert missing(two) == {"A": "wrong_source", "B": "wrong_source"}
+    is_b = lambda: "tối đa" in sandbox.requests[-1]["question"]  # noqa: E731
+
+    sandbox.sync([parse_file(POLICY)])
+    sandbox.change = lambda reply: reply | {"sources": []} if is_b() else reply
+    review(two, run(two), "A").raise_for_status()
+    assert missing(two) == {"B": "wrong_source"}
+
+    sandbox.change = lambda reply: {"sai": "hợp đồng"} if is_b() else reply
+    review(two, run(two), "A").raise_for_status()
+    assert missing(two) == {"B": "no_answer"}
+
+    sandbox.change = lambda reply: reply
+    chat = run(two)
+    review(two, chat, "A").raise_for_status()
+    review(two, chat, "B", correct=False).raise_for_status()
+    assert missing(two) == {"B": "wrong_answer"}
+
+    quiz.ask(A, B, B)
+    chat = run(two)
+    for name in ("A", "B"):
+        review(two, chat, name).raise_for_status()
+    assert missing(two) == {"B": "duplicate_id"}
+    assert tasks(two)[0]["closed_at"] is None
+
+
+def test_questions_asked_for_an_earlier_day_prove_nothing(two: TestClient, sandbox: Sandbox) -> None:
+    sandbox.sync([parse_file(POLICY)])
+    chat = run(two, as_of="2027-01-02")
+    for name in ("A", "B"):
+        review(two, chat, name).raise_for_status()
+    assert missing(two) == {"A": "too_early", "B": "too_early"}
+
+
+def test_other_questions_do_not_block_closing(two: TestClient, sandbox: Sandbox, quiz: Quiz) -> None:
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A, B, {**A, "id": "C", "question": "Đà Nẵng thì sao?"})
+    chat = run(two)
+    assert outcomes(chat)["C"] == "source_missing"
+    for name in ("A", "B"):
+        review(two, chat, name).raise_for_status()
+    assert tasks(two)[0]["closed_at"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"question": A["question"]},
+        {"expected": "2 ngày"},
+        {"citation": {"doc": "HR-02", "locator": "Mục 2.2"}},
+    ],
+)
+def test_same_id_with_other_content_is_not_a_recheck(
+    two: TestClient, sandbox: Sandbox, quiz: Quiz, change: dict
+) -> None:
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A, B | change)
+    chat = run(two)
+    review(two, chat, "A").raise_for_status()
+    review(two, chat, "B")
+    assert missing(two) == {"B": "question_changed"}
+    assert tasks(two)[0]["missing"][0]["question"] == B["question"], "nêu câu cũ, không nêu câu mới"
+
+
+def test_new_content_failing_under_the_same_id_does_not_hide_the_old_question(
+    two: TestClient, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    other = B | {"question": B["question"] + " Ghi rõ nguồn."}
+    quiz.ask(A, other)
+    run(two)
+    run(two)
+    [task] = tasks(two)
+    assert task["questions"] == ["A", "B"]
+    assert [(item["question"], item["reason"]) for item in task["missing"] if item["id"] == "B"] == [
+        (B["question"], "question_changed"),
+        (other["question"], "wrong_source"),
+    ]
+
+    sandbox.sync([parse_file(POLICY)])
+    chat = run(two)
+    for name in ("A", "B"):
+        review(two, chat, name).raise_for_status()
+    assert missing(two) == {"B": "question_changed"}
+    assert waive(two, "B").json()["closed_at"]
+
+
+# Bỏ một câu có chủ đích
+
+
+def test_waived_question_is_recorded_and_no_longer_required(
+    two: TestClient, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    alerts = two.get("/api/alerts").json()
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A)
+    chat = run(two)
+    assert waive(two, "B", note="  ").status_code == 422
+
+    task = waive(two, "B", note="Đã gộp vào câu A").json()
+    assert (task["closed_at"], [item["id"] for item in task["missing"]]) == (None, ["A"])
+    [waiver] = task["waivers"]
+    assert waiver["waived_at"] and (waiver["id"], waiver["question"]) == ("B", B["question"])
+    assert (waiver["waived_by"], waiver["note"]) == ("Phòng Nhân sự", "Đã gộp vào câu A")
+
+    review(two, chat, "A").raise_for_status()
+    [closed] = tasks(two)
+    assert closed["closed_at"] and closed["waivers"] == [waiver] and not closed["closed_unconfirmed"]
+    assert two.get("/api/alerts").json() == alerts
+
+
+def test_waiving_the_last_missing_question_closes_a_task_with_a_confirmed_answer(
+    two: TestClient, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A)
+    review(two, run(two), "A").raise_for_status()
+    [task] = tasks(two)
+    url = f"/api/chat/sync-tasks/{task['id']}/questions/{task['missing'][0]['key']}/waiver"
+    closed = two.post(url, json={"note": "Trùng ý với câu A"}).json()
+    assert (closed["closed_by"], closed["closed_unconfirmed"]) == ("Phòng Nhân sự", False)
+    assert code(two.post(url, json={"note": "Lần nữa"})) == (409, "blocked")
+    assert tasks(two) == [closed]
+
+
+def test_question_still_being_asked_cannot_be_waived(two: TestClient, sandbox: Sandbox) -> None:
+    assert not any(item["can_waive"] for item in tasks(two)[0]["missing"])
+    assert code(waive(two, "B")) == (409, "blocked")
+    sandbox.sync([parse_file(POLICY)])
+    review(two, run(two), "B", correct=False).raise_for_status()
+    assert code(waive(two, "B")) == (409, "blocked"), "câu trả lời sai không được bỏ cho xong việc"
+
+
+def test_waiving_every_question_closes_only_when_said_so(two: TestClient, quiz: Quiz) -> None:
+    quiz.ask({**A, "id": "C"})
+    run(two)
+    quiz.ask({**A, "id": "D", "question": "Đà Nẵng thì sao?"})
+    run(two)
+    for name in ("A", "B"):
+        assert waive(two, name).json()["closed_at"] is None
+    [last] = tasks(two)[0]["missing"]
+    assert (last["id"], last["closes_task"]) == ("C", True)
+    assert code(waive(two, "C")) == (409, "acknowledgement_required")
+    assert missing(two) == {"C": "not_asked"} and len(tasks(two)[0]["waivers"]) == 2
+
+    task = waive(two, "C", note="Thay cả bộ câu hỏi", close=True).json()
+    assert task["closed_at"] and task["closed_unconfirmed"]
+
+
+def test_waived_question_that_fails_again_must_be_confirmed_again(two: TestClient, quiz: Quiz) -> None:
+    quiz.ask(A)
+    run(two)
+    waive(two, "B").raise_for_status()
+    quiz.ask(A, B)
+    run(two)
+    assert missing(two) == {"A": "wrong_source", "B": "wrong_source"}
+    assert [item["id"] for item in tasks(two)[0]["waivers"]] == ["B"], "quyết định cũ vẫn được giữ"
+
+
+def test_only_the_person_in_charge_of_the_source_waives_a_question(two: TestClient, quiz: Quiz) -> None:
+    quiz.ask(A)
+    run(two)
+    owner = person("Phòng Nhân sự", "doc_owner")
+    for headers in (STAFF, AI_TEAM, OTHER_OWNER, HR | {"X-KG-User": ""}):
+        assert code(waive(two, "B", headers=headers)) == (403, "forbidden")
+        if headers["X-KG-User"]:
+            [task] = two.get("/api/chat/sync-tasks", headers=headers).json()
+            assert not any(item["can_waive"] for item in task["missing"])
+    assert waive(two, "B", headers=owner).status_code == 200
+
+    restrict(two, "HR-02", "v2")
+    [seen] = two.get("/api/chat/sync-tasks", headers=STAFF).json()
+    assert [item["note"] for item in seen["waivers"]] == [""], "lý do có thể nhắc lại nội dung tài liệu"
+    [seen] = two.get("/api/chat/sync-tasks", headers=owner).json()
+    assert not any(item["can_waive"] for item in seen["missing"])
+
+
+# Kho lưu trước khi có danh sách câu hỏi cần xác nhận
+
+
+def downgrade(db: str, keep_runs: bool = True) -> None:
+    with closing(sqlite3.connect(db)) as old, old:
+        old.execute("DROP TABLE chat_sync_questions")
+        if not keep_runs:
+            old.execute("DELETE FROM chat_runs")
+
+
+def reopened(settings: Settings, quiz: Quiz) -> TestClient:
+    return TestClient(create_app(replace(settings, questions=quiz.path)), headers=HR)
+
+
+def test_old_store_recovers_the_questions_from_its_runs(
+    two: TestClient, settings: Settings, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    before = tasks(two)
+    downgrade(settings.db)
+    sandbox.sync([parse_file(POLICY)])
+    quiz.ask(A, B | {"question": A["question"]})
+    with reopened(settings, quiz) as client:
+        assert tasks(client) == before
+        chat = run(client)
+        for name in ("A", "B"):
+            review(client, chat, name).raise_for_status()
+        assert missing(client) == {"B": "question_changed"}
+        quiz.ask(A, B)
+        chat = run(client)
+        for name in ("A", "B"):
+            review(client, chat, name).raise_for_status()
+        assert tasks(client)[0]["closed_at"]
+
+
+def test_old_store_without_its_runs_waits_for_a_person(
+    two: TestClient, settings: Settings, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    downgrade(settings.db, keep_runs=False)
+    sandbox.sync([parse_file(POLICY)])
+    for _ in range(2):  # mở lại lần nữa không thêm câu và không đổi kết quả
+        with reopened(settings, quiz) as client:
+            chat = run(client)
+            for name in ("A", "B"):
+                review(client, chat, name).raise_for_status()
+            assert missing(client) == {"A": "question_unknown", "B": "question_unknown"}
+            assert [item["question"] for item in tasks(client)[0]["missing"]] == [None, None]
+    with reopened(settings, quiz) as client:
+        assert code(waive(client, "A", headers=person("Phòng Nhân sự", "doc_owner"))) == (403, "forbidden")
+        assert waive(client, "A").json()["closed_at"] is None
+        assert code(waive(client, "B")) == (409, "acknowledgement_required")
+        assert waive(client, "B", close=True).json()["closed_at"]
+
+
+def test_cleaning_an_old_store_keeps_what_the_questions_were(
+    two: TestClient, settings: Settings, sandbox: Sandbox, quiz: Quiz, tmp_path: Path
+) -> None:
+    """Lệnh dọn có thể là thứ đầu tiên mở kho cũ. Nó phải ghi lại câu hỏi trước khi xóa lượt chạy."""
+    downgrade(settings.db)
+    later = datetime.now(UTC) + timedelta(days=9)
+    clean(replace(settings, keep_chat_days=1), tmp_path, later, delete=True)
+    sandbox.sync([parse_file(POLICY)])
+    with reopened(settings, quiz) as client:
+        assert missing(client) == {"A": "not_asked", "B": "not_asked"}
+        assert [item["question"] for item in tasks(client)[0]["missing"]] == [None, None]
+        chat = run(client)
+        for name in ("A", "B"):
+            review(client, chat, name).raise_for_status()
+        assert tasks(client)[0]["closed_at"]
+
+
+def test_old_store_does_not_take_questions_from_a_task_closed_earlier(
+    two: TestClient, settings: Settings, sandbox: Sandbox, quiz: Quiz
+) -> None:
+    old_index = dict(sandbox.index)
+    sandbox.sync([parse_file(POLICY)])
+    chat = run(two)
+    for name in ("A", "B"):
+        review(two, chat, name).raise_for_status()
+    sandbox.index = old_index
+    other = A | {"question": A["question"] + " Ghi rõ nguồn."}
+    quiz.ask(other)
+    run(two)
+    before = tasks(two)
+    downgrade(settings.db)
+    with reopened(settings, quiz) as client:
+        [reopened_task, closed] = tasks(client)
+        assert [item["question"] for item in reopened_task["missing"]] == [other["question"]]
+        assert (closed["closed_at"], closed["missing"]) == (before[1]["closed_at"], [])
+        assert closed["questions"] == ["A", "B"] and not closed["closed_unconfirmed"]

@@ -797,8 +797,35 @@ const chatTarget = object({ kind: targetKind, name: string, problem: nullable(st
 export type ChatTarget = Decoded<typeof chatTarget>;
 export const chatTargets = array(chatTarget);
 
+const syncGap = oneOf(
+	/** Việc có từ trước khi lưu nội dung câu hỏi, và không còn lượt chạy nào cho biết câu gốc. */
+	"question_unknown",
+	"not_asked",
+	"duplicate_id",
+	"question_changed",
+	"too_early",
+	"no_answer",
+	"wrong_source",
+	"not_reviewed",
+	"wrong_answer",
+);
+export type SyncGap = Decoded<typeof syncGap>;
+
+/** Câu chưa được xác nhận lại ở lượt mới nhất. Câu bị đổi nội dung dưới cùng mã là hai câu, khác `key`. */
+const missingQuestion = object({
+	key: number,
+	id: string,
+	/** Câu gốc. `null` khi lượt chạy đã bị dọn hoặc người này không được xem. */
+	question: nullable(string),
+	reason: syncGap,
+	can_waive: boolean,
+	/** Bỏ câu này sẽ đóng việc dù chưa có câu nào được xác nhận đúng. */
+	closes_task: boolean,
+});
+export type MissingQuestion = Decoded<typeof missingQuestion>;
+
 /** Chatbot đích còn dùng bản cũ của một tài liệu. Việc này tách khỏi cảnh báo tài liệu. */
-const syncTask = object({
+export const syncTask = object({
 	id: number,
 	target: string,
 	doc_id: string,
@@ -807,6 +834,15 @@ const syncTask = object({
 	opened_at: string,
 	closed_at: nullable(string),
 	closed_by: nullable(string),
+	missing: array(missingQuestion),
+	/** Số câu còn thiếu về tài liệu của phòng ban khác, không nêu mã. */
+	missing_elsewhere: number,
+	/** Câu đã được bỏ có lý do. `note` trống khi người này không được xem nguồn của câu. */
+	waivers: array(
+		object({ id: string, question: nullable(string), waived_by: string, waived_at: string, note: string }),
+	),
+	/** Việc được đóng vì mọi câu đều bị bỏ, chưa có câu nào được xác nhận đúng. */
+	closed_unconfirmed: boolean,
 });
 export type SyncTask = Decoded<typeof syncTask>;
 export const syncTasks = array(syncTask);

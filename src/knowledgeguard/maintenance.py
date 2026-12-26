@@ -43,6 +43,7 @@ _TABLE_NAMES = {
     "drafts": "Bản nháp đã đưa ra thư mục",
     "chat_runs": "Lịch sử chatbot",
     "chat_sync_tasks": "Việc đồng bộ chatbot",
+    "chat_sync_questions": "Câu hỏi chatbot cần xác nhận lại",
     "llm_replies": "Câu trả lời LLM đã lưu",
     "runs": "Lượt chạy",
     "jobs": "Tác vụ nền",
