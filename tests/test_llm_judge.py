@@ -1,4 +1,6 @@
 import json
+import subprocess
+import sys
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import date
@@ -602,3 +604,10 @@ def test_nha_cung_cap_la_bi_tu_choi(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("KG_LLM", "khac")
     with pytest.raises(JudgeError, match="KG_LLM"):
         client_from_env()
+
+
+def test_starting_the_api_does_not_load_the_llm_sdks() -> None:
+    """Hai SDK chiếm hơn nửa thời gian khởi động, mà chế độ mặc định không gọi LLM."""
+    code = "import sys, knowledgeguard.api; print([m for m in ('anthropic', 'openai') if m in sys.modules])"
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert done.stdout.strip() == "[]"

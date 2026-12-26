@@ -48,7 +48,7 @@ Những phần này mới được thử với dịch vụ giả. Cần thử th
 
 - **Độ chính xác không tăng.** Bộ luật vẫn tìm ra 2/4 lỗi trên 10 cặp giữ kín, còn LLM 4/4. Bộ này quá nhỏ để kết luận.
 - **Chưa có người dùng thật nào thử.**
-- **Chatbot chưa có điểm mới.** Sáng 26/12 đã chạy lại bằng LLM, hết 0,10 USD. Bảy câu AI được đọc đều khớp đáp án, bảy câu còn lại chờ bạn chấm.
+- **Chatbot chưa có điểm mới.** Sáng 26/12 đã chạy lại bằng LLM, hết 0,10 USD. Bảy câu AI được đọc đều khớp đáp án, bảy câu còn lại bạn chấm đúng cả. Muốn có điểm mới cần câu hỏi mới.
 
 ## Phần 2. Việc sắp tới
 
@@ -57,7 +57,6 @@ Những phần này mới được thử với dịch vụ giả. Cần thử th
 | Khi nào | Việc | Ai làm |
 |---|---|---|
 | Hôm nay | Bấm đúp `KnowledgeGuard.cmd`, gõ `1`, bấm **Nạp lại kho giả lập**, đi thử một vòng. Ghi lại chỗ khó hiểu | Bạn |
-| Hôm nay | Chấm 14 dòng trong `eval/private/phieu-cham-2026-12-26.csv` | Bạn |
 | 26 đến 27/12 | Hẹn 3 đến 5 người làm HR, mỗi người khoảng 60 phút | Bạn |
 | 28 đến 29/12 | Cho họ thử theo [kế hoạch thử nghiệm](THU-NGHIEM.md) | Bạn |
 | Ngay sau mỗi buổi | Sửa chỗ người thử bị vướng | AI |
@@ -95,7 +94,7 @@ Người thử phải ngồi trên chính máy đang chạy công cụ, vì bả
 
 **Còn chờ bạn trả lời**
 
-1. Thư mục nào trên máy dùng để thử tự nhận tài liệu? Máy đã cài Google Drive và OneDrive.
+1. Thử tự nhận tài liệu: bạn đã chọn một thư mục Google Drive. Cần đăng nhập Google Drive trên máy và đưa tài liệu giả lập vào đó.
 2. Trong bảy phần đang tắt, bạn muốn dùng phần nào trước?
 
 Chi tiết kỹ thuật và quy tắc cho phiên AI sau nằm trong [bản bàn giao](BAN-GIAO.md).

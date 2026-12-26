@@ -21,7 +21,7 @@ WEB = ROOT / "web"
 VENV_PYTHON = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 LOGS = ROOT / ".audit" / "chay"
 WEB_PORT = 3100
-READY_SECONDS = 60
+READY_SECONDS = 180
 KEPT_DAYS = 14
 WEB_SOURCES = ("app", "components", "lib", "package-lock.json", "next.config.ts", "proxy.ts")
 PACKAGES = ("anthropic", "docx", "dotenv", "fastapi", "multipart", "openai", "PIL", "pypdf", "uvicorn")

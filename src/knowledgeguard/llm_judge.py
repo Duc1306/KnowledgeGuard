@@ -1,4 +1,9 @@
-"""Đối chiếu bằng LLM: agent được xin thêm ngữ cảnh và phương án cơ sở đọc hai đoạn một lần."""
+"""Đối chiếu bằng LLM: agent được xin thêm ngữ cảnh và phương án cơ sở đọc hai đoạn một lần.
+
+Hai SDK nạp mất vài giây nên chỉ được import khi tạo kết nối, không import ở đầu file.
+"""
+
+from __future__ import annotations
 
 import hashlib
 import json
@@ -7,17 +12,19 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
-from typing import Literal, Protocol, Self
+from typing import TYPE_CHECKING, Literal, Protocol, Self
 
-import anthropic
 import httpx2
-import openai
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from knowledgeguard import observability
 from knowledgeguard.models import Chunk, DocVersion, JudgeInput, Label, Verdict
 from knowledgeguard.outbound import DocRef, OutboundBlocked, OutboundConfigError, OutboundPolicy, refusal
 from knowledgeguard.privacy import MASK_TOKEN, mask_all, restore
+
+if TYPE_CHECKING:
+    import anthropic
+    import openai
 
 PROVIDER_ENV = "KG_LLM"
 MODEL_ENV = "KG_LLM_MODEL"
@@ -481,7 +488,7 @@ class _SdkClient:
     model_family: str
     default_max_tokens = 8_000
     hint = ""
-    errors: ModuleType  # SDK của Anthropic và OpenAI đặt tên các lớp lỗi giống nhau
+    errors: ModuleType  # SDK của bộ nối, gán trong `_connect`. Hai SDK đặt tên các lớp lỗi giống nhau
 
     def __init__(
         self,
@@ -541,15 +548,19 @@ class AnthropicClient(_SdkClient):
     default_model = "claude-opus-5-6"
     model_family = "claude-"
     model_prefix = ""
-    errors = anthropic
 
     def _connect(
         self, max_retries: int, http_client: httpx2.Client | None
     ) -> anthropic.Anthropic | anthropic.AnthropicBedrock:
+        import anthropic
+
+        self.errors = anthropic
         key = _required_env(API_KEY_ENV)
         return anthropic.Anthropic(api_key=key, max_retries=max_retries, http_client=http_client)
 
     def _send(self, request: LLMRequest, timeout: float) -> LLMReply:
+        from anthropic import transform_schema
+
         message = self._sdk.with_options(timeout=timeout).messages.create(
             model=self.model_prefix + self.model,
             max_tokens=self.max_tokens,
@@ -557,7 +568,7 @@ class AnthropicClient(_SdkClient):
             messages=[{"role": "user", "content": request.user}],
             output_config={
                 "effort": "medium",
-                "format": {"type": "json_schema", "schema": anthropic.transform_schema(request.schema)},
+                "format": {"type": "json_schema", "schema": transform_schema(request.schema)},
             },
         )
         texts = [block.text for block in message.content if block.type == "text"]
@@ -577,6 +588,9 @@ class BedrockClient(AnthropicClient):
     hint = " Kiểm tra quyền dùng model, vùng AWS và chế độ lưu dữ liệu của tài khoản AWS."
 
     def _connect(self, max_retries: int, http_client: httpx2.Client | None) -> anthropic.AnthropicBedrock:
+        import anthropic
+
+        self.errors = anthropic
         return anthropic.AnthropicBedrock(
             api_key=_required_env(BEDROCK_KEY_ENV),
             aws_region=_required_env(BEDROCK_REGION_ENV),
@@ -592,9 +606,11 @@ class OpenAIClient(_SdkClient):
     default_model = "gpt-6.2-sol"
     model_family = "gpt-"
     default_max_tokens = 16_000  # gồm cả token suy luận
-    errors = openai
 
     def _connect(self, max_retries: int, http_client: httpx2.Client | None) -> openai.OpenAI:
+        import openai
+
+        self.errors = openai
         key = _required_env(OPENAI_KEY_ENV)
         return openai.OpenAI(api_key=key, max_retries=max_retries, http_client=http_client)
 

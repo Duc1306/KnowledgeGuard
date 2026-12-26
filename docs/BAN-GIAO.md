@@ -42,7 +42,7 @@ Cách bật các phần đang tắt nằm trong [README](../README.md) và [hư�
 | Chấm bộ luật trên tập `dev` với ngưỡng như CI | Đạt, 15/15 |
 | Soát lỗi độc lập | Tìm ra 6 lỗi, đã sửa. Test nằm ở `tests/test_soat_loi.py` |
 | Bước kiểm tra trình duyệt mới trên GitHub | Đạt ngày 26/12 |
-| Chatbot mẫu với LLM thật, ngày 26/12 | 28 lần gọi, 0,10 USD, không lỗi. Bảy câu còn chờ bạn chấm, xem mục 4 |
+| Chatbot mẫu với LLM thật, ngày 26/12 | 28 lần gọi, 0,10 USD, không lỗi. Bạn chấm đúng 7/7 câu AI không được đọc |
 | Langfuse thật, email thật, chatbot thật của công ty, OCR thật | Chưa chạy. Chỉ thử bằng bản giả |
 | Người dùng thật thao tác | Chưa chạy |
 
@@ -73,7 +73,7 @@ Code xử lý và API nằm ở `src/knowledgeguard/`, giao diện ở `web/`. M
 | 15 cặp `dev` | Recall 6/6, Precision 6/6 | 6/6 và 6/7. Sau khi sửa prompt: 6/6 và 6/6 | Thấp. Luật và prompt đã sửa theo bộ này |
 | 10 cặp giữ kín | Recall 2/4, Precision 2/4 | Recall 4/4, Precision 4/4, đúng nhãn 9/10. Chạy một lần ngày 25/12 | Cao nhất hiện có, nhưng chỉ có 10 cặp |
 | 12 cặp thật | Đúng nhãn 3/12, bỏ sót 6 trong 8 cặp có vấn đề | Đúng nhãn 10/12, bỏ sót 0 | Vừa. Với 10 cặp, bạn đã xem ý kiến LLM trước khi chốt đáp án |
-| 10 câu hỏi chatbot bạn soạn | Không áp dụng | Đúng 7, đúng một phần 2, sai 1 | Vừa. Đã chạy lại ngày 26/12 sau khi đổi cách tìm đoạn. Bạn chưa chấm, nên điểm độc lập vẫn là lần này |
+| 10 câu hỏi chatbot bạn soạn | Không áp dụng | Đúng 7, đúng một phần 2, sai 1 | Vừa. Đã chạy lại ngày 26/12 sau khi đổi cách tìm đoạn. Bảy câu từng đúng vẫn đúng. Điểm độc lập vẫn là 7/10, vì ba câu còn lại đã được dùng để sửa chatbot |
 
 - **Không nói rằng hệ thống đã đạt yêu cầu về độ chính xác.**
 - **Đổi cách tính không phải là cải thiện.** Script chấm giờ in cả cách cũ và cách mới. Trên 12 cặp thật, Precision của bộ luật đổi từ 0/2 thành 2/2 chỉ vì cách mới chấp nhận nhầm giữa Lỗi thời và Mâu thuẫn.
@@ -100,7 +100,7 @@ Chi tiết nằm trong [MVP](evidence/MVP.md), [dữ liệu thật](evidence/REA
 | 2 | Cho 3 đến 5 người thử, mỗi người khoảng 60 phút | Bạn mời người | [Kế hoạch thử nghiệm](THU-NGHIEM.md) đã thêm câu hỏi và cột ghi |
 | 3 | Sửa những chỗ người thử bị vướng | AI | Chờ kết quả việc 2 |
 | 4 | Quay video demo 3 phút | Bạn | Kịch bản ở mục 9 của PRD |
-| 5 | Chấm 14 dòng trong `eval/private/phieu-cham-2026-12-26.csv` | Bạn | Bảy câu ở hai trạng thái kho. AI viết code không được đọc các câu này |
+| 5 | Đăng nhập Google Drive trên máy và đưa tài liệu giả lập vào thư mục thử | Bạn | Để thử KG-08. Thư mục trên Drive đang trống |
 | 6 | Soạn bộ giữ kín mới và câu hỏi chatbot mới | Người không viết code | Lộ trình đề xuất 100 đến 150 cặp do hai người gán nhãn độc lập |
 
 **Chưa làm trong lộ trình**, vì cần quyết định hoặc tài khoản của bạn: bộ nối trực tiếp SharePoint và Google Drive, đăng nhập bằng tài khoản công ty, chuyển sang PostgreSQL. Bộ xếp hạng lại kết quả tìm được đo rồi không thêm, vì chưa có bằng chứng là cần.

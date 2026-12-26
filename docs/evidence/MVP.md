@@ -108,7 +108,8 @@ Giờ chatbot đọc thêm tối đa 5 đoạn: phạm vi và ngoại lệ của
 
 - **Nguồn.** Cả 11 câu có nguồn mong đợi đều dẫn đúng nguồn, ở cả hai trạng thái.
 - **Câu trả lời.** Q1 đến Q4, M03, M05 và M09 khớp đáp án ở cả hai trạng thái. AI viết code tự đối chiếu, và prompt đã từng được sửa theo chính bảy câu này.
-- **Chưa có điểm mới.** Bảy câu M còn lại chờ người phụ trách chấm. AI viết code chưa đọc nội dung các câu đó.
+- **Bảy câu M còn lại.** Người phụ trách chấm đúng 7/7 ở cả hai trạng thái. AI viết code chỉ đọc cột điểm, chưa đọc nội dung các câu đó.
+- **Điểm độc lập vẫn là 7/10.** Bảy câu này đã đúng từ lần đầu, nên kết quả chỉ cho thấy cách tìm đoạn mới không làm hỏng câu nào. Muốn có điểm mới cần câu hỏi mới.
 
 ## Rà soát toàn kho bằng LLM
 
