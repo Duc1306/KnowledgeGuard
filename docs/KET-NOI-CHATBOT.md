@@ -69,13 +69,13 @@ Mở trang **Kiểm tra chatbot** và chọn chatbot của công ty. Chạy mộ
 
 | Kết quả | Nghĩa là | Việc cần làm |
 |---|---|---|
-| Chỉ mục chatbot chưa đồng bộ | Dẫn bản cũ, tài liệu hết áp dụng hoặc đoạn đã thay, kể cả khi có dẫn thêm nguồn đúng | Cập nhật chỉ mục |
+| Còn dùng nguồn cũ | Dẫn bản cũ, tài liệu hết áp dụng hoặc đoạn đã thay, kể cả khi có dẫn thêm nguồn đúng | Cập nhật chỉ mục |
 | Không dẫn nguồn cần có | Không dẫn đoạn mong đợi, và không có bản cũ nào | Xem đoạn đã có trong chỉ mục chưa, rồi xem cấu hình truy xuất |
-| Chờ người xác nhận câu trả lời | Nguồn không có gì sai | HR hoặc người phụ trách nguồn đọc và chốt |
-| Đúng nguồn nhưng trả lời sai | Người duyệt đã xác nhận câu trả lời sai | Xem prompt và model |
-| Đúng nguồn và đúng câu trả lời | Code so nguồn đúng và người duyệt xác nhận câu trả lời | Không cần làm gì |
-| Không lấy được câu trả lời | Lỗi kết nối, hết giờ hoặc sai hợp đồng | Xem thông báo của câu đó |
-| Chưa kiểm tra | Câu hỏi chưa được gửi, do chính sách hoặc do chạm giới hạn của lượt | Xem thông báo của câu đó |
+| Cần người xem | Nguồn không có gì sai | HR hoặc người phụ trách nguồn đọc và chốt |
+| Trả lời sai | Người duyệt đã xác nhận câu trả lời sai | Xem prompt và model |
+| Đúng | Code so nguồn đúng và người duyệt xác nhận câu trả lời | Không cần làm gì |
+| Chưa có câu trả lời | Lỗi kết nối, hết giờ, sai hợp đồng, hoặc câu hỏi chưa được gửi do chính sách hay do chạm giới hạn của lượt | Xem thông báo của câu đó |
+| Chưa kiểm tra được | Có câu trả lời, nhưng nguồn mong đợi không được gửi cho LLM | Người phụ trách tự đọc nguồn đó |
 
 Khi chatbot còn dẫn bản cũ, trang có một **việc đồng bộ chatbot** cho mỗi tài liệu. Việc này không mở lại cảnh báo tài liệu đã đóng. Nó đóng khi ở lượt chạy mới nhất, mọi câu từng lộ bản cũ đều được hỏi lại, dẫn đúng nguồn và được xác nhận đúng.
 

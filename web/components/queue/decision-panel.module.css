@@ -1,17 +1,27 @@
-.panel {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(18rem, 28rem);
-	gap: 1.25rem 2.5rem;
-}
-
 .proposal,
 .decide,
-.form,
 .history {
 	display: grid;
-	align-content: start;
 	gap: 0.6rem;
 	min-width: 0;
+	max-width: 52rem;
+}
+
+/* Tờ giấy có một đường mực phía trên. Khi đủ gọn, nó bám đáy cột đọc để quyết định luôn trong tầm tay. */
+.bar {
+	max-width: none;
+	padding: 0.6rem 1rem 0.75rem;
+	border-top: 2px solid var(--ink);
+	background: var(--paper);
+}
+
+/* Màn hình thấp, như khi phóng to 200%, thì thanh nằm yên trong dòng chảy của trang. */
+@media (min-height: 34rem) {
+	.bar[data-docked="true"] {
+		position: sticky;
+		z-index: 1;
+		bottom: 0;
+	}
 }
 
 .tracked {
@@ -56,8 +66,7 @@
 	display: grid;
 	gap: 0.35rem;
 	justify-items: start;
-	padding: 0.75rem 1rem;
-	background: var(--paper);
+	padding-bottom: 0.5rem;
 	overflow-wrap: anywhere;
 }
 
@@ -71,8 +80,40 @@
 
 .decide textarea {
 	width: 100%;
-	min-height: 4.5rem;
+	max-height: 6rem;
+	field-sizing: content;
 	resize: vertical;
+}
+
+.form,
+.extra {
+	display: grid;
+	gap: 0.5rem;
+	min-width: 0;
+}
+
+.more {
+	justify-self: start;
+	min-height: 2rem;
+	padding: 0;
+	border: 0;
+	font-weight: 400;
+}
+
+.more:hover:not(:disabled) {
+	background: none;
+	color: var(--pen-deep);
+	text-decoration: underline;
+}
+
+/* Cùng dấu mở như phần tử summary. */
+.more span {
+	display: list-item;
+	list-style: inside disclosure-closed;
+}
+
+.more[aria-expanded="true"] span {
+	list-style-type: disclosure-open;
 }
 
 .terms,
@@ -84,9 +125,17 @@
 }
 
 .term {
+	align-content: start;
 	gap: 0.2rem;
 	justify-items: stretch;
 	width: 100%;
+}
+
+.failure {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0.25rem 1rem;
 }
 
 .buttons {
@@ -117,10 +166,6 @@
 	list-style: decimal;
 }
 
-.history {
-	grid-column: 1 / -1;
-}
-
 .history li {
 	max-width: 44rem;
 	padding: 0.35rem 0;
@@ -132,14 +177,80 @@
 	white-space: pre-line;
 }
 
-@media (max-width: 1080px) {
-	.panel {
-		grid-template-columns: minmax(0, 1fr);
+/* Đủ rộng thì ghi chú và các nút nằm trên cùng một dòng. */
+@media (min-width: 1201px) {
+	.more {
+		display: none;
+	}
+
+	.terms {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	.terms > p {
+		grid-column: 1 / -1;
+	}
+
+	.form[data-terms="false"] {
+		grid-template-columns: minmax(0, 1fr) auto;
+		gap: 0.25rem 1.25rem;
+	}
+
+	.form[data-terms="false"] .extra {
+		display: contents;
+	}
+
+	.form[data-terms="false"] summary {
+		padding: 0;
+	}
+
+	.form[data-terms="false"] > :is(.blocked, .failure) {
+		grid-column: 1 / -1;
+	}
+
+	.form[data-terms="false"] > .failure {
+		grid-row: 4;
+	}
+
+	.form[data-terms="false"] :is(label, details) {
+		grid-row: 2;
+	}
+
+	.form[data-terms="false"] :is(textarea, .buttons) {
+		grid-row: 3;
+	}
+
+	.form[data-terms="false"] :is(details, .buttons) {
+		grid-column: 2;
 	}
 }
 
-@media (max-width: 480px) {
-	.buttons {
+@media (max-width: 1200px) {
+	.extra[data-open="false"] {
+		display: none;
+	}
+
+	.bar[data-more="true"] {
+		position: static;
+	}
+
+	.form > .buttons {
 		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+
+	.form > .buttons > button {
+		padding-inline: 0.4rem;
+	}
+
+	.form > .buttons:has(> :nth-child(3)) > [data-primary] {
+		grid-column: 1 / -1;
+	}
+}
+
+@media (max-width: 760px) {
+	.bar {
+		margin-inline: calc(var(--gutter) * -1);
+		padding-inline: var(--gutter);
 	}
 }

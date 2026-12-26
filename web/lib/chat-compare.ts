@@ -1,14 +1,36 @@
 import type { ChatAnswer, ChatRun, Outcome, SourceRef, SyncGap } from "./contract.ts";
 
 export const OUTCOMES: Record<Outcome, string> = {
-	correct: "Đúng nguồn và đúng câu trả lời",
-	needs_review: "Chờ người xác nhận câu trả lời",
-	index_outdated: "Chỉ mục chatbot chưa đồng bộ",
+	correct: "Đúng",
+	index_outdated: "Còn dùng nguồn cũ",
 	source_missing: "Không dẫn nguồn cần có",
-	wrong_answer: "Đúng nguồn nhưng trả lời sai",
-	unchecked: "Chưa kiểm tra",
-	error: "Không lấy được câu trả lời",
+	wrong_answer: "Trả lời sai",
+	needs_review: "Cần người xem",
+	unchecked: "Chưa kiểm tra được",
+	error: "Chưa có câu trả lời",
 };
+
+/** Chatbot mẫu không có LLM thì mọi câu đều chưa có câu trả lời, dù nguồn đã được tìm. */
+export function outcomeText({ outcome, answer, hidden }: Pick<ChatAnswer, "outcome" | "answer" | "hidden">): string {
+	return outcome === "unchecked" && answer === null && !hidden ? OUTCOMES.error : OUTCOMES[outcome];
+}
+
+/** "1 câu còn dùng nguồn cũ, 3 câu cần người xem". */
+export function runSummary({ answers }: Pick<ChatRun, "answers">): string {
+	const texts = answers.map(outcomeText);
+	return countText(Object.values(OUTCOMES), texts, ", ");
+}
+
+/** Câu có tên biến cấu hình hoặc file hướng dẫn chỉ người quản trị dùng được, nên đứng riêng. */
+const FOR_ADMIN = /\b[A-Z]+(?:_[A-Z]+)+\b|\bdocs\/|\bREADME\b/;
+
+export function splitTechnical(text: string): { plain: string; technical: string } {
+	const sentences = text.split(/(?<=\.)\s+(?=\p{Lu})/u);
+	return {
+		plain: sentences.filter((sentence) => !FOR_ADMIN.test(sentence)).join(" "),
+		technical: sentences.filter((sentence) => FOR_ADMIN.test(sentence)).join(" "),
+	};
+}
 
 /** Vì sao một câu từng lộ bản cũ vẫn giữ việc đồng bộ mở. */
 export const GAPS: Record<SyncGap, string> = {
@@ -60,9 +82,9 @@ export function changesBetween(before: ChatRun, after: ChatRun): Map<string, Cha
 }
 
 const SETUP = [
-	["model", "model"],
-	["prompt_version", "phiên bản prompt"],
-	["retrieval", "cấu hình truy xuất"],
+	["model", "mô hình trả lời"],
+	["prompt_version", "bộ hướng dẫn của chatbot"],
+	["retrieval", "cách tìm tài liệu"],
 ] as const;
 
 /** PRD mục 7: giữ nguyên model, prompt và truy xuất, chỉ thay kho tài liệu và chỉ mục. */
@@ -99,12 +121,15 @@ export function sourceText({ doc_id, version, locator }: SourceRef): string {
 
 /** "1 câu tốt lên, 2 câu chưa so được". */
 export function changeSummary(changes: Iterable<Change>): string {
-	const found = [...changes];
-	return (Object.keys(CHANGES) as Change[])
-		.map((change) => [change, found.filter((item) => item === change).length] as const)
+	return countText(Object.values(CHANGES), Array.from(changes, (change) => CHANGES[change]), "; ");
+}
+
+function countText(order: readonly string[], found: readonly string[], separator: string): string {
+	return order
+		.map((text) => [text, found.filter((item) => item === text).length] as const)
 		.filter(([, count]) => count > 0)
-		.map(([change, count]) => `${count} câu ${CHANGES[change].charAt(0).toLowerCase()}${CHANGES[change].slice(1)}`)
-		.join("; ");
+		.map(([text, count]) => `${count} câu ${text.charAt(0).toLowerCase()}${text.slice(1)}`)
+		.join(separator);
 }
 
 export function lastReview({ reviews }: ChatAnswer) {

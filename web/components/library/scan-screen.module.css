@@ -23,8 +23,15 @@
 	line-height: 1.25;
 }
 
-.step[data-ready="false"] {
+.step[data-state="todo"],
+.step[data-state="done"]::before,
+.step[data-state="done"] h2 {
 	color: var(--ink-soft);
+}
+
+.step[data-state="done"]::before,
+.step[data-state="done"] h2 {
+	font-weight: 500;
 }
 
 .body,

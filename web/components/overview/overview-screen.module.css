@@ -46,6 +46,10 @@
 	font-weight: 650;
 }
 
+.table td[data-none="true"] {
+	color: var(--ink-soft);
+}
+
 .narrowLabel {
 	display: none;
 }
@@ -92,6 +96,11 @@
 	.table tbody th {
 		width: 100%;
 		padding: 0;
+	}
+
+	/* Trên màn hình hẹp, số 0 chỉ làm dài dòng nên chỉ giữ ở cột quá hạn. */
+	.table td[data-none="true"]:not([data-late]) {
+		display: none;
 	}
 
 	.table tbody td {

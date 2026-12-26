@@ -10,7 +10,7 @@ export function UnreadDocuments({ items }: { items: readonly UnreadDocument[] })
 		<ul className={styles.unread}>
 			{items.map(({ document, reason }) => (
 				<li key={`${document.doc_id} ${document.version}`}>
-					{document.readable ? null : <b translate="no">{document.doc_id}</b>}
+					<b>{document.readable ? document.title : <span translate="no">{document.doc_id}</span>}</b>
 					<p>{reason}</p>
 					{document.readable ? (
 						<Link href={versionHref(document.doc_id, document.version)}>

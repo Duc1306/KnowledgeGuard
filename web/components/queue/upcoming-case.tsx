@@ -6,9 +6,9 @@ import { PassageSheet } from "@/components/passage-sheet";
 import type { CaseItem } from "@/lib/contract";
 import { formatDate } from "@/lib/dates";
 import { highlightDifferences } from "@/lib/diff";
-import { LABELS, placeOf } from "@/lib/wording";
+import { LABELS } from "@/lib/wording";
 import { CaseHistory } from "./case-history";
-import { Top } from "./comparison";
+import { PairTitle, Top } from "./comparison";
 import styles from "./comparison.module.css";
 
 type UpcomingCaseProps = { item: CaseItem; opened: boolean; backHref: string; onReload: () => void };
@@ -22,7 +22,7 @@ export function UpcomingCase({ item, opened, backHref, onReload }: UpcomingCaseP
 	);
 	return (
 		<div className={styles.comparison}>
-			<Top opened={opened} backHref={backHref} title={`${placeOf(target)} so với ${placeOf(source)}`}>
+			<Top opened={opened} backHref={backHref} title={<PairTitle target={target} source={source} />}>
 				<p>
 					{starts === null ? null : `Cần chuẩn bị sửa trước ngày ${formatDate(starts)}. `}Người phụ trách: {item.assignee}.
 				</p>

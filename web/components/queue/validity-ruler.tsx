@@ -61,6 +61,9 @@ export function ValidityRuler({ lanes, domain, asOf, conclusion, onChange }: Val
 			{lanes.map((lane, index) => (
 				<LaneRow key={lane.name} lane={lane} row={index} domain={domain} asOf={asOf} />
 			))}
+			<p className={styles.hint} id="ruler-hint" data-side={position > 50 ? "left" : "right"}>
+				Kéo <span className={styles.keys}>hoặc bấm phím mũi tên </span>để đổi ngày
+			</p>
 			<div className={styles.needleArea} aria-hidden="true">
 				<div className={styles.needle} style={{ left: `${position}%` }} />
 			</div>
@@ -93,9 +96,6 @@ export function ValidityRuler({ lanes, domain, asOf, conclusion, onChange }: Val
 					{formatDate(asOf)}
 				</div>
 			</div>
-			<p className={styles.hint} id="ruler-hint">
-				Kéo con chạy hoặc bấm phím mũi tên để xem kết luận vào ngày khác.
-			</p>
 		</section>
 	);
 }

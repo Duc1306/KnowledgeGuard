@@ -57,6 +57,10 @@ function scenes(ids) {
 			name: "da-dong-y",
 			url: open("HB-07"),
 			act: async (page) => {
+				await page.getByRole("button", { name: "Đồng ý sửa" }).waitFor();
+				// Trên màn hình hẹp, ghi chú nằm sau một nút mở.
+				const more = page.getByRole("button", { name: /^Thêm ghi chú/ });
+				if (await more.isVisible()) await more.click();
 				await page.getByLabel("Ghi chú cho người sửa").fill("Mức mới theo CT-02, Mục 2.");
 				await page.getByRole("button", { name: "Đồng ý sửa" }).click();
 				await page.getByRole("button", { name: "Tải bản nháp đã sửa" }).waitFor();
@@ -127,7 +131,7 @@ function scenes(ids) {
 				});
 				await page.getByLabel("Đối chiếu vào ngày").fill("01/02/2027");
 				await page.getByRole("button", { name: "Quét kho theo HR-02" }).click();
-				await page.getByText("Đã đánh dấu ngoại lệ từ trước", { exact: true }).waitFor();
+				await page.getByText(/ngoại lệ đã đánh dấu từ trước/).waitFor();
 			},
 		},
 		{ name: "ngoai-le", url: open("FAQ-HN") },

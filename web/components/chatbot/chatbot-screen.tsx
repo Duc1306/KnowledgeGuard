@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { DateField } from "@/components/date-field";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
+import { PassageName } from "@/components/passage-name";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import {
@@ -13,12 +14,14 @@ import {
 	changeSummary,
 	differentSetup,
 	libraryChanges,
-	OUTCOMES,
+	outcomeText,
+	runSummary,
 	sourceText,
+	splitTechnical,
 	unknownSetup,
 	type Change,
 } from "@/lib/chat-compare";
-import type { ChatAnswer, ChatRun, ChatTarget, Health, Stage, SyncTask, TargetKind } from "@/lib/contract";
+import type { ChatAnswer, ChatRun, ChatTarget, Health, Outcome, Stage, SyncTask, TargetKind } from "@/lib/contract";
 import { formatDate, formatTime, type IsoDate } from "@/lib/dates";
 import { canRun, viewOnlyNote } from "@/lib/identity";
 import { citedSources, isExpectedSource, readableSource, retrievalOf } from "@/lib/sources";
@@ -97,7 +100,7 @@ function Targets({ health, runs, targets, tasks, onRun }: TargetsProps) {
 			{target.kind === "sample" ? <SampleNotice health={health} /> : null}
 			{target.problem === null ? null : (
 				<Notice title="Chưa hỏi được chatbot này">
-					<p>{target.problem}</p>
+					<Problem text={target.problem} />
 				</Notice>
 			)}
 			<SyncTasks tasks={tasks} onWaived={onRun} />
@@ -117,19 +120,55 @@ function SampleNotice({ health }: { health: Health }) {
 		return (
 			<Notice title="Việc gửi nội dung ra ngoài đang tắt, nên chatbot không trả lời">
 				<p>
-					Bạn vẫn xem được các đoạn chatbot sẽ đọc. Người quản trị cần bật <code>KG_OUTBOUND</code> nếu công ty cho phép
-					gửi tài liệu tới nhà cung cấp LLM.
+					Bạn vẫn xem được các đoạn chatbot sẽ đọc. Muốn có câu trả lời, nhờ người quản trị bật việc gửi, nếu công ty cho
+					phép gửi tài liệu tới nhà cung cấp LLM.
 				</p>
+				<Technical>
+					<p>
+						Bật <code>KG_OUTBOUND</code> trong cấu hình của máy chủ rồi chạy lại.
+					</p>
+				</Technical>
 			</Notice>
 		);
 	}
 	return health.llm_configured ? null : (
 		<Notice title="Chưa cấu hình LLM, nên chatbot không trả lời">
 			<p>
-				Bạn vẫn xem được các đoạn chatbot sẽ đọc và nguồn mong đợi có nằm trong đó hay không. Để có câu trả lời, thêm
-				khóa LLM vào cấu hình của FastAPI rồi chạy lại.
+				Bạn vẫn xem được các đoạn chatbot sẽ đọc và nguồn mong đợi có nằm trong đó hay không. Muốn có câu trả lời, nhờ
+				người quản trị nối LLM.
 			</p>
+			<Technical>
+				<p>Thêm khóa LLM vào cấu hình của FastAPI rồi chạy lại.</p>
+			</Technical>
 		</Notice>
+	);
+}
+
+/** Phần chỉ người quản trị hoặc đội chatbot cần. */
+function Technical({ children }: { children: ReactNode }) {
+	return (
+		<details className={styles.technical}>
+			<summary>Chi tiết kỹ thuật</summary>
+			{children}
+		</details>
+	);
+}
+
+/** Lỗi do API báo. Tên biến cấu hình được gập lại, không bị bỏ đi. */
+function Problem({ text }: { text: string }) {
+	const { plain, technical } = splitTechnical(text);
+	return (
+		<>
+			{plain === "" ? null : <p>{plain}</p>}
+			{technical === "" ? null : (
+				<>
+					<p>Nhờ người quản trị xem phần dưới để xử lý.</p>
+					<Technical>
+						<p>{technical}</p>
+					</Technical>
+				</>
+			)}
+		</>
 	);
 }
 
@@ -144,6 +183,8 @@ function Runs({ runs, target, today, onRun }: RunsProps) {
 		before: runs.find((run) => run.stage === "before"),
 		after: runs.find((run) => run.stage === "after"),
 	};
+	// Lượt nên chạy tiếp. Đủ hai lượt rồi thì việc chính là đọc kết quả.
+	const next = STAGE_ORDER.find((stage) => latest[stage] === undefined);
 
 	const run = async (stage: Stage) => {
 		setRunning(stage);
@@ -171,10 +212,16 @@ function Runs({ runs, target, today, onRun }: RunsProps) {
 						<h2>{STAGES[stage]}</h2>
 						<RunSummary run={latest[stage]} />
 						{canRun(identity) ? (
-							<button type="button" disabled={running !== null || target.problem !== null} onClick={() => void run(stage)}>
+							<button
+								type="button"
+								data-primary={stage === next ? "" : undefined}
+								disabled={running !== null || target.problem !== null}
+								onClick={() => void run(stage)}
+							>
 								{running === stage ? "Đang hỏi chatbot…" : `Chạy bộ câu hỏi ${STAGES[stage].toLowerCase()}`}
 							</button>
 						) : null}
+						<Setup run={latest[stage]} />
 					</div>
 				))}
 			</div>
@@ -196,22 +243,38 @@ function Runs({ runs, target, today, onRun }: RunsProps) {
 }
 
 function RunSummary({ run }: { run: ChatRun | undefined }) {
-	if (run === undefined) return <p>Chưa chạy</p>;
-	const isSample = run.target === "sample";
-	const setup = [
-		run.model ?? (isSample ? "không có LLM" : null),
-		run.prompt_version === null ? null : `prompt ${run.prompt_version}`,
-		run.retrieval === null ? null : `truy xuất ${run.retrieval}`,
-		run.index_version === null ? null : `chỉ mục ${run.index_version}`,
-		run.library.length === 0 ? null : `kho có ${run.library.length} tài liệu đang áp dụng`,
-	].filter((item) => item !== null);
+	if (run === undefined) return <p className={styles.soft}>Chưa chạy</p>;
 	return (
 		<>
-			<p>
-				Chạy lúc {formatTime(run.created_at)}, lần {run.run_number}, hỏi cho ngày {formatDate(run.as_of)}
+			<p>{runSummary(run)}</p>
+			<p className={styles.soft}>
+				Chạy lúc {formatTime(run.created_at)}, hỏi cho ngày {formatDate(run.as_of)}
 			</p>
-			<p>{setup.length === 0 ? "Chatbot không cho biết thiết lập" : setup.join("; ")}</p>
 		</>
+	);
+}
+
+function Setup({ run }: { run: ChatRun | undefined }) {
+	if (run === undefined) return null;
+	const rows = [
+		["Lần chạy", String(run.run_number)],
+		["Mô hình trả lời", run.model ?? (run.target === "sample" ? "không có LLM" : null)],
+		["Bộ hướng dẫn (prompt)", run.prompt_version],
+		["Cách tìm tài liệu (truy xuất)", run.retrieval],
+		["Dữ liệu chatbot tìm kiếm (chỉ mục)", run.index_version],
+		["Kho lúc chạy", run.library.length === 0 ? null : `${run.library.length} tài liệu đang áp dụng`],
+	] as const;
+	return (
+		<Technical>
+			<dl className={styles.setup}>
+				{rows.map(([name, value]) => (
+					<div key={name}>
+						<dt>{name}</dt>
+						<dd>{value ?? "không rõ"}</dd>
+					</div>
+				))}
+			</dl>
+		</Technical>
 	);
 }
 
@@ -304,26 +367,29 @@ type AnswerProps = { run: ChatRun; answer: ChatAnswer; onReviewed: () => void };
 function Answer({ run, answer, onReviewed }: AnswerProps) {
 	const { expected_source: expected } = answer;
 	const isSample = run.target === "sample";
+	const retrieval = retrievalText(answer);
 	return (
 		<div className={styles.answer}>
-			<h4>{STAGES[run.stage]}</h4>
+			<h4>
+				{STAGES[run.stage]}
+				<span className="visuallyHidden">: </span>
+				<b data-tone={TONES[answer.outcome]}>{outcomeText(answer)}</b>
+			</h4>
 			{!isSample || run.model !== null ? (
 				<>
 					<Reply answer={answer} />
-					<Outcome answer={answer} />
+					{answer.reason === "" ? null : <p>{answer.reason}</p>}
 					{isSample ? <SourceCheck answer={answer} /> : <Sources answer={answer} />}
 					<Review key={answer.reviews.length} runId={run.run_id} answer={answer} onReviewed={onReviewed} />
 				</>
-			) : (
-				<div>
-					<p className={styles.text}>{retrievalText(answer)}</p>
-					<p className={styles.soft}>Không có câu trả lời</p>
-				</div>
+			) : retrieval === null ? null : (
+				<p>{retrieval}</p>
 			)}
-			<div hidden={answer.retrieved.length === 0}>
-				<p className={styles.soft}>
-					{isSample ? "Đoạn chatbot đã đọc, theo thứ tự liên quan" : "Đoạn chatbot khai đã dùng, theo kho hiện có"}
-				</p>
+			<details hidden={answer.retrieved.length === 0}>
+				<summary>
+					Xem {answer.retrieved.length}{" "}
+					{isSample ? "đoạn chatbot đã đọc, theo thứ tự liên quan" : "đoạn chatbot khai đã dùng, theo kho hiện có"}
+				</summary>
 				<ol className={styles.retrieved}>
 					{answer.retrieved.map((passage, index) =>
 						passage.quote === null ? (
@@ -334,7 +400,7 @@ function Answer({ run, answer, onReviewed }: AnswerProps) {
 							<li key={index}>
 								<details>
 									<summary>
-										<span translate="no">{placeOf(passage)}</span>
+										<PassageName passage={passage} />
 										{passage.status === "archived" ? ", bản lưu trữ" : null}
 										{expected !== null && isExpectedSource(passage, expected) ? <b>, nguồn mong đợi</b> : null}
 									</summary>
@@ -345,7 +411,7 @@ function Answer({ run, answer, onReviewed }: AnswerProps) {
 						),
 					)}
 				</ol>
-			</div>
+			</details>
 			{answer.withheld.length === 0 ? null : (
 				<div>
 					<p className={styles.soft}>Chưa kiểm tra, vì đoạn không được gửi cho LLM</p>
@@ -362,18 +428,15 @@ function Answer({ run, answer, onReviewed }: AnswerProps) {
 	);
 }
 
-function Outcome({ answer: { outcome, reason } }: { answer: ChatAnswer }) {
-	if (outcome === "error") return null; // phần trả lời đã nói lỗi gì
-	const isWrong = ["index_outdated", "source_missing", "wrong_answer"].includes(outcome);
-	return (
-		<p>
-			<span className={outcome === "correct" ? styles.right : isWrong ? styles.wrong : styles.pending}>
-				{OUTCOMES[outcome]}
-			</span>
-			{reason === "" ? null : `. ${reason}`}
-		</p>
-	);
-}
+const TONES: Record<Outcome, "right" | "old" | "wrong" | "person" | undefined> = {
+	correct: "right",
+	index_outdated: "old",
+	source_missing: "wrong",
+	wrong_answer: "wrong",
+	needs_review: "person",
+	unchecked: undefined,
+	error: undefined,
+};
 
 /** Chatbot đích có thể dẫn cả nguồn không có trong kho, nên hiện đúng những gì nó khai. */
 function Sources({ answer: { answer, hidden, sources } }: { answer: ChatAnswer }) {
@@ -388,9 +451,13 @@ function Sources({ answer: { answer, hidden, sources } }: { answer: ChatAnswer }
 function Reply({ answer: { answer, error, hidden, outcome } }: { answer: ChatAnswer }) {
 	if (hidden) return <p>Câu trả lời bị ẩn, vì chatbot đã đọc tài liệu mà bạn không được xem.</p>;
 	if (answer !== null) return <p className={styles.text}>{answer}</p>;
-	if (error !== null && outcome === "unchecked") return <p>{error}</p>;
-	if (error !== null) return <p className={styles.wrong}>Câu này bị lỗi. {error}</p>;
-	return <p className={styles.soft}>Không có câu trả lời</p>;
+	if (error === null) return null;
+	return (
+		<div className={styles.problem}>
+			{outcome === "error" ? <p className={styles.wrong}>Câu này bị lỗi.</p> : null}
+			<Problem text={error} />
+		</div>
+	);
 }
 
 const RETRIEVAL = {

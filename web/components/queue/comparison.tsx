@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice } from "@/components/notice";
+import { PassageName } from "@/components/passage-name";
 import { PassageSheet } from "@/components/passage-sheet";
 import { useResource } from "@/components/use-resource";
 import { UnreadDocuments } from "@/components/unread-documents";
 import { Verdict } from "@/components/verdict";
 import { api } from "@/lib/api";
-import type { Alert, HiddenAlert, OpenAlert } from "@/lib/contract";
+import type { Alert, HiddenAlert, OpenAlert, Passage } from "@/lib/contract";
 import { formatDate, fromDay, toDay, type IsoDate } from "@/lib/dates";
 import { highlightDifferences } from "@/lib/diff";
 import { roleSubject } from "@/lib/identity";
@@ -18,6 +19,7 @@ import { LABELS, passageHref, placeOf, STATUSES } from "@/lib/wording";
 import { CaseHistory } from "./case-history";
 import styles from "./comparison.module.css";
 import { DecisionPanel } from "./decision-panel";
+import panel from "./decision-panel.module.css";
 import { ValidityRuler, type Lane } from "./validity-ruler";
 
 const SETTLE_MS = 180;
@@ -26,13 +28,19 @@ type ComparisonProps = {
 	alert: Alert;
 	/** Người dùng đã mở đúng cảnh báo này, khác với cảnh báo đầu danh sách được mở sẵn. */
 	opened: boolean;
+	/** Vừa sang từ việc trước bằng nút Mở việc tiếp theo. */
+	advanced: boolean;
 	initialDate: IsoDate | null;
 	backHref: string;
 	/** Ngày xem thử, `null` khi trùng ngày của cảnh báo. */
 	onDate: (asOf: IsoDate | null) => void;
+	/** Việc được chuyển cho người khác. */
+	onChanged: (alert: Alert) => void;
 	onDecided: (alert: Alert) => void;
 	/** Bằng chứng hoặc vụ việc đã đổi ở máy chủ, nên phải đọc lại. */
 	onReload: () => void;
+	/** Lời báo sau khi vừa quyết định cảnh báo này. */
+	confirmation: ReactNode;
 };
 
 export function Comparison(props: ComparisonProps) {
@@ -41,7 +49,7 @@ export function Comparison(props: ComparisonProps) {
 }
 
 function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
-	const { alert, opened, initialDate, backHref, onDate, onDecided, onReload } = props;
+	const { alert, opened, advanced, initialDate, backHref, onDate, onChanged, onDecided, onReload, confirmation } = props;
 	const identity = useIdentity();
 	const [asOf, setAsOf] = useState(initialDate ?? alert.as_of);
 	// Con chạy đi theo tay ngay, còn API chỉ được hỏi khi con chạy dừng lại.
@@ -78,7 +86,12 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 
 	return (
 		<div className={styles.comparison}>
-			<Top opened={opened} backHref={backHref} title={`${placeOf(alert.target)} so với ${placeOf(shown.source)}`}>
+			<Top
+				opened={opened}
+				advanced={advanced}
+				backHref={backHref}
+				title={<PairTitle target={alert.target} source={shown.source} />}
+			>
 				<Deadline alert={alert} />
 			</Top>
 			<ValidityRuler
@@ -100,7 +113,7 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 						<p>Đang đối chiếu ngày {formatDate(asOf)}…</p>
 					) : (
 						<p>
-							<Verdict label={shown.label} /> vào ngày {formatDate(asOf)}
+							<Verdict label={shown.label} stamp /> vào ngày {formatDate(asOf)}
 						</p>
 					)}
 					<p className={styles.reason}>{shown.reason}</p>
@@ -128,7 +141,7 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 				<p className={styles.scope}>Hai đoạn viết khác nhau nhiều, nên chỉ con số được tô.</p>
 			) : null}
 			{previewing ? (
-				<div className={styles.preview}>
+				<div className={`${panel.bar} ${styles.preview}`} data-docked="true">
 					<p>
 						Bạn đang xem thử ngày {formatDate(asOf)}. Bản sửa và quyết định gắn với ngày đối chiếu{" "}
 						{formatDate(alert.as_of)}.
@@ -138,7 +151,13 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 					</button>
 				</div>
 			) : (
-				<DecisionPanel alert={alert} onDecided={onDecided} onReload={onReload} />
+				<DecisionPanel
+					alert={alert}
+					onChanged={onChanged}
+					onDecided={onDecided}
+					onReload={onReload}
+					confirmation={confirmation}
+				/>
 			)}
 			<CaseHistory
 				key={alert.case_id}
@@ -151,11 +170,11 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 	);
 }
 
-function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert: HiddenAlert }) {
+function HiddenComparison({ alert, opened, advanced, backHref }: ComparisonProps & { alert: HiddenAlert }) {
 	const identity = useIdentity();
 	return (
 		<div className={styles.comparison}>
-			<Top opened={opened} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`}>
+			<Top opened={opened} advanced={advanced} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`}>
 				<Deadline alert={alert} />
 			</Top>
 			<p>
@@ -178,16 +197,33 @@ function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert
 	);
 }
 
-type TopProps = Pick<ComparisonProps, "opened" | "backHref"> & { title: string; children: ReactNode };
+/** Đoạn cần xem lại đứng trước, nguồn đối chiếu ở dòng thứ hai. */
+export function PairTitle({ target, source }: { target: Passage; source: Passage }) {
+	return (
+		<>
+			<PassageName passage={target} />{" "}
+			<span className={styles.against}>
+				so với <PassageName passage={source} />
+			</span>
+		</>
+	);
+}
 
-export function Top({ opened, title, backHref, children }: TopProps) {
+type TopProps = Pick<ComparisonProps, "opened" | "backHref"> & {
+	advanced?: boolean;
+	title: ReactNode;
+	children: ReactNode;
+};
+
+export function Top({ opened, advanced = false, title, backHref, children }: TopProps) {
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		// Trên màn hình hẹp, danh sách biến mất khi mở cảnh báo nên tiêu điểm phải chuyển theo.
-		if (!opened || !window.matchMedia("(max-width: 760px)").matches) return;
+		// Nút Mở việc tiếp theo cũng biến mất sau khi bấm, ở mọi bề rộng.
+		if (!advanced && !(opened && window.matchMedia("(max-width: 760px)").matches)) return;
 		heading.current?.focus({ preventScroll: true });
 		window.scrollTo({ top: 0 });
-	}, [opened]);
+	}, [opened, advanced]);
 	return (
 		<header className={styles.top}>
 			<Link href={backHref} className={styles.back}>
@@ -204,8 +240,9 @@ export function Top({ opened, title, backHref, children }: TopProps) {
 function Deadline({ alert }: Pick<ComparisonProps, "alert">) {
 	return (
 		<p>
-			{STATUSES[alert.status]}. {alert.overdue ? "Đã quá hạn" : "Hạn xử lý"} {formatDate(alert.due_on)}. Giao cho{" "}
-			{alert.assignee}.
+			{STATUSES[alert.status]}.{" "}
+			{alert.overdue ? <strong>Đã quá hạn {formatDate(alert.due_on)}.</strong> : `Hạn xử lý ${formatDate(alert.due_on)}.`}{" "}
+			Giao cho {alert.assignee}.
 		</p>
 	);
 }

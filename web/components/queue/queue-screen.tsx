@@ -8,10 +8,11 @@ import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { announceNoticesChanged } from "@/components/notices/changed";
 import { useResource } from "@/components/use-resource";
 import { api } from "@/lib/api";
-import type { Alert, CaseItem, CaseStatus } from "@/lib/contract";
+import type { Alert, CaseItem, CaseStatus, OpenAlert } from "@/lib/contract";
 import { isIsoDate } from "@/lib/dates";
 import type { Identity } from "@/lib/identity";
-import { CASE_STATUSES, LABELS } from "@/lib/wording";
+import { waitingAfter } from "@/lib/queue";
+import { CASE_STATUSES, DECISIONS, LABELS } from "@/lib/wording";
 import { Comparison } from "./comparison";
 import { QueueList } from "./queue-list";
 import styles from "./queue-screen.module.css";
@@ -29,6 +30,10 @@ function Queue({ identity }: { identity: Identity }) {
 	const router = useRouter();
 	const params = useSearchParams();
 	const [decided, setDecided] = useState<Alert | null>(null);
+	/** Việc vừa quyết định, cùng danh sách lúc đó để biết việc nào đứng sau nó. */
+	const [saved, setSaved] = useState<{ caseId: string; before: readonly CaseItem[] } | null>(null);
+	/** Cảnh báo được mở bằng nút Mở việc tiếp theo. */
+	const [advancedTo, setAdvancedTo] = useState<string | null>(null);
 
 	const statusParam = params.get("status") ?? DEFAULT_STATUS;
 	const status = isKeyOf(CASE_STATUSES, statusParam) ? statusParam : null;
@@ -59,6 +64,7 @@ function Queue({ identity }: { identity: Identity }) {
 	const selected = decided !== null && decided.alert_id === (openedAlert ?? found?.alert_id) ? decided : found;
 	const reload = () => {
 		setDecided(null);
+		setSaved(null);
 		list.reload();
 		single.reload();
 	};
@@ -75,6 +81,19 @@ function Queue({ identity }: { identity: Identity }) {
 		router.replace(hrefWith({ [name]: value, alert: null, case: null, as_of: null }), { scroll: false });
 
 	const backHref = hrefWith({ alert: null, case: null, as_of: null });
+	const hrefOf = (item: CaseItem) =>
+		hrefWith({
+			alert: item.alert?.alert_id ?? null,
+			case: item.alert === null ? item.case_id : null,
+			as_of: null,
+		});
+	const filtered = status !== DEFAULT_STATUS || label !== null || mine;
+	const show = (updated: Alert) => {
+		setDecided(updated);
+		announceNoticesChanged();
+		window.history.replaceState(null, "", hrefWith({ alert: updated.alert_id, case: null }));
+		list.reload();
+	};
 
 	return (
 		<div className={styles.desk} data-opened={opened}>
@@ -121,18 +140,13 @@ function Queue({ identity }: { identity: Identity }) {
 				) : cases === null ? (
 					<Loading>Đang mở hàng chờ…</Loading>
 				) : cases.length === 0 ? (
-					<EmptyQueue filtered={status !== DEFAULT_STATUS || label !== null || mine} />
+					<EmptyQueue filtered={filtered} />
 				) : (
 					<QueueList
 						cases={cases}
 						selectedId={listed?.case_id ?? null}
-						hrefOf={(item) =>
-							hrefWith({
-								alert: item.alert?.alert_id ?? null,
-								case: item.alert === null ? item.case_id : null,
-								as_of: null,
-							})
-						}
+						showStatus={status === null}
+						hrefOf={hrefOf}
 					/>
 				)}
 			</section>
@@ -142,18 +156,29 @@ function Queue({ identity }: { identity: Identity }) {
 						key={selected.alert_id}
 						alert={selected}
 						opened={opened}
+						advanced={advancedTo === selected.alert_id}
 						initialDate={isIsoDate(dateParam) ? dateParam : null}
 						backHref={backHref}
 						onDate={(asOf) =>
 							window.history.replaceState(null, "", hrefWith({ alert: selected.alert_id, case: null, as_of: asOf }))
 						}
+						onChanged={show}
 						onDecided={(updated) => {
-							setDecided(updated);
-							announceNoticesChanged();
-							window.history.replaceState(null, "", hrefWith({ alert: updated.alert_id, case: null }));
-							list.reload();
+							setSaved({ caseId: updated.case_id, before: cases ?? [] });
+							show(updated);
 						}}
 						onReload={reload}
+						confirmation={
+							saved?.caseId === selected.case_id && !selected.hidden ? (
+								<Saved
+									alert={selected}
+									waiting={waitingAfter(saved.caseId, saved.before, cases ?? [])}
+									filtered={filtered}
+									hrefOf={hrefOf}
+									onOpen={setAdvancedTo}
+								/>
+							) : null
+						}
 					/>
 				) : item !== null ? (
 					<UpcomingCase key={item.case_id} item={item} opened={opened} backHref={backHref} onReload={reload} />
@@ -163,6 +188,48 @@ function Queue({ identity }: { identity: Identity }) {
 					<Loading>Đang mở cảnh báo…</Loading>
 				) : null}
 			</div>
+		</div>
+	);
+}
+
+type SavedProps = {
+	alert: OpenAlert;
+	waiting: readonly CaseItem[];
+	filtered: boolean;
+	hrefOf: (item: CaseItem) => string;
+	onOpen: (alertId: string | null) => void;
+};
+
+/** Điều vừa được lưu và việc nên làm tiếp. Không tự chuyển trang, vì người duyệt có thể còn muốn tải bản nháp. */
+function Saved({ alert, waiting, filtered, hrefOf, onOpen }: SavedProps) {
+	const decision = alert.decisions.at(-1)?.decision;
+	const next = waiting[0];
+	return (
+		<div className={styles.saved}>
+			<p role="status">
+				{decision === undefined ? "Đã lưu quyết định." : <b>Đã lưu: {DECISIONS[decision]}.</b>}{" "}
+				{next === undefined
+					? `Không còn việc nào chờ bạn quyết định${filtered ? " trong danh sách này" : ""}.`
+					: `Còn ${waiting.length} việc chờ bạn quyết định trong danh sách này.`}
+			</p>
+			{next !== undefined ? (
+				<Link
+					href={hrefOf(next)}
+					scroll={false}
+					data-button="primary"
+					onClick={() => onOpen(next.alert?.alert_id ?? null)}
+				>
+					Mở việc tiếp theo
+				</Link>
+			) : filtered ? (
+				<Link href="/" data-button="primary">
+					Xem mọi việc chờ duyệt
+				</Link>
+			) : (
+				<Link href="/tong-quan" data-button="primary">
+					Xem việc chưa xử lý xong
+				</Link>
+			)}
 		</div>
 	);
 }

@@ -1,6 +1,5 @@
 .task {
 	display: grid;
-	grid-column: 1 / -1;
 	gap: 0.4rem;
 	max-width: 44rem;
 	overflow-wrap: anywhere;

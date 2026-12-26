@@ -44,7 +44,7 @@ try {
 
 	await page.goto(WEB);
 	await see("Lỗi thời vào ngày 04/01/2027");
-	step(`Tới cảnh báo FAQ-HN: ${await tabTo("FAQ-HN")} lần Tab, Enter mở cảnh báo`);
+	step(`Tới cảnh báo FAQ-HN: ${await tabTo("Câu hỏi thường gặp, văn phòng Hà Nội")} lần Tab, Enter mở cảnh báo`);
 	await keyboard.press("Enter");
 	await see("Mâu thuẫn vào ngày 04/01/2027");
 	await page.goto(WEB);

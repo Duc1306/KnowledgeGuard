@@ -131,6 +131,28 @@ button[data-primary]:hover:not(:disabled) {
 	background: var(--pen-deep);
 }
 
+/* Liên kết dẫn tới việc chính của trang, trông như nút. */
+a[data-button] {
+	display: inline-flex;
+	align-items: center;
+	min-height: 2.5rem;
+	padding: 0.4rem 0.9rem;
+	border: 1px solid var(--pen);
+	border-radius: 2px;
+	font-weight: 600;
+	text-decoration: none;
+}
+
+a[data-button]:hover,
+a[data-button="primary"] {
+	background: var(--pen);
+	color: var(--paper);
+}
+
+a[data-button="primary"]:hover {
+	background: var(--pen-deep);
+}
+
 button:disabled {
 	border-color: var(--ink-soft);
 	background: transparent;
@@ -178,6 +200,13 @@ mark {
 	margin: 0 -0.12em;
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
+}
+
+/* Chừa chỗ cho thanh bám đáy, để phần tử đang có tiêu điểm không nằm dưới nó. */
+@media (min-height: 34rem) {
+	html:has([data-docked="true"]) {
+		scroll-padding-bottom: 12rem;
+	}
 }
 
 .visuallyHidden {

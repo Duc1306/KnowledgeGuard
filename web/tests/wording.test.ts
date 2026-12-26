@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Decision } from "../lib/contract.ts";
-import { exceptionNote, observationLine, overviewSentence, reopenedNote } from "../lib/wording.ts";
+import { exceptionNote, observationLine, overviewSentence, reopenedNote, statesCode } from "../lib/wording.ts";
 import type { IsoDate } from "../lib/dates.ts";
 
 const by = (decided_by: string, decision: Decision["decision"], note: string): Decision => ({
@@ -55,4 +55,10 @@ test("việc sắp tới không được viết như đang trái chính sách", 
 	const coming = observationLine({ as_of: day, applies_from: "2027-01-01" as IsoDate, label: "STALE" });
 	assert.match(coming, /28\/12\/2026: chưa trái, sẽ .* 01\/01\/2027/);
 	assert.match(observationLine({ as_of: day, applies_from: null, label: "STALE" }), /28\/12\/2026: lỗi thời$/);
+});
+
+test("tên đã nêu mã thì nhận ra, mã chỉ là một phần của mã khác thì không", () => {
+	assert.equal(statesCode({ title: "Chính sách làm việc từ xa HR-02", doc_id: "HR-02" }), true);
+	assert.equal(statesCode({ title: "Phụ lục LV-02-A: Nhân viên theo ca", doc_id: "LV-02" }), false);
+	assert.equal(statesCode({ title: "Sổ tay nhân viên", doc_id: "HB-04" }), false);
 });

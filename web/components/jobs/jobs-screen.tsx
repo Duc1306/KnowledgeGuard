@@ -26,7 +26,10 @@ export function JobsScreen() {
 	}
 	return (
 		<div className={styles.jobs}>
-			<h1>Tác vụ nền</h1>
+			<div className={styles.top}>
+				<h1>Tác vụ nền</h1>
+				<p>Các lượt quét và rà soát chạy trong nền. Bạn có thể đóng trang, việc vẫn chạy tiếp.</p>
+			</div>
 			<JobList key={identity.id} />
 			<OutboundPanel key={`gui ${identity.id}`} />
 		</div>

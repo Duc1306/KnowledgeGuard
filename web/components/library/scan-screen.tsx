@@ -14,6 +14,7 @@ import type { IsoDate } from "@/lib/dates";
 import { draftFor, EMPTY_META, needsMeta, readMeta, type MetaDraft, type MetaProblems } from "@/lib/document-meta";
 import { canDecide, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
 import { validityOf, versionHref } from "@/lib/wording";
+import { DocumentName } from "./document-name";
 import { MetaFields } from "./meta-fields";
 import { RescanReport, ScanReport } from "./scan-report";
 import styles from "./scan-screen.module.css";
@@ -66,7 +67,7 @@ export function ScanScreen() {
 		<div className={styles.scan}>
 			<h1>Tải tài liệu lên và quét</h1>
 			<ol className={styles.steps}>
-				<Step title="Tài liệu" ready>
+				<Step title="Tài liệu" state={document === undefined ? "current" : "done"}>
 					{docId === null ? (
 						<UploadForm
 							key={added?.count ?? 0}
@@ -102,8 +103,8 @@ export function ScanScreen() {
 					/>
 				) : (
 					<>
-						<Step title="Ngày đối chiếu" ready={false} />
-						<Step title="Kết quả" ready={false} />
+						<Step title="Ngày đối chiếu" state="todo" />
+						<Step title="Kết quả" state="todo" />
 					</>
 				)}
 			</ol>
@@ -111,11 +112,16 @@ export function ScanScreen() {
 	);
 }
 
-function Step({ title, ready, children }: { title: string; ready: boolean; children?: ReactNode }) {
+type StepProps = { title: string; state: "done" | "current" | "todo"; children?: ReactNode };
+
+function Step({ title, state, children }: StepProps) {
 	return (
-		<li className={styles.step} data-ready={ready}>
+		<li className={styles.step} data-state={state}>
 			<div className={styles.body}>
-				<h2>{title}</h2>
+				<h2>
+					{title}
+					{state === "done" ? <span className="visuallyHidden">, đã xong</span> : null}
+				</h2>
 				{children}
 			</div>
 		</li>
@@ -190,6 +196,9 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 	return (
 		<form ref={form} className={styles.form} onSubmit={(event) => void submit(event)} noValidate>
 			{added === null ? null : <UploadedNote upload={added} />}
+			{documents.data?.length === 0 ? (
+				<p>Kho đang trống. Tải các tài liệu đang dùng lên trước, rồi mới tải chính sách mới.</p>
+			) : null}
 			<label className={styles.file}>
 				<span className={styles.fileLabel}>File Word (.docx), PDF có chữ hoặc Markdown (.md)</span>
 				<input
@@ -272,13 +281,13 @@ function UploadForm({ added, rest, onNext, onUploaded }: UploadFormProps) {
 }
 
 function UploadedNote({ upload }: { upload: Upload }) {
-	const { doc_id, version, title } = upload.document;
+	const { doc_id, version } = upload.document;
 	return (
 		<>
 			<p role="status">
 				{UPLOADED[upload.kind]}{" "}
 				<Link href={versionHref(doc_id, version)}>
-					{doc_id} {version}, {title}
+					<DocumentName document={upload.document} />
 				</Link>
 			</p>
 			<Waiting document={upload.document} />
@@ -325,7 +334,7 @@ function ChosenDocument({ document, upload }: { document: DocumentInfo; upload: 
 		<>
 			<p>
 				<Link href={versionHref(document.doc_id, document.version)}>
-					{document.doc_id} {document.version}, {document.title}
+					<DocumentName document={document} />
 				</Link>
 				<br />
 				<span className={styles.soft}>
@@ -353,6 +362,7 @@ function ScanSteps({ job, document, today }: { job: Job; document: DocumentInfo;
 	const [running, setRunning] = useState(false);
 	const [error, setError] = useState<ApiError | null>(null);
 	const [report, setReport] = useState<Report | null>(null);
+	const isStarted = running || report !== null;
 
 	const run = async () => {
 		setRunning(true);
@@ -373,7 +383,7 @@ function ScanSteps({ job, document, today }: { job: Job; document: DocumentInfo;
 
 	return (
 		<>
-			<Step title="Ngày đối chiếu" ready>
+			<Step title="Ngày đối chiếu" state={isStarted ? "done" : "current"}>
 				<p className={styles.soft}>
 					{job === "scan"
 						? "Kết luận phụ thuộc ngày này. Trước ngày chính sách mới có hiệu lực, quy định cũ vẫn đúng."
@@ -381,13 +391,13 @@ function ScanSteps({ job, document, today }: { job: Job; document: DocumentInfo;
 				</p>
 				<div className={styles.run}>
 					<DateField label="Đối chiếu vào ngày" value={asOf} onChange={setAsOf} />
-					<button type="button" data-primary="" disabled={running} onClick={() => void run()}>
+					<button type="button" data-primary={isStarted ? undefined : ""} disabled={running} onClick={() => void run()}>
 						{job === "scan" ? `Quét kho theo ${document.doc_id}` : `Kiểm tra lại cảnh báo của ${document.doc_id}`}
 					</button>
 					<BackgroundButton kind={job} docId={document.doc_id} asOf={asOf} disabled={running} onError={setError} />
 				</div>
 			</Step>
-			<Step title="Kết quả" ready={report !== null || running || error !== null}>
+			<Step title="Kết quả" state={isStarted || error !== null ? "current" : "todo"}>
 				{running ? <Elapsed /> : null}
 				{error === null ? null : <ErrorNotice title="Chưa quét được" error={error} />}
 				{report?.job === "scan" ? <ScanReport result={report.result} /> : null}

@@ -2,13 +2,24 @@
 .ruler {
 	display: grid;
 	grid-template-columns: 9.75rem minmax(0, 1fr);
-	grid-template-rows: 1.9rem 2.9rem repeat(2, 3rem) auto;
+	grid-template-rows: 1.75rem 2.15rem repeat(2, 1.95rem);
+	/* Nhãn và con chạy xếp lớp trong thước, không đè lên thanh quyết định. */
+	isolation: isolate;
 }
 
 .date {
 	grid-column: 1;
 	grid-row: 1 / span 2;
 	align-self: end;
+}
+
+/* Lời báo ngày sai nằm đè lên thước, để không đẩy cả thước xuống. */
+.date p {
+	position: absolute;
+	z-index: 4;
+	margin-top: 4.1rem;
+	padding: 0.35rem 0.5rem;
+	background: var(--paper);
 }
 
 .scale {
@@ -48,7 +59,7 @@
 
 .scale span {
 	position: absolute;
-	bottom: 0.3rem;
+	bottom: 0.1rem;
 	margin-left: 0.2rem;
 	background: var(--paper);
 	font-weight: 600;
@@ -58,7 +69,6 @@
 	grid-column: 1;
 	grid-row: calc(var(--row) + 3);
 	align-self: end;
-	padding-bottom: 0.05rem;
 	font-size: 0.875rem;
 	font-weight: 600;
 }
@@ -78,7 +88,7 @@
 
 .span > span {
 	position: absolute;
-	bottom: 1.3rem;
+	bottom: 0.65rem;
 	left: 0;
 	max-width: 100%;
 	overflow: hidden;
@@ -91,7 +101,7 @@
 	content: "";
 	position: absolute;
 	inset-inline: 0;
-	bottom: 0.6rem;
+	bottom: 0.3rem;
 	height: 1px;
 	background: currentColor;
 }
@@ -101,7 +111,7 @@
 }
 
 .span[data-in-force="true"]::after {
-	bottom: calc(0.6rem - 3px);
+	bottom: calc(0.3rem - 3px);
 	height: 7px;
 }
 
@@ -114,10 +124,10 @@
 .span[data-starts="true"]::before {
 	content: "";
 	position: absolute;
-	bottom: 0.2rem;
+	bottom: 0;
 	left: 0;
 	width: 1px;
-	height: 1.9rem;
+	height: 1.6rem;
 	background: var(--ink);
 }
 
@@ -131,7 +141,7 @@
 .needle {
 	position: absolute;
 	z-index: 1;
-	top: 1.75rem;
+	top: 1.6rem;
 	bottom: 0;
 	width: 2px;
 	margin-left: -1px;
@@ -151,11 +161,11 @@
 	left: clamp(3.1rem, var(--at), calc(100% - 3.1rem));
 	translate: -50% 0;
 	width: 6.2rem;
-	height: 1.9rem;
+	height: 1.75rem;
 	background: var(--pen);
 	color: var(--paper);
 	font-weight: 650;
-	line-height: 1.9rem;
+	line-height: 1.75rem;
 	text-align: center;
 	cursor: grab;
 }
@@ -166,16 +176,28 @@
 
 .hint {
 	grid-column: 2;
-	grid-row: 5;
-	padding: 0.35rem 0.2rem 0;
+	grid-row: 1;
+	padding-inline: 0.2rem;
 	color: var(--ink-soft);
 	font-size: 0.875rem;
+	line-height: 1.75rem;
+}
+
+/* Lời nhắc đứng ở nửa thước không có con chạy. */
+.hint[data-side="right"] {
+	text-align: right;
+}
+
+@media (max-width: 1280px) {
+	.keys {
+		display: none;
+	}
 }
 
 @media (max-width: 760px) {
 	.ruler {
 		grid-template-columns: minmax(0, 1fr);
-		grid-template-rows: 1.9rem 2.9rem repeat(2, 1.9rem 2.6rem) auto auto;
+		grid-template-rows: 1.75rem 1.9rem repeat(2, 1.35rem 1.8rem) auto;
 	}
 
 	.scale,
@@ -203,13 +225,21 @@
 		grid-row: calc(var(--row) * 2 + 4);
 	}
 
-	.hint {
+	.date {
 		grid-row: 7;
+		padding-top: 0.6rem;
 	}
 
-	.date {
-		grid-row: 8;
-		padding-top: 0.75rem;
+	.date > div {
+		grid-template-columns: auto 1fr;
+		align-items: center;
+		column-gap: 0.75rem;
+	}
+
+	.date p {
+		position: static;
+		grid-column: 1 / -1;
+		margin: 0;
 	}
 
 	.scale span,

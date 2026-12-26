@@ -6,7 +6,10 @@ import {
 	changeSummary,
 	differentSetup,
 	libraryChanges,
+	outcomeText,
+	runSummary,
 	sourceText,
+	splitTechnical,
 	unknownSetup,
 } from "../lib/chat-compare.ts";
 import type { ChatAnswer, ChatRun, Outcome } from "../lib/contract.ts";
@@ -86,10 +89,10 @@ test("nêu thiết lập khác nhau và thiết lập chatbot không cho biết"
 	assert.deepEqual(differentSetup(run(), run()), []);
 	assert.deepEqual(differentSetup(run(), run({ prompt_version: "p2", target_name: "khac" })), [
 		"chatbot",
-		"phiên bản prompt",
+		"bộ hướng dẫn của chatbot",
 	]);
-	assert.deepEqual(differentSetup(run(), run({ model: null })), ["model"]);
-	assert.deepEqual(unknownSetup(run({ retrieval: null }), run({ retrieval: null })), ["cấu hình truy xuất"]);
+	assert.deepEqual(differentSetup(run(), run({ model: null })), ["mô hình trả lời"]);
+	assert.deepEqual(unknownSetup(run({ retrieval: null }), run({ retrieval: null })), ["cách tìm tài liệu"]);
 });
 
 test("nêu tài liệu đã đổi trong kho giữa hai lượt", () => {
@@ -107,6 +110,28 @@ test("nêu tài liệu đã đổi trong kho giữa hai lượt", () => {
 	});
 	assert.deepEqual(libraryChanges(before, after), ["FAQ từ v1 sang v2", "HR-01 v1 không còn áp dụng", "thêm HR-02 v2"]);
 	assert.equal(libraryChanges(run({ library: [] }), after), null);
+});
+
+test("mỗi lượt đếm câu theo trạng thái, việc cần sửa đứng trước việc chờ người xem", () => {
+	const answers = [answer("Q1", "needs_review"), answer("Q2", "index_outdated"), answer("Q3", "needs_review")];
+	assert.equal(runSummary({ answers }), "1 câu còn dùng nguồn cũ, 2 câu cần người xem");
+});
+
+test("câu chưa được hỏi thì nói là chưa có câu trả lời, câu có trả lời mà chưa xét thì không", () => {
+	assert.equal(outcomeText({ ...answer("Q1", "unchecked"), answer: null }), "Chưa có câu trả lời");
+	assert.equal(outcomeText(answer("Q1", "unchecked")), "Chưa kiểm tra được");
+	assert.equal(outcomeText({ ...answer("Q1", "unchecked"), answer: null, hidden: true }), "Chưa kiểm tra được");
+});
+
+test("tên biến cấu hình được tách khỏi phần dành cho HR mà không mất câu nào", () => {
+	assert.deepEqual(splitTechnical("Chatbot đích từ chối (mã 403). Kiểm tra KG_CHAT_TARGET_KEY."), {
+		plain: "Chatbot đích từ chối (mã 403).",
+		technical: "Kiểm tra KG_CHAT_TARGET_KEY.",
+	});
+	assert.deepEqual(splitTechnical("Không kết nối được. Kiểm tra mạng nội bộ."), {
+		plain: "Không kết nối được. Kiểm tra mạng nội bộ.",
+		technical: "",
+	});
 });
 
 test("nguồn không ghi đoạn chỉ hiện mã tài liệu và phiên bản", () => {

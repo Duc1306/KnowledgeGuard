@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
+import { PassageName } from "@/components/passage-name";
 import { toApiError, useResource } from "@/components/use-resource";
 import { Verdict } from "@/components/verdict";
 import { api, type ApiError } from "@/lib/api";
@@ -11,7 +12,8 @@ import type { AlertStatus, Overview } from "@/lib/contract";
 import { formatDate } from "@/lib/dates";
 import { canRun } from "@/lib/identity";
 import { saveFile } from "@/lib/save-file";
-import { CASE_STATUSES, daysText, OVERVIEW_SCOPE, overviewSentence, placeOf, STATUSES } from "@/lib/wording";
+import { ownersByUrgency } from "@/lib/overview";
+import { CASE_STATUSES, daysText, OVERVIEW_SCOPE, overviewSentence, STATUSES } from "@/lib/wording";
 import styles from "./overview-screen.module.css";
 
 const LABELS = ["CONFLICT", "STALE", "NEEDS_REVIEW"] as const;
@@ -47,7 +49,7 @@ function Summary({ overview }: { overview: Overview }) {
 			{overview.documents === 0 ? (
 				<Notice title="Kho chưa có tài liệu nào">
 					<p>Thêm các tài liệu đang dùng vào kho trước, rồi mới đối chiếu được.</p>
-					{canRun(identity) ? <Link href="/kho/quet">Tải tài liệu lên</Link> : null}
+					{canRun(identity) ? <Link href="/kho/quet" data-button="primary">Tải tài liệu lên</Link> : null}
 				</Notice>
 			) : null}
 			{overview.owners.length === 0 ? null : <OwnerTable owners={overview.owners} />}
@@ -67,28 +69,20 @@ function OwnerTable({ owners }: Pick<Overview, "owners">) {
 				<thead>
 					<tr>
 						<th scope="col">Người phụ trách</th>
+						<th scope="col">Quá hạn</th>
+						<th scope="col">Hạn gần nhất</th>
 						{LABELS.map((label) => (
 							<th key={label} scope="col">
 								<Verdict label={label} />
 							</th>
 						))}
-						<th scope="col">Quá hạn</th>
-						<th scope="col">Hạn gần nhất</th>
 					</tr>
 				</thead>
 				<tbody>
-					{owners.map((owner) => (
+					{ownersByUrgency(owners).map((owner) => (
 						<tr key={owner.assignee}>
 							<th scope="row">{owner.assignee}</th>
-							{LABELS.map((label) => (
-								<td key={label}>
-									<span className={styles.narrowLabel}>
-										<Verdict label={label} />{" "}
-									</span>
-									{owner.labels[label]}
-								</td>
-							))}
-							<td data-late={owner.overdue > 0}>
+							<td data-late={owner.overdue > 0} data-none={owner.overdue === 0}>
 								<span className={styles.narrowLabel}>Quá hạn </span>
 								{owner.overdue}
 							</td>
@@ -96,6 +90,14 @@ function OwnerTable({ owners }: Pick<Overview, "owners">) {
 								<span className={styles.narrowLabel}>Hạn gần nhất </span>
 								{formatDate(owner.next_due)}
 							</td>
+							{LABELS.map((label) => (
+								<td key={label} data-none={owner.labels[label] === 0}>
+									<span className={styles.narrowLabel}>
+										<Verdict label={label} />{" "}
+									</span>
+									{owner.labels[label]}
+								</td>
+							))}
 						</tr>
 					))}
 				</tbody>
@@ -135,8 +137,10 @@ function Expiring({ items }: { items: Overview["expiring"] }) {
 			<ul className={styles.statuses}>
 				{items.map((item) => (
 					<li key={item.case_id}>
-						<Link href={`/?status=exception&alert=${encodeURIComponent(item.alert_id)}`}>{placeOf(item.target)}</Link>: còn
-						giá trị đến hết ngày {formatDate(item.expires_on)}. {item.decided_by} đã đánh dấu.
+						<Link href={`/?status=exception&alert=${encodeURIComponent(item.alert_id)}`}>
+							<PassageName passage={item.target} />
+						</Link>
+						: còn giá trị đến hết ngày {formatDate(item.expires_on)}. {item.decided_by} đã đánh dấu.
 					</li>
 				))}
 			</ul>
@@ -149,9 +153,9 @@ function FollowUp({ overview }: { overview: Overview }) {
 	const rows = [
 		["Việc còn tồn", `${overview.unfinished}, trong đó ${overview.overdue} quá hạn`],
 		["Việc từng được mở lại", String(reopened)],
-		["Từ lúc mở tới lúc xử lý xong, trung vị", daysText(to_close)],
-		["Hướng dẫn sai đã được dùng tới lúc xử lý xong, trung vị", daysText(wrong)],
-		["Hướng dẫn sai vẫn đang được dùng, trung vị tới hôm nay", daysText(still_wrong)],
+		["Thường mất bao lâu để xử lý xong", daysText(to_close)],
+		["Hướng dẫn sai thường được dùng bao lâu trước khi sửa xong", daysText(wrong)],
+		["Hướng dẫn sai chưa sửa thường đã được dùng bao lâu", daysText(still_wrong)],
 	] as const;
 	return (
 		<section className={styles.section} aria-labelledby="follow-up">
@@ -165,7 +169,7 @@ function FollowUp({ overview }: { overview: Overview }) {
 				))}
 			</dl>
 			<p className={styles.soft}>
-				Hạn xử lý theo <Link href="/ngay-nghi">ngày nghỉ và ngày làm bù</Link> đã khai báo.
+				“Thường” là số trung vị: một nửa số vụ việc không vượt quá số này. Hạn xử lý theo <Link href="/ngay-nghi">ngày nghỉ và ngày làm bù</Link> đã khai báo.
 			</p>
 		</section>
 	);

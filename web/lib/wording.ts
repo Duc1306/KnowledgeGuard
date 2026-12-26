@@ -118,6 +118,11 @@ export function placeOf(passage: { doc_id: string; locator?: string }): string {
 	return passage.locator ? `${passage.doc_id}, ${passage.locator}` : passage.doc_id;
 }
 
+/** Tên như "Chính sách làm việc từ xa HR-02" đã nêu mã tài liệu. */
+export function statesCode({ title, doc_id }: { title: string; doc_id: string }): boolean {
+	return title.split(/[\s,:()]+/).includes(doc_id);
+}
+
 export function validityOf(range: { effective_from: IsoDate; effective_to: IsoDate | null }): string {
 	const from = `từ ${formatDate(range.effective_from)}`;
 	return range.effective_to === null ? from : `${from} đến hết ${formatDate(range.effective_to)}`;

@@ -1,32 +1,48 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo } from "@/lib/contract";
 import { canDecide, canOpenSource, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
+import { FILTER_FROM, filterDocuments } from "@/lib/library-filter";
 import { readingNote } from "@/lib/reading";
 import { validityOf, versionHref } from "@/lib/wording";
+import { DocumentName } from "./document-name";
+import { Foldable } from "./foldable";
 import styles from "./library-screen.module.css";
 
 export function LibraryScreen() {
 	const identity = useIdentity();
 	const documents = useResource(`documents ${identity.id}`, (signal) => api.documents(identity, signal));
 	const shown = documents.data ?? documents.last;
+	const isEmpty = shown?.length === 0;
 
 	return (
 		<div className={styles.library}>
 			<div className={styles.top}>
 				<h1>Kho tài liệu</h1>
 				{canRun(identity) ? (
-					<>
-						<Link href="/kho/quet">Tải tài liệu lên và quét</Link>
-						<Link href="/kho/ra-soat">Rà soát toàn kho</Link>
-						{!identity.demo && canOpenSource(identity) ? <Link href="/kho/thu-muc">Thư mục được theo dõi</Link> : null}
-					</>
+					<div className={styles.buttons}>
+						{isEmpty ? null : (
+							<>
+								<Link href="/kho/quet" data-button="primary">
+									Tải tài liệu lên và quét
+								</Link>
+								<Link href="/kho/ra-soat" data-button="">
+									Rà soát toàn kho
+								</Link>
+							</>
+						)}
+						{!identity.demo && canOpenSource(identity) ? (
+							<Link href="/kho/thu-muc" data-button="">
+								Thư mục được theo dõi
+							</Link>
+						) : null}
+					</div>
 				) : (
 					<p className={styles.soft}>
 						{viewOnlyNote(
@@ -42,18 +58,25 @@ export function LibraryScreen() {
 				<ErrorNotice title="Chưa mở được kho tài liệu" error={documents.error} onRetry={documents.reload} />
 			) : shown === null ? (
 				<Loading>Đang mở kho tài liệu…</Loading>
-			) : shown.length === 0 ? (
+			) : isEmpty ? (
 				<Notice title="Kho chưa có tài liệu nào">
-					<p>
-						{!canRun(identity)
-							? "Người có quyền tải lên cần thêm tài liệu trước."
-							: identity.demo
-								? "Tải tài liệu lên, hoặc nạp lại kho giả lập ở dưới để chạy thử."
-								: "Tải tài liệu đầu tiên lên để bắt đầu."}
-					</p>
+					{canRun(identity) ? (
+						<>
+							<p>
+								Thêm các tài liệu đang dùng trước, ví dụ sổ tay và câu hỏi thường gặp. Sau đó tải chính sách mới lên để
+								tìm những đoạn trái với chính sách đó.
+							</p>
+							<Link href="/kho/quet" data-button="primary">
+								Tải tài liệu đang dùng lên
+							</Link>
+							{identity.demo ? <p>Muốn chạy thử nhanh, bạn có thể nạp lại kho giả lập ở dưới.</p> : null}
+						</>
+					) : (
+						<p>Người có quyền tải lên cần thêm tài liệu trước.</p>
+					)}
 				</Notice>
 			) : (
-				<DocumentTable documents={shown} />
+				<DocumentList documents={shown} />
 			)}
 			{identity.demo && canRun(identity) ? <ResetDemo onReset={documents.reload} /> : null}
 		</div>
@@ -73,16 +96,56 @@ function Unclassified() {
 	return (
 		<Notice title={`${waiting.data.length} phiên bản đang chờ phân loại ai được xem`}>
 			<p>Chỉ HR và người phụ trách thấy nội dung. Mở từng tài liệu và chọn vai được xem.</p>
-			<ul>
-				{waiting.data.map((document) => (
-					<li key={`${document.doc_id} ${document.version}`}>
-						<Link href={versionHref(document.doc_id, document.version)}>
-							{document.doc_id} {document.version}, {document.title}
-						</Link>
-					</li>
-				))}
-			</ul>
+			<Foldable count={waiting.data.length} summary="Xem các phiên bản đang chờ">
+				<ul className={styles.waiting}>
+					{waiting.data.map((document) => (
+						<li key={`${document.doc_id} ${document.version}`}>
+							<Link href={versionHref(document.doc_id, document.version)}>
+								<DocumentName document={document} />
+							</Link>
+						</li>
+					))}
+				</ul>
+			</Foldable>
 		</Notice>
+	);
+}
+
+function DocumentList({ documents }: { documents: readonly DocumentInfo[] }) {
+	const id = useId();
+	const [query, setQuery] = useState("");
+	const isLong = documents.length >= FILTER_FROM;
+	const found = isLong ? filterDocuments(documents, query) : documents;
+	return (
+		<div className={styles.list}>
+			{!isLong ? null : (
+				<div className={styles.filter}>
+					<label htmlFor={id}>Tìm theo tên, mã hoặc người phụ trách</label>
+					<input
+						id={id}
+						type="text"
+						name="loc"
+						autoComplete="off"
+						spellCheck={false}
+						value={query}
+						onChange={(event) => setQuery(event.target.value)}
+					/>
+					<p role="status">
+						{query.trim() === "" ? null : `Thấy ${found.length} trong ${documents.length} tài liệu`}
+					</p>
+				</div>
+			)}
+			{found.length > 0 ? (
+				<DocumentTable documents={found} />
+			) : (
+				<Notice title={`Không có tài liệu nào khớp “${query.trim()}”`}>
+					<p>Thử gõ ít chữ hơn. Bạn không cần gõ dấu.</p>
+					<button type="button" onClick={() => setQuery("")}>
+						Xem lại cả kho
+					</button>
+				</Notice>
+			)}
+		</div>
 	);
 }
 
@@ -91,8 +154,8 @@ function DocumentTable({ documents }: { documents: readonly DocumentInfo[] }) {
 		<table className={styles.table} aria-label="Tài liệu trong kho">
 			<thead>
 				<tr>
-					<th scope="col">Mã</th>
 					<th scope="col">Tên tài liệu</th>
+					<th scope="col">Mã</th>
 					<th scope="col">Phiên bản</th>
 					<th scope="col">Hiệu lực</th>
 					<th scope="col">Người phụ trách</th>
@@ -116,10 +179,7 @@ function DocumentGroup({ name, documents }: { name: string; documents: readonly 
 			</tr>
 			{documents.map((document) => (
 				<tr key={document.doc_id}>
-					<th scope="row" translate="no">
-						{document.doc_id}
-					</th>
-					<td>
+					<th scope="row">
 						{document.readable ? (
 							<>
 								<Link href={versionHref(document.doc_id, document.version)}>{document.title}</Link>
@@ -135,10 +195,13 @@ function DocumentGroup({ name, documents }: { name: string; documents: readonly 
 									: `${roleSubject(identity)} không được xem tài liệu này`}
 							</span>
 						)}
+					</th>
+					<td className={styles.code} translate="no">
+						{document.doc_id}
 					</td>
-					<td className={styles.wide}>Bản {document.version}</td>
-					<td className={styles.wide}>{validityOf(document)}</td>
-					<td className={styles.wide}>
+					<td>Bản {document.version}</td>
+					<td>{validityOf(document)}</td>
+					<td>
 						{document.owner}
 						{document.department === null || document.department.name === identity.department
 							? null

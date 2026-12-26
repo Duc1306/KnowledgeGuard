@@ -2,7 +2,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.5rem 2rem;
+	gap: 0.5rem 1.5rem;
 	padding: 0.75rem var(--gutter);
 	background: var(--desk-deep);
 }
@@ -17,7 +17,7 @@
 .nav {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 0.25rem 1.5rem;
+	gap: 0.25rem 1.25rem;
 }
 
 .nav a {
@@ -34,6 +34,16 @@
 .nav a[aria-current="page"] {
 	font-weight: 650;
 	box-shadow: inset 0 -3px var(--ink);
+}
+
+.header a.upload {
+	min-height: 2.25rem;
+	margin-left: auto;
+	padding-block: 0.25rem;
+}
+
+.header .upload + * {
+	margin-left: 0;
 }
 
 .persona {
@@ -62,17 +72,25 @@
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
-	gap: 0.25rem 1rem;
+	justify-content: flex-end;
+	gap: 0 1rem;
+	max-width: 14rem;
 	margin-left: auto;
 	font-size: 0.875rem;
 }
 
 .account p {
+	width: 100%;
 	overflow-wrap: anywhere;
+	text-align: right;
+}
+
+.account button {
+	min-height: 1.75rem;
+	padding-block: 0.1rem;
 }
 
 .account p[role="alert"] {
-	width: 100%;
 	color: var(--stamp);
 }
 
@@ -94,8 +112,17 @@
 }
 
 @media (max-width: 760px) {
+	.main {
+		padding-top: 0.75rem;
+	}
+
 	.header {
 		gap: 0.25rem 1rem;
+		padding-block: 0.5rem;
+	}
+
+	.nav a {
+		padding: 0.3rem 0;
 	}
 
 	.nav {
@@ -106,7 +133,15 @@
 
 	.account {
 		width: 100%;
+		max-width: none;
+		justify-content: flex-start;
+		gap: 0.25rem 1rem;
 		margin-left: 0;
+	}
+
+	.account p:not([role]) {
+		width: auto;
+		text-align: left;
 	}
 
 	.persona {

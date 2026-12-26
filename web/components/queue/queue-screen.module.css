@@ -50,6 +50,14 @@
 	accent-color: var(--pen);
 }
 
+.saved {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.6rem 1.5rem;
+}
+
 @media (max-width: 1080px) {
 	.desk {
 		grid-template-columns: 16rem minmax(0, 1fr);
@@ -60,6 +68,11 @@
 @media (max-width: 760px) {
 	.desk {
 		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.saved a {
+		width: 100%;
+		justify-content: center;
 	}
 
 	.queue {

@@ -7,8 +7,41 @@
 .top {
 	display: flex;
 	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 0.5rem 2rem;
+	align-items: center;
+	gap: 0.75rem 2rem;
+}
+
+.list,
+.filter {
+	display: grid;
+	gap: 0.75rem;
+	min-width: 0;
+}
+
+.filter {
+	gap: 0.3rem;
+}
+
+.filter label {
+	font-size: 0.875rem;
+	font-weight: 600;
+}
+
+.filter input {
+	width: min(24rem, 100%);
+}
+
+/* Giữ chỗ một dòng để bảng không nhảy khi bắt đầu gõ. */
+.filter p {
+	min-height: 1.3125rem;
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.waiting {
+	display: grid;
+	gap: 0.35rem;
+	overflow-wrap: anywhere;
 }
 
 .table {
@@ -34,7 +67,20 @@
 }
 
 .table tbody th {
-	font-weight: 650;
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.table tbody th > a {
+	font-weight: 600;
+}
+
+.table .code {
+	color: var(--ink-soft);
+}
+
+.table .code,
+.table .code + td {
 	white-space: nowrap;
 }
 
@@ -45,6 +91,7 @@
 .table .groupName th {
 	padding-top: 1.25rem;
 	font-size: 1.125rem;
+	font-weight: 650;
 }
 
 .soft {
@@ -88,31 +135,31 @@
 	}
 
 	.table tbody tr {
-		display: block;
-		padding: 0.6rem 0;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.15rem 0.9rem;
+		padding: 0.7rem 0;
 	}
 
 	.table tbody th,
 	.table tbody td {
-		display: inline;
-		padding: 0 0.6rem 0 0;
+		padding: 0;
 	}
 
-	.table tbody td:nth-child(3)::before {
-		content: "\a";
-		white-space: pre;
+	.table tbody th {
+		width: 100%;
 	}
 
-	.table td.wide {
+	.table tbody td {
 		color: var(--ink-soft);
 		font-size: 0.875rem;
 	}
 
-	.table tbody td:last-child {
-		display: inline-block;
+	.table .groupName {
+		padding: 0.75rem 0 0.4rem;
 	}
 
-	.table .groupName {
-		padding: 1.25rem 0 0.4rem;
+	.table .groupName th {
+		padding: 0;
 	}
 }

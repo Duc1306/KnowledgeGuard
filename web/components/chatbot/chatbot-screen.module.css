@@ -17,18 +17,47 @@
 	gap: 0.5rem;
 }
 
-.head {
-	align-items: end;
+.head > :first-child {
+	align-self: start;
 }
 
 .stage {
 	display: grid;
+	align-content: start;
 	gap: 0.4rem;
 	justify-items: start;
 	padding: 0 1.25rem;
 }
 
-.stage p,
+.technical {
+	font-size: 0.875rem;
+	overflow-wrap: anywhere;
+}
+
+.technical summary {
+	color: var(--ink-soft);
+	cursor: pointer;
+}
+
+.setup {
+	display: grid;
+	gap: 0.2rem;
+	padding: 0.4rem 0 0 1rem;
+}
+
+.setup dt {
+	display: inline;
+	color: var(--ink-soft);
+}
+
+.setup dt::after {
+	content: ": ";
+}
+
+.setup dd {
+	display: inline;
+}
+
 .soft {
 	color: var(--ink-soft);
 	font-size: 0.875rem;
@@ -72,10 +101,44 @@
 	background: var(--paper);
 }
 
+/* Mỗi ô tự nói nó là lượt nào và đang ở trạng thái gì, vì tiêu đề cột đã trôi khỏi màn hình. */
 .answer h4 {
-	display: none;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 0 1rem;
 	margin: 0;
+	color: var(--ink-soft);
 	font-size: 0.875rem;
+	font-weight: 400;
+}
+
+.answer h4 b {
+	color: var(--ink);
+	font-size: 1rem;
+	font-weight: 650;
+}
+
+.answer h4 b[data-tone="right"] {
+	color: var(--compatible);
+}
+
+.answer h4 b[data-tone="old"] {
+	color: var(--stale);
+}
+
+.answer h4 b[data-tone="wrong"] {
+	color: var(--stamp);
+}
+
+.answer h4 b[data-tone="person"] {
+	color: var(--pen);
+}
+
+.problem {
+	display: grid;
+	gap: 0.3rem;
 }
 
 .text {
@@ -91,11 +154,6 @@
 
 .wrong {
 	color: var(--stamp);
-	font-weight: 650;
-}
-
-.pending {
-	color: var(--pen);
 	font-weight: 650;
 }
 
@@ -222,9 +280,5 @@
 
 	.question {
 		padding: 0;
-	}
-
-	.answer h4 {
-		display: block;
 	}
 }

@@ -77,7 +77,7 @@ function AuditForm({ today }: { today: IsoDate }) {
 				</p>
 				<div className={styles.run}>
 					<DateField label="Đối chiếu vào ngày" value={asOf} onChange={setAsOf} />
-					<button type="button" data-primary="" disabled={running} onClick={() => void run()}>
+					<button type="button" data-primary={result === null ? "" : undefined} disabled={running} onClick={() => void run()}>
 						Rà soát toàn kho
 					</button>
 					<BackgroundButton kind="audit" docId={null} asOf={asOf} disabled={running} onError={setError} />

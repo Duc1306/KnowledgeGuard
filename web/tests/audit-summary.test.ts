@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { auditSummaryOf, reasonsByPassage } from "../lib/audit-summary.ts";
+import { auditSummaryOf as sentencesOf, reasonsByPassage } from "../lib/audit-summary.ts";
 import type { Passage } from "../lib/contract.ts";
 import { fromDay } from "../lib/dates.ts";
+
+const auditSummaryOf = (...input: Parameters<typeof sentencesOf>) => sentencesOf(...input).join(" ");
 
 const audit = (pairs: number, related_pairs: number, unread = 0) => ({
 	as_of: fromDay(20_822),

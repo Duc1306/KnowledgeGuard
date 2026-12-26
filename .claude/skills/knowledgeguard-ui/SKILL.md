@@ -33,6 +33,8 @@ Người dùng là chuyên viên HR và chủ tài liệu. Họ làm một việ
 
 Phía trên hai đoạn văn có một thước thời gian. Mỗi nguồn là một đoạn thẳng từ ngày bắt đầu đến ngày hết hiệu lực. Người dùng kéo con chạy, bấm phím mũi tên hoặc nhập ngày để đổi ngày đối chiếu, và kết luận đổi theo. Đây là chỗ duy nhất được phép nổi bật. Phần còn lại giữ yên tĩnh.
 
+Thước cao khoảng 8rem trên màn hình rộng. Lời nhắc cách kéo nằm cùng hàng với con chạy, ở nửa không có con chạy, không chiếm dòng riêng.
+
 ## Bố cục
 
 ```
@@ -48,6 +50,28 @@ Phía trên hai đoạn văn có một thước thời gian. Mỗi nguồn là m
 ```
 
 Căn trái. Màn hình hẹp xếp hai đoạn chồng lên nhau, đoạn chuẩn ở trên.
+
+### Tên trước, mã sau
+
+- Tên tài liệu đứng trước, mã và vị trí đứng sau bằng chữ nhạt. Dùng `<PassageName>`. Tiêu đề trang nêu đoạn cần xem lại, dòng thứ hai là "so với" nguồn.
+- Dòng trong hàng chờ có tên, rồi mã và nhãn, rồi người đang giữ việc. Trạng thái chỉ hiện khi bộ lọc gộp nhiều trạng thái. Nguồn chỉ hiện khi hai dòng nói về cùng một đoạn.
+- Kết luận dùng con dấu `<Verdict stamp>`, mỗi màn hình một lần, theo thứ tự dấu, ngày, lý do. Các nhãn khác không có khung.
+
+### Nút chính và báo cáo
+
+- Mỗi màn hình có nhiều nhất một nút chính. Khi đã có kết quả, nút chính là việc tiếp theo, và nút vừa bấm thành nút phụ.
+- Câu đầu của báo cáo là kết luận, và phải nói ngay nếu còn phần chưa kiểm tra. Sau đó là phạm vi, việc cần làm, phần chưa kiểm tra, rồi phần còn lại được gấp.
+- Chỉ gấp danh sách dài sau một dòng ghi rõ có bao nhiêu mục và là mục gì.
+- Tên biến cấu hình và thông số thô nằm trong mục "Chi tiết kỹ thuật", không bị xóa.
+
+### Thanh quyết định
+
+- Thanh là tờ giấy có một đường mực phía trên, bám đáy cột đọc. Ở 1440 x 900, người dùng thấy các nút mà không phải cuộn.
+- Thanh luôn trả lời câu "bây giờ làm gì": quyết định, quay về ngày của cảnh báo, hoặc mở việc tiếp theo.
+- Chỉ bám đáy khi gọn. Khi bị khóa duyệt, khi mở điều kiện ngoại lệ, khi mở ghi chú trên màn hình hẹp hoặc khi màn hình thấp hơn 34rem, thanh nằm yên trong dòng chảy để không che bằng chứng.
+- Nơi nào có thanh bám đáy thì đặt `scroll-padding-bottom`, để phần tử đang có tiêu điểm không bị che.
+- Màn hình hẹp: nút chính chiếm cả hàng, các nút khác đứng cạnh nhau, ghi chú nằm sau một nút mở. Ghi chú viết dở thì mở sẵn.
+- Sau khi quyết định, lời báo ở lại trong thanh: đã lưu gì, còn bao nhiêu việc, nút mở việc tiếp theo. Không dùng thông báo tự tắt và không tự chuyển trang.
 
 ## Không làm
 

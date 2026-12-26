@@ -24,8 +24,16 @@
 	max-width: 44rem;
 }
 
-.facts strong[data-status="failed"] {
+.status {
+	font-weight: 650;
+}
+
+.status[data-status="failed"] {
 	color: var(--stamp);
+}
+
+.status[data-status="paused"] {
+	color: var(--pen);
 }
 
 .facts progress {
@@ -53,7 +61,7 @@
 	display: flex;
 	flex-wrap: wrap;
 	gap: 0.5rem;
-	padding-top: 0.25rem;
+	padding: 0.25rem 0;
 }
 
 .result,

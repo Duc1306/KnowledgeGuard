@@ -18,25 +18,28 @@ export function hasNothingToCompare({
 }
 
 /**
- * Câu tóm tắt chỉ kết luận trong số cặp đã đối chiếu. `open` là số cảnh báo cần xem lại, `exceptions` là số ngoại lệ
- * đã duyệt.
+ * Các câu tóm tắt chỉ kết luận trong số cặp đã đối chiếu. Câu đầu là kết luận, nên lượt quét còn thiếu phần nào thì câu
+ * đầu phải nói ra. `open` là số cảnh báo cần xem lại, `exceptions` là số ngoại lệ đã duyệt.
  */
-export function summaryOf(scan: Scan, open: number, exceptions = 0): string {
+export function summaryOf(scan: Scan, open: number, exceptions = 0): string[] {
 	const { upcoming = [] } = scan;
 	const date = formatDate(scan.as_of);
 	const gaps = gapsOf(scan);
+	const hasFindings = open + upcoming.length > 0;
+	const gap = `Còn ${gaps.join(" và ")}${open > 0 ? "" : ", nên chưa thể kết luận"}.`;
 	const sentences: string[] = [];
 	if (open > 0) sentences.push(`Vào ngày ${date}, có ${open} đoạn cần xem lại.`);
 	else if (upcoming.length > 0) sentences.push(upcomingSentence(upcoming));
-	sentences.push(reachSentence(scan, open + upcoming.length > 0, gaps.length > 0));
+	else if (gaps.length > 0) sentences.push(gap);
+	sentences.push(reachSentence(scan, hasFindings, gaps.length > 0));
 	if (exceptions > 0)
 		sentences.push(`Không tính ${exceptions} ngoại lệ đã duyệt. Ngoại lệ chỉ được xét cho ngày đối chiếu này.`);
 	const skipped = scan.unchecked.filter(({ passage }) => passage.doc_id === scan.doc_id).length;
 	if (skipped > 0 && scan.compared_pairs !== 0)
 		sentences.push(`${skipped} điều khoản của ${scan.doc_id} không nằm trong lượt quét này, lý do ở dưới.`);
-	if (gaps.length > 0) sentences.push(`Còn ${gaps.join(" và ")}${open > 0 ? "" : ", nên chưa thể kết luận"}.`);
+	if (gaps.length > 0 && hasFindings) sentences.push(gap);
 	if (open === 0) sentences.push(`Ngày đối chiếu là ${date}.`);
-	return sentences.filter((sentence) => sentence !== "").join(" ");
+	return sentences.filter((sentence) => sentence !== "");
 }
 
 /** Đã đối chiếu tới đâu. Chỉ nói chưa thấy điểm trái khi có cặp đã xét, không còn cặp thiếu và không còn phần bỏ sót. */

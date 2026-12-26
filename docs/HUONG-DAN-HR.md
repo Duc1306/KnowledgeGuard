@@ -15,7 +15,7 @@ Khi được hỏi có dùng LLM không, chọn không nếu công ty chưa cho 
 
 ## Đưa tài liệu vào kho
 
-1. Mở **Kho tài liệu**, rồi chọn **Tải tài liệu lên và quét**.
+1. Bấm **Tải tài liệu lên** ở đầu trang.
 2. Chọn một hoặc nhiều file Word, PDF có chữ hoặc Markdown. Công cụ không đọc được ảnh chụp và bản scan.
 3. Điền thông tin của file:
 
@@ -36,6 +36,7 @@ Khi được hỏi có dùng LLM không, chọn không nếu công ty chưa cho 
 2. Chọn ngày cần kiểm tra. Nếu chính sách chưa có hiệu lực, chọn một ngày sau khi nó có hiệu lực.
 3. Bấm nút quét kho.
 4. Đọc phần chưa kiểm tra được, nếu có. Bạn cần tự đọc các đoạn đó.
+5. Bấm **Mở đoạn đầu tiên cần xem lại** để bắt đầu xử lý.
 
 ## Khi muốn kiểm tra tài liệu đang có
 
@@ -46,7 +47,7 @@ Nếu cảnh báo ghi chưa ai xác nhận nguồn chuẩn, mở tài liệu có
 
 ## Xử lý cảnh báo
 
-Mở **Hàng chờ** và chọn một cảnh báo. Đọc hai đoạn đặt cạnh nhau trước khi quyết định.
+Mở **Hàng chờ** và chọn một cảnh báo. Đọc hai đoạn đặt cạnh nhau trước khi quyết định. Các nút quyết định nằm ở cuối màn hình. Quyết định xong, bấm **Mở việc tiếp theo** để làm tiếp.
 
 | Nhãn | Nghĩa |
 |---|---|

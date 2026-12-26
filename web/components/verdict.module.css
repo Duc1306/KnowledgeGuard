@@ -2,6 +2,14 @@
 	font-weight: 650;
 }
 
+.stamp {
+	display: inline-block;
+	padding: 0.1em 0.5em;
+	border: 2px solid currentColor;
+	border-radius: 3px;
+	font-weight: 700;
+}
+
 .CONFLICT {
 	color: var(--stamp);
 }

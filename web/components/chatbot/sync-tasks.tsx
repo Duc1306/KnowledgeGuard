@@ -21,6 +21,11 @@ export function SyncTasks({ tasks, onWaived }: SyncTasksProps) {
 				<p>Không còn việc nào đang mở.</p>
 			) : (
 				<>
+					<p>
+						Nhờ đội chatbot cập nhật dữ liệu tìm kiếm (chỉ mục), rồi chạy lại bộ câu hỏi với ngày hỏi từ{" "}
+						{formatDate(latestDay(open))} trở đi. Việc đóng khi mọi câu dưới đây đều được hỏi lại, dẫn đúng nguồn và có
+						người xác nhận câu trả lời đúng.
+					</p>
 					<ul className={styles.taskList}>
 						{open.map((task) => (
 							<li key={task.id}>
@@ -43,11 +48,7 @@ export function SyncTasks({ tasks, onWaived }: SyncTasksProps) {
 							</li>
 						))}
 					</ul>
-					<p className={styles.soft}>
-						Nhờ đội chatbot cập nhật chỉ mục rồi chạy lại bộ câu hỏi, với ngày hỏi từ{" "}
-						{formatDate(latestDay(open))} trở đi. Việc đóng khi mọi câu trên đều được hỏi lại, dẫn đúng nguồn và có
-						người xác nhận câu trả lời đúng. Cảnh báo tài liệu không bị mở lại.
-					</p>
+					<p className={styles.soft}>Cảnh báo tài liệu không bị mở lại.</p>
 				</>
 			)}
 			{closed.length === 0 ? null : (
@@ -114,7 +115,10 @@ function WaiverForm({ taskId, question, onWaived }: MissingProps) {
 			await api.waiveQuestion(identity, taskId, question.key, note, question.closes_task);
 			onWaived();
 		} catch (cause) {
-			setError(`Chưa bỏ được câu này. ${toApiError(cause).message}`);
+			const { code, message } = toApiError(cause);
+			setError(`Chưa bỏ được câu này. ${message}`);
+			// Người khác vừa bỏ câu còn lại, nên câu này thành câu cuối. Đọc lại để hiện lời cảnh báo và nút đóng việc.
+			if (code === "acknowledgement_required") onWaived();
 		} finally {
 			setBusy(false);
 		}
@@ -123,7 +127,9 @@ function WaiverForm({ taskId, question, onWaived }: MissingProps) {
 	return (
 		<form className={styles.waiver} onSubmit={(event) => void save(event)} noValidate>
 			{question.closes_task ? (
-				<p>Đây là câu cuối cùng. Bỏ câu này sẽ đóng việc dù chưa có câu nào được xác nhận đúng.</p>
+				<p>
+					<strong>Đây là câu cuối cùng.</strong> Bỏ câu này sẽ đóng việc dù chưa có câu nào được xác nhận đúng.
+				</p>
 			) : (
 				<p className={styles.soft}>Bỏ câu này không có nghĩa là chatbot đã trả lời đúng.</p>
 			)}

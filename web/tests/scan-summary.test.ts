@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MissingPairs } from "../lib/contract.ts";
 import { fromDay, type IsoDate } from "../lib/dates.ts";
-import { missingNotes, summaryOf } from "../lib/scan-summary.ts";
+import { missingNotes, summaryOf as sentencesOf } from "../lib/scan-summary.ts";
+
+const summaryOf = (...input: Parameters<typeof sentencesOf>) => sentencesOf(...input).join(" ");
 
 const NONE: MissingPairs = { failed: 0, blocked: 0, unreached: 0 };
 const shown = { passage: { doc_id: "POL", quote: "Nguyên văn." } };
@@ -81,6 +83,11 @@ test("phần người xem không được đọc mà chưa kiểm tra cũng ch�
 	assert.doesNotMatch(summary, ALL_CLEAR);
 	const ownClause = { passage: { doc_id: "POL", quote: null } };
 	assert.match(summaryOf({ ...scan(3), unchecked: [ownClause] }, 0), ALL_CLEAR);
+});
+
+test("còn phần chưa đọc hoặc chưa kiểm tra thì câu đầu đã nói chưa thể kết luận", () => {
+	for (const gap of [{ unread: list(1, null) }, { unchecked: [concealed] }])
+		assert.match(sentencesOf({ ...scan(3), ...gap }, 0)[0] ?? "", /^Còn .*nên chưa thể kết luận\.$/);
 });
 
 test("chỉ có thay đổi tương lai thì nêu ngày áp dụng", () => {

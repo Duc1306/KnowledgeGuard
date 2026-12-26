@@ -33,6 +33,13 @@ Viết sáng thứ Bảy 26/12/2026. Hạn buổi thử là thứ Tư 30/12/2026
 | Đóng việc chatbot chặt hơn | Việc chỉ đóng khi mọi câu từng lỗi được hỏi lại và xác nhận. Màn hình ghi còn thiếu câu nào và vì sao |
 | Không trộn kết quả của hai mô hình | Đổi mô hình giữa chừng thì tác vụ dừng, có nút **Tạo lượt mới** |
 
+**Giao diện** cũng được chỉnh trong ngày 26/12, giữ nguyên màu và phông chữ:
+
+- Nút quyết định luôn nằm trong tầm mắt. Quyết định xong có nút mở việc tiếp theo.
+- Tên tài liệu đứng trước mã. Nút **Tải tài liệu lên** có ở đầu trang.
+- Kết quả quét nêu kết luận trước, rồi việc cần làm. Trang chatbot ghi trạng thái từng câu, phần kỹ thuật được gấp lại.
+- Kho tài liệu có ô tìm, gõ không dấu cũng được.
+
 ### Đã làm nhưng đang tắt
 
 Những phần này mới được thử với dịch vụ giả. Cần thử thật trước khi tin dùng.

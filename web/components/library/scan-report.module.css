@@ -8,8 +8,22 @@
 	gap: 0.6rem;
 }
 
+.summary {
+	display: grid;
+	gap: 0.6rem;
+	max-width: 48rem;
+}
+
 .lead {
-	font-size: 1.0625rem;
+	font-size: 1.125rem;
+	font-weight: 600;
+}
+
+.actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.6rem;
+	padding-top: 0.25rem;
 }
 
 .missing {
@@ -29,10 +43,23 @@
 
 .alerts li {
 	display: grid;
-	grid-template-columns: 9rem 12rem minmax(0, 1fr);
+	grid-template-columns: 8.5rem minmax(0, 1fr);
 	gap: 0 1rem;
-	padding: 0.5rem 0;
+	padding: 0.65rem 0;
 	border-top: 1px solid var(--desk-deep);
+	overflow-wrap: anywhere;
+}
+
+.alerts a {
+	font-weight: 600;
+}
+
+.places {
+	display: inline-block;
+	width: 100%;
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	font-weight: 400;
 }
 
 .report summary {
@@ -64,11 +91,7 @@
 
 @media (max-width: 760px) {
 	.alerts li {
-		grid-template-columns: auto minmax(0, 1fr);
-	}
-
-	.alerts li > :last-child {
-		grid-column: 1 / -1;
+		grid-template-columns: minmax(0, 1fr);
 	}
 
 	.kept li {

@@ -3,19 +3,22 @@ import { useEffect, useRef } from "react";
 import { Verdict } from "@/components/verdict";
 import type { CaseItem } from "@/lib/contract";
 import { formatDate, type IsoDate } from "@/lib/dates";
+import { inQueueOrder } from "@/lib/queue";
 import { CASE_STATUSES, placeOf } from "@/lib/wording";
 import styles from "./queue-list.module.css";
 
 type QueueListProps = {
 	cases: readonly CaseItem[];
 	selectedId: string | null;
+	/** Bộ lọc đang gộp nhiều trạng thái, nên mỗi dòng phải tự nêu. */
+	showStatus: boolean;
 	hrefOf: (item: CaseItem) => string;
 };
 
 type Group = { title: string; overdue: boolean; cases: CaseItem[] };
 
 /** Mỗi vấn đề một dòng, dù nhiều lượt quét cùng thấy nó. */
-export function QueueList({ cases, selectedId, hrefOf }: QueueListProps) {
+export function QueueList({ cases, selectedId, showStatus, hrefOf }: QueueListProps) {
 	const repeated = repeatedPlaces(cases);
 	const selected = useRef<HTMLAnchorElement>(null);
 	useEffect(() => {
@@ -42,17 +45,22 @@ export function QueueList({ cases, selectedId, hrefOf }: QueueListProps) {
 									className={styles.item}
 									aria-current={item.case_id === selectedId ? "true" : undefined}
 								>
+									{item.target.quote === null ? null : <span className={styles.title}>{item.target.title}</span>}
 									<span className={styles.place} translate="no">
 										{placeOf(item.target)}
 									</span>
 									{/* Việc sắp tới chưa trái gì, nên không mang nhãn như cảnh báo. */}
 									{item.status === "upcoming" ? null : <Verdict label={item.label} />}
-									{item.target.quote === null ? null : <span className={styles.detail}>{item.target.title}</span>}
 									{repeated.has(placeOf(item.target)) || item.status === "upcoming" ? (
 										<span className={styles.detail}>So với {placeOf(item.source)}</span>
 									) : null}
 									<span className={styles.detail}>
-										{item.hidden ? "Bị ẩn với vai này" : CASE_STATUSES[item.status]}, giao cho {item.assignee}
+										{item.hidden
+											? "Bị ẩn với vai này, giao cho"
+											: showStatus
+												? `${CASE_STATUSES[item.status]}, giao cho`
+												: "Giao cho"}{" "}
+										{item.assignee}
 									</span>
 									{item.task.attention === null ? null : (
 										<span className={styles.detail}>Chưa có người nhận, cần giao lại</span>
@@ -78,12 +86,9 @@ function repeatedPlaces(cases: readonly CaseItem[]): Set<string> {
 	return new Set(places.filter((place, index) => places.indexOf(place) !== index));
 }
 
-/** Quá hạn đứng trước, việc đã khép và việc sắp tới đứng sau. Trong mỗi phần, API đã xếp theo hạn. */
 function groupByDeadline(cases: readonly CaseItem[]): Group[] {
 	const groups: Group[] = [];
-	const late = cases.filter((item) => item.overdue);
-	const rest = cases.filter((item) => !item.overdue);
-	for (const item of [...late, ...rest]) {
+	for (const item of inQueueOrder(cases)) {
 		const title = groupTitle(item);
 		const last = groups.at(-1);
 		if (last?.title === title) last.cases.push(item);

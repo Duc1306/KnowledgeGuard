@@ -11,7 +11,7 @@ import { formatTime } from "@/lib/dates";
 import { costOf, JOB_STATUSES, newRunHint, progressOf, replacedNote, stopNote } from "@/lib/jobs";
 import styles from "./jobs.module.css";
 
-/** Trạng thái, tiến độ, chi phí và các nút điều khiển của một tác vụ. */
+/** Trạng thái, tiến độ, lý do dừng rồi tới nút xử lý. Người tạo và chi phí đứng cuối. */
 export function JobFacts({ job, onChanged }: { job: Job; onChanged: () => void }) {
 	const identity = useIdentity();
 	const router = useRouter();
@@ -37,9 +37,10 @@ export function JobFacts({ job, onChanged }: { job: Job; onChanged: () => void }
 	const total = job.judged + job.failed + (job.remaining ?? 0);
 	return (
 		<div className={styles.facts}>
-			<p>
-				<strong data-status={job.status}>{JOB_STATUSES[job.status]}.</strong> {progressOf(job)}
+			<p className={styles.status} data-status={job.status}>
+				{JOB_STATUSES[job.status]}
 			</p>
+			<p>{progressOf(job)}</p>
 			{job.status === "running" && job.remaining !== null && total > 0 ? (
 				<progress max={total} value={total - job.remaining} aria-label="Phần đã xét" />
 			) : null}
@@ -50,10 +51,6 @@ export function JobFacts({ job, onChanged }: { job: Job; onChanged: () => void }
 					{replaced} {job.replaced_by === null ? null : <Link href={hrefOf(job.replaced_by)}>Mở lượt mới</Link>}
 				</p>
 			)}
-			<p className={styles.soft}>
-				{job.requested_by} tạo lúc {formatTime(job.created_at)}
-				{job.finished_at === null ? "." : `, dừng lúc ${formatTime(job.finished_at)}.`} {cost}
-			</p>
 			{job.can_cancel || job.can_resume || job.can_replace ? (
 				<div className={styles.buttons}>
 					{job.can_replace ? (
@@ -90,6 +87,10 @@ export function JobFacts({ job, onChanged }: { job: Job; onChanged: () => void }
 					{problem}
 				</p>
 			)}
+			<p className={styles.soft}>
+				{job.requested_by} tạo lúc {formatTime(job.created_at)}
+				{job.finished_at === null ? "." : `, dừng lúc ${formatTime(job.finished_at)}.`} {cost}
+			</p>
 		</div>
 	);
 }

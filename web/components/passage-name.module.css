@@ -1,0 +1,14 @@
+.place {
+	/* Vị trí ngắn không bị ngắt giữa chừng, vị trí dài vẫn xuống dòng được. */
+	display: inline-block;
+	max-width: 100%;
+	color: var(--ink-soft);
+	font-weight: 400;
+	overflow-wrap: anywhere;
+}
+
+.gap {
+	/* Cỡ chữ là 0 nên không dùng được em. */
+	margin-right: 0.4rem;
+	font-size: 0;
+}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { canFollowJobs, canManageAccounts, IDENTITIES, ROLE_NAMES, roleName, type Identity } from "@/lib/identity";
+import { canFollowJobs, canManageAccounts, canRun, IDENTITIES, ROLE_NAMES, roleName, type Identity } from "@/lib/identity";
 import { LOGIN_PATH, openFresh } from "@/lib/return-path";
 import { PasswordScreen } from "./account/password-screen";
 import { IdentityProvider, selectIdentity, useAccess } from "./identity-context";
@@ -19,6 +19,9 @@ const PAGES = [
 	{ href: "/kho", name: "Kho tài liệu" },
 	{ href: "/chatbot", name: "Kiểm tra chatbot" },
 ];
+const UPLOAD = "/kho/quet";
+/** Hai trang này đã có nút tải lên của riêng mình. */
+const HAS_UPLOAD = ["/kho", UPLOAD];
 const JOBS = { href: "/tac-vu", name: "Tác vụ nền" };
 
 export function Shell({ children }: { children: ReactNode }) {
@@ -47,6 +50,11 @@ export function Shell({ children }: { children: ReactNode }) {
 							})}
 							{identity.demo || identity.mustChangePassword ? null : <NoticesLink />}
 						</nav>
+						{canRun(identity) && !identity.mustChangePassword && !HAS_UPLOAD.includes(pathname) ? (
+							<Link href={UPLOAD} data-button="" className={styles.upload}>
+								Tải tài liệu lên
+							</Link>
+						) : null}
 						{identity.demo ? <PersonaPicker identity={identity} /> : <SignedIn identity={identity} />}
 					</>
 				)}
