@@ -12,7 +12,15 @@ from knowledgeguard.audit import AuditResult, SkippedDocument
 from knowledgeguard.coverage import Unread
 from knowledgeguard.jobs import JobKind
 from knowledgeguard.models import Alert, Chunk, DocVersion
-from knowledgeguard.pipeline import Finding, RescanResult, ScanError, ScanResult, Unchecked
+from knowledgeguard.pipeline import (
+    CheckedPair,
+    Finding,
+    PairOutcome,
+    RescanResult,
+    ScanError,
+    ScanResult,
+    Unchecked,
+)
 from knowledgeguard.store import Store
 
 Result = ScanResult | AuditResult | RescanResult
@@ -37,6 +45,10 @@ def dump(result: Result) -> str:
     if isinstance(result, ScanResult):
         data |= {name: getattr(result, name) for name in _SCAN}
         data["upcoming"] = _dump_findings(result.upcoming)
+        if result.pairs is not None:
+            data["pairs"] = [
+                [pair.source.chunk_id, pair.target.chunk_id, pair.outcome] for pair in result.pairs
+            ]
     if isinstance(result, AuditResult):
         data |= {name: getattr(result, name) for name in (*_AUDIT, "out_of_budget")}
         data["skipped"] = [[*_ref(item.doc), item.reason] for item in result.skipped]
@@ -77,7 +89,8 @@ def load(kind: JobKind, text: str, store: Store) -> Result:
     }
     if kind is JobKind.SCAN:
         upcoming = _load_findings(store, data["upcoming"])
-        return ScanResult(**{name: data[name] for name in _SCAN}, **shared, upcoming=upcoming)
+        pairs = _load_pairs(store, data["pairs"]) if "pairs" in data else None
+        return ScanResult(**{name: data[name] for name in _SCAN}, **shared, upcoming=upcoming, pairs=pairs)
     return AuditResult(
         **{name: data[name] for name in (*_AUDIT, "out_of_budget")},
         **shared,
@@ -95,22 +108,37 @@ def _ids(alerts: Iterable[Alert]) -> list[str]:
     return [alert.alert_id for alert in alerts]
 
 
+def _load_pairs(store: Store, rows: Iterable[list[str]]) -> tuple[CheckedPair, ...]:
+    return tuple(
+        CheckedPair(_chunk(store, source), _chunk(store, target), PairOutcome(outcome))
+        for source, target, outcome in rows
+    )
+
+
 def _dump_findings(findings: Iterable[Finding]) -> list[list[Any]]:
     return [
-        [item.source.chunk_id, item.target.chunk_id, item.reason, [_ref(doc) for doc in item.cited]]
+        [
+            item.source.chunk_id,
+            item.target.chunk_id,
+            item.reason,
+            [_ref(doc) for doc in item.cited],
+            item.applies_from.isoformat() if item.applies_from else None,
+        ]
         for item in findings
     ]
 
 
 def _load_findings(store: Store, rows: Iterable[list[Any]]) -> tuple[Finding, ...]:
+    """Kết quả lưu từ trước chưa có ngày bắt đầu áp dụng ở cuối mỗi dòng."""
     return tuple(
         Finding(
             _chunk(store, source),
             _chunk(store, target),
             reason,
             tuple(_version(store, *ref) for ref in cited),
+            date.fromisoformat(starts[0]) if starts and starts[0] else None,
         )
-        for source, target, reason, cited in rows
+        for source, target, reason, cited, *starts in rows
     )
 
 

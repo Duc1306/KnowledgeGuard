@@ -462,11 +462,25 @@ export const evaluation = object({
 });
 export type Evaluation = Decoded<typeof evaluation>;
 
-const keptPair = object({ source: passage, target: passage, reason: string });
+const pairFields = { source: passage, target: passage, reason: string };
+const keptPair = object(pairFields);
+/** `applies_from` là ngày đoạn bắt đầu trái. `null` khi cặp bị ẩn hoặc kết quả được lưu từ trước. */
+const upcomingPair = object({ ...pairFields, applies_from: nullable(isoDate) });
 
 /** Điều khoản không được quét, hoặc đoạn liên quan chưa được đối chiếu. */
 const uncheckedPassage = object({ passage, reason: string });
 export type UncheckedPassage = Decoded<typeof uncheckedPassage>;
+
+/** Cặp đoạn tìm thấy mà chưa có kết luận hợp lệ, chia theo lý do. */
+const missingPairs = object({
+	/** Bộ đối chiếu lỗi hoặc trả kết luận không hợp lệ. */
+	failed: number,
+	/** Không được gửi ra ngoài. */
+	blocked: number,
+	/** Hết ngân sách, vượt số đoạn tối đa hoặc tác vụ đang tạm dừng. */
+	unreached: number,
+});
+export type MissingPairs = Decoded<typeof missingPairs>;
 
 export const scanResult = object({
 	doc_id: string,
@@ -474,9 +488,12 @@ export const scanResult = object({
 	judge: string,
 	duration_ms: number,
 	cost_usd: nullable(number),
+	/** Số cặp đoạn có kết luận hợp lệ, mỗi cặp tính một lần. `null` khi kết quả được lưu từ trước lúc có số này. */
+	compared_pairs: nullable(number),
+	missing_pairs: nullable(missingPairs),
 	alerts,
 	compatible: array(keptPair),
-	upcoming: array(keptPair),
+	upcoming: array(upcomingPair),
 	unchecked: array(uncheckedPassage),
 	unread: array(unreadDocument),
 });

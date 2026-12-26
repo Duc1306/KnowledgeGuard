@@ -7,6 +7,7 @@ import time
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
+from enum import StrEnum
 from functools import cache, cached_property
 from uuid import uuid4
 
@@ -73,6 +74,31 @@ class ScanError(Exception):
     """Không thể quét với tài liệu hoặc ngày đã chọn."""
 
 
+class NotReached(OutboundBlocked):
+    """Cặp chưa được xét. Luồng quét ghi nó là chưa kiểm tra, giống như cặp không được gửi ra ngoài."""
+
+
+class PairOutcome(StrEnum):
+    """Việc đối chiếu một cặp đoạn đã tới đâu.
+
+    Xếp từ nhẹ tới nặng, vì cặp được xét ở nhiều ngày lấy mức nặng nhất.
+    """
+
+    COMPARED = "compared"
+    UNREACHED = "unreached"  # hết ngân sách, vượt `MAX_CANDIDATES` hoặc tác vụ đang tạm dừng
+    BLOCKED = "blocked"  # không được gửi ra ngoài
+    FAILED = "failed"  # bộ đối chiếu lỗi hoặc trả kết luận không hợp lệ
+
+
+@dataclass(frozen=True)
+class CheckedPair:
+    """Một điều khoản đang được quét và một đoạn liên quan ở tài liệu khác. Mỗi cặp chỉ có một dòng."""
+
+    source: Chunk
+    target: Chunk
+    outcome: PairOutcome
+
+
 @dataclass(frozen=True)
 class Rule:
     """Một điều khoản ở bản mới và bản bị thay thế."""
@@ -120,6 +146,8 @@ class Assessment:
     error: Exception | None = field(default=None, compare=False)
     read_docs: tuple[DocVersion, ...] = ()  # tài liệu khác mà bộ đối chiếu đã đọc thêm
     clause: Chunk | None = None  # điều khoản đang được quét, khác `source` khi nó chưa có hiệu lực
+    # None khi một bên không áp dụng vào ngày này, nên hai đoạn chưa được so.
+    outcome: PairOutcome | None = None
 
     @property
     def is_alert(self) -> bool:
@@ -139,6 +167,7 @@ class Finding:
     target: Chunk
     reason: str
     cited: tuple[DocVersion, ...] = ()
+    applies_from: date | None = None  # chỉ có ở việc cần chuẩn bị: ngày đoạn này bắt đầu trái
 
 
 @dataclass(frozen=True)
@@ -163,6 +192,7 @@ class ScanResult:
     unchecked: tuple[Unchecked, ...]
     assessments: tuple[Assessment, ...] = ()  # mọi cặp đã xét, kể cả cặp lỗi
     unread: tuple[Unread, ...] = ()  # tài liệu có phần chưa đọc được, nên chưa được đối chiếu hết
+    pairs: tuple[CheckedPair, ...] | None = None  # None khi kết quả được lưu từ trước lúc có trường này
 
 
 @dataclass(frozen=True)
@@ -185,6 +215,7 @@ class Run:
     failures: list[str] = field(default_factory=list)
     unchecked: list[Unchecked] = field(default_factory=list)
     judged: dict[tuple[Chunk, Chunk, date], Assessment] = field(default_factory=dict)
+    pairs: dict[tuple[Chunk, Chunk], CheckedPair] = field(default_factory=dict)
     key: str = field(default_factory=lambda: uuid4().hex)  # nối các lần quan sát với lượt chạy này
 
     @property
@@ -258,7 +289,13 @@ def scan(
         ),
         upcoming=tuple(
             dict.fromkeys(
-                Finding(item.source, item.target, item.reason, (item.policy, *item.read_docs))
+                Finding(
+                    item.source,
+                    item.target,
+                    item.reason,
+                    (item.policy, *item.read_docs),
+                    item.later.as_of if item.later else None,
+                )
                 for a in assessments
                 if not a.is_alert
                 for item in a.upcoming
@@ -267,6 +304,7 @@ def scan(
         unchecked=tuple(dict.fromkeys(run.unchecked)),
         assessments=tuple(assessments),
         unread=unread(store, [*_versions_to_scan(store, doc_id, as_of), *_corpus(store, as_of)]),
+        pairs=tuple(run.pairs.values()),
     )
 
 
@@ -465,6 +503,7 @@ class Assessor:
         self.in_force = store.versions_in_force(as_of)
         self._later: dict[date, Assessor] = {}
         self._inactive = {doc.doc_id for doc in store.list_documents()} - self.in_force.keys()
+        self._replaced = cache(store.predecessors)
 
     @cached_property
     def _known_alerts(self) -> list[Alert]:
@@ -507,6 +546,7 @@ class Assessor:
             if chunk in relevant:
                 reason = f"Chưa đối chiếu với {name} vì {why} trong lượt quét này."
                 self._run.unchecked.append(Unchecked(chunk, reason, rule.anchor))
+                self._count(rule, chunk, PairOutcome.UNREACHED)
         nearest = retriever.search(query, TOP_K, frozenset(own))
         for candidate in nearest:
             if candidate.chunk.doc_id in self._inactive:
@@ -536,11 +576,29 @@ class Assessor:
             self._run.failures.append(f"{clause.chunk_id} và {target.chunk_id}: {error}")
             reason = f"Chưa đối chiếu với {clause.locator} của {clause.doc_id} vì {error}."
             self._run.unchecked.append(Unchecked(target, reason, clause))
+            is_blocked = not isinstance(error, NotReached)
+            self._count(rule, target, PairOutcome.BLOCKED if is_blocked else PairOutcome.UNREACHED)
             return []
+
+    def _count(self, rule: Rule, target: Chunk, outcome: PairOutcome | None) -> None:
+        """Ghi việc đã làm với một cặp. Cặp được xét ở nhiều ngày vẫn là một cặp.
+
+        Bản đang áp dụng và mọi bản sắp tới của cùng điều khoản chỉ thành một cặp với mỗi đoạn, vì khi đoạn
+        đã trái với bản đang áp dụng thì bản sắp tới không được xét nữa.
+        Không tính đoạn thuộc chính sách này hoặc tài liệu mà nó thay thế, vì đó không phải nơi khác cần sửa.
+        """
+        policy = rule.new_doc.doc_id
+        if outcome is None or target.doc_id == policy or target.doc_id in self._replaced(policy):
+            return
+        clause = self._lineage.first_stated(rule.anchor, across_changes=True)
+        known = self._run.pairs.get((clause, target), CheckedPair(rule.anchor, target, outcome))
+        worst = max(known.outcome, outcome, key=list(PairOutcome).index)
+        self._run.pairs[clause, target] = replace(known, outcome=worst)
 
     def assess(self, rule: Rule, target: Chunk) -> Assessment:
         target_doc = self._document(target)
         now = self._assess_now(rule, target, target_doc)
+        self._count(rule, target, now.outcome)
         if now.is_alert:
             return now
         return replace(now, upcoming=self._look_ahead(rule, target, target_doc), clause=rule.anchor)
@@ -556,7 +614,8 @@ class Assessor:
         standard = source_doc if rule.new or not started else rule.new_doc
         for doc in (target_doc, standard):
             if not self.applies(doc):
-                return self._conclude(pair, Verdict(Label.COMPATIBLE, self.why_not_in_force(doc)))
+                skipped = self._conclude(pair, Verdict(Label.COMPATIBLE, self.why_not_in_force(doc)))
+                return replace(skipped, outcome=None)
         if started and rule.new is None:
             return replace(self._conclude(pair, _removed_verdict(rule, target)), dropped_by=rule.new_doc)
         key = (source, target, self.as_of)
@@ -587,6 +646,8 @@ class Assessor:
             is_same = version == target_doc
             chunks = [target] if is_same else _replacements(self._store, target, version)
             found = [later._assess_now(rule, chunk, version) for chunk in chunks]
+            for item in found:
+                self._count(rule, target, item.outcome)
             name = policy.doc_id if day == policy.effective_from else f"{version.doc_id} {version.version}"
             if coming := tuple(
                 Upcoming(
@@ -629,12 +690,15 @@ class Assessor:
             verdict = replace(verdict, reason=f"{verdict.reason} {note}")
         if verdict.label in verify.ALERT_LABELS and not self._has_official_side(pair):
             verdict = replace(verdict, reason=f"{verdict.reason} {_unconfirmed_note(pair.source)}")
-        return self._conclude(pair, verdict, *problems)
+        concluded = self._conclude(pair, verdict, *problems)
+        return concluded if verdict.context_query is None else replace(concluded, outcome=PairOutcome.FAILED)
 
     def _fail(self, pair: JudgeInput, error: Exception) -> Assessment:
         self._run.failures.append(f"{pair.source.chunk_id} và {pair.target.chunk_id}: {error}")
         failed = self._conclude(pair, _failed_verdict(pair), f"{JUDGE_FAILED}: {error}")
-        return replace(failed, error=error)
+        is_out_of_budget = isinstance(error, BudgetExceeded)
+        outcome = PairOutcome.UNREACHED if is_out_of_budget else PairOutcome.FAILED
+        return replace(failed, error=error, outcome=outcome)
 
     def _conclude(self, pair: JudgeInput, verdict: Verdict, *problems: str) -> Assessment:
         problems = (*problems, *verify.check(verdict, pair, self._store.get_chunk))
@@ -655,6 +719,7 @@ class Assessor:
             problems,
             error=error,
             read_docs=tuple(read),
+            outcome=PairOutcome.FAILED if problems else PairOutcome.COMPARED,
         )
 
     def _limit_proposal(self, verdict: Verdict, pair: JudgeInput) -> Verdict:
@@ -693,7 +758,10 @@ class Assessor:
 
 
 def _ask_judge(store: Store, judge: Judge, pair: JudgeInput) -> tuple[Verdict, JudgeInput]:
-    """Gọi `judge`, cho xin thêm ngữ cảnh tối đa `MAX_CONTEXT_ROUNDS` lượt. Trả về cả ngữ cảnh đã đọc."""
+    """Gọi `judge`, cho xin thêm ngữ cảnh tối đa `MAX_CONTEXT_ROUNDS` lượt. Trả về cả ngữ cảnh đã đọc.
+
+    `context_query` của kết quả khác None khi hết lượt mà `judge` vẫn chưa kết luận.
+    """
     for used in range(MAX_CONTEXT_ROUNDS):
         verdict = judge.judge(replace(pair, can_request_context=True))
         if verdict.context_query is None:
@@ -706,7 +774,8 @@ def _ask_judge(store: Store, judge: Judge, pair: JudgeInput) -> tuple[Verdict, J
         return verdict, pair
     limit = f"Đã đọc thêm {MAX_CONTEXT_ROUNDS} lượt nhưng vẫn chưa đủ căn cứ để kết luận."
     question = verdict.question or _default_question(pair)
-    return replace(_failed_verdict(pair), reason=limit, question=question), pair
+    unanswered = replace(_failed_verdict(pair), reason=limit, question=question)
+    return replace(unanswered, context_query=verdict.context_query), pair
 
 
 @observed("kg.context", lambda chunks: {"chunks": len(chunks)})

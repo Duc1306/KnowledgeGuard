@@ -209,18 +209,27 @@ function scan({ doc_id, as_of }, role) {
 		target: passage(latest(item.target[0]), item.target[1], role),
 		reason,
 	});
+	const failed = cases.alerts.filter((item) => item.problems?.length > 0).length;
 	return {
 		doc_id,
 		as_of,
 		judge: "mock",
 		duration_ms: 1840,
 		cost_usd: null,
+		compared_pairs: cases.alerts.length + cases.compatible.length - failed,
+		missing_pairs: {
+			failed,
+			blocked: 0,
+			// Điều khoản của chính tài liệu đang quét được bỏ qua theo thiết kế, không phải cặp còn thiếu.
+			unreached: unchecked.filter(({ passage: [docId] }) => docId !== doc_id).length,
+		},
 		alerts: alerts.map((a) => alertView(a, role)),
 		compatible: cases.compatible.map((item) => kept(item, item.reason)),
 		upcoming: early
-			? cases.alerts.map((item) =>
-					kept(item, `${doc_id} có hiệu lực từ ${vi(source.effective_from)}. Chuẩn bị sửa đoạn này trước ngày đó.`),
-				)
+			? cases.alerts.map((item) => ({
+					...kept(item, `${doc_id} có hiệu lực từ ${vi(source.effective_from)}. Chuẩn bị sửa đoạn này trước ngày đó.`),
+					applies_from: canRead(role, item.target[0]) ? source.effective_from : null,
+				}))
 			: [],
 		unchecked: unchecked.map(({ passage: [docId, locator], reason }) => ({
 			passage: passage(latest(docId), locator, role),

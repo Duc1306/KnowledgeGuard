@@ -90,7 +90,9 @@ def test_bao_cao_co_du_hai_trich_dan_va_de_xuat(client: TestClient) -> None:
 
     assert "Còn 3 cảnh báo chưa xử lý xong, 3 cảnh báo đã quá hạn" in text
     assert "làm việc từ xa tối đa 1 ngày/tuần" in text and "làm việc từ xa tối đa 2 ngày/tuần" in text
-    assert "chưa chắc đã đúng" in text
+    lines = text.split("\n")
+    [total] = [index for index, line in enumerate(lines) if line.startswith("Kho có")]
+    assert "không phải kết quả của cả kho" in lines[total + 1] and "chưa chắc đã đúng" in lines[total + 1]
 
 
 def test_bao_cao_khong_lo_noi_dung_bi_han_che(client: TestClient) -> None:

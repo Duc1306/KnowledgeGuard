@@ -286,9 +286,12 @@ type Evaluation = { as_of: string; label: Label; reason: string; source: Passage
 
 type ScanResult = {
 	doc_id: string; as_of: string; judge: string; duration_ms: number; cost_usd: number | null;
+	compared_pairs: number | null; // null khi kết quả được lưu từ trước lúc có số này
+	missing_pairs: { failed: number; blocked: number; unreached: number } | null;
 	alerts: Alert[];
 	compatible: { source: Passage; target: Passage; reason: string }[];
-	upcoming: { source: Passage; target: Passage; reason: string }[];
+	// applies_from là ngày đoạn bắt đầu trái. null khi cặp bị ẩn hoặc kết quả được lưu từ trước.
+	upcoming: { source: Passage; target: Passage; reason: string; applies_from: string | null }[];
 	unchecked: { passage: Passage; reason: string }[];
 	unread: UnreadDocument[];
 };
@@ -400,6 +403,18 @@ Chữ gõ bằng phông TCVN3 (`.Vn*`) và VNI (`VNI-*`) trong Word và PDF đư
 `/rescans` không đóng cảnh báo khi bản mới, hoặc tài liệu ở phía bên kia, còn nằm trong `unread`. Bản mới có `status` là `unknown` cũng bị giữ. Cảnh báo có phần đọc được đã phù hợp nằm trong `held` và vẫn mở. Để đóng, người phụ trách hoặc HR gửi `reading-confirmations`, hoặc tải bản đã gõ lại thành chữ, rồi quét lại. Lần xác nhận hết giá trị khi file tải lại làm `gaps` thay đổi. Người không phụ trách tài liệu tải lại file cùng chữ thì `gaps` đã ghi không đổi.
 
 `unchecked` liệt kê điều khoản không được quét và đoạn liên quan chưa được đối chiếu, kèm lý do. Giao diện phải hiện danh sách này, vì "không có cảnh báo" không có nghĩa là đã kiểm tra hết.
+
+`compared_pairs` của lượt quét là số cặp có kết luận hợp lệ. Một cặp gồm một điều khoản đang quét và một đoạn ở tài liệu khác. Bằng 0 nghĩa là chưa có gì để đối chiếu, không phải là không có điểm trái. `missing_pairs` là các cặp tìm thấy mà chưa có kết luận hợp lệ, chia theo lý do:
+
+- **`failed`:** bộ đối chiếu lỗi, chưa kết luận, hoặc trả kết luận không qua được bước kiểm tra.
+- **`blocked`:** cặp không được gửi ra ngoài.
+- **`unreached`:** hết ngân sách, vượt 50 đoạn, hoặc tác vụ đang tạm dừng.
+
+Cách đếm:
+
+- Cặp được xét cho hôm nay và cho ngày thay đổi có hiệu lực vẫn là một cặp. Bản đang áp dụng và bản sắp tới của cùng điều khoản cũng vậy. Một lần xét bị thiếu thì cả cặp là còn thiếu.
+- Không tính cặp có một bên không áp dụng, cặp với bản cũ hoặc tài liệu bị chính sách này thay thế, và điều khoản được bỏ qua theo thiết kế. Các mục đó vẫn nằm trong `compatible` hoặc `unchecked`, nên không dùng độ dài của `unchecked` làm số cặp còn thiếu.
+- Chỉ tính cặp mà phòng ban của người xem với tới cả hai tài liệu. Vì vậy hai người mở cùng một kết quả có thể thấy số khác nhau.
 
 Lượt quét dùng phiên bản áp dụng vào `as_of` và các phiên bản sẽ áp dụng sau đó. Phiên bản có ngày hiệu lực muộn nhất được áp dụng, thứ tự tải lên chỉ dùng khi trùng ngày. Tài liệu bị thay thế không còn áp dụng, trừ khi tài liệu thay thế nó đã bị rút lại, tức là lưu trữ mà không ghi ngày kết thúc và không có bản nối tiếp. Mỗi điều khoản được đối chiếu với tối đa 50 đoạn.
 

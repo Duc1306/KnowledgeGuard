@@ -12,6 +12,11 @@
 	font-size: 1.0625rem;
 }
 
+.missing {
+	margin-left: 1.25rem;
+	list-style: disc;
+}
+
 .soft {
 	color: var(--ink-soft);
 	font-size: 0.875rem;

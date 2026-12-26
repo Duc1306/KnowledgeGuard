@@ -38,6 +38,11 @@ EXPIRING_DAYS = 30  # ngoại lệ còn giá trị ít hơn mức này được 
 _TIMEZONE = ZoneInfo("Asia/Ho_Chi_Minh")
 _NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 
+SCOPE_NOTE = (
+    "Số liệu trong báo cáo chỉ tính các đoạn đã được đối chiếu, không phải kết quả của cả kho. Đoạn không có"
+    " trong báo cáo chưa chắc đã đúng, vì có thể chưa được quét."
+)
+
 AlertView = dict[str, Any]
 DocumentView = dict[str, Any]
 CaseView = dict[str, Any]
@@ -135,6 +140,7 @@ def build_docx(
     doc.add_heading("Báo cáo rà soát tài liệu", 0)
     _line(doc, f"Ngày {_day(overview.today)}. Người lập: {author or 'không ghi tên'}.")
     _line(doc, summary_text(overview))
+    _line(doc, SCOPE_NOTE)
     if overview.owners:
         doc.add_heading("Việc còn lại theo người phụ trách", 1)
         _owner_table(doc, overview)
@@ -176,11 +182,7 @@ def build_docx(
             )
     _reading_gaps(doc, documents)
     doc.add_heading("Cách đọc báo cáo", 1)
-    _line(
-        doc,
-        "Báo cáo chỉ gồm các đoạn đã được đối chiếu. Đoạn không có trong báo cáo chưa chắc đã đúng, vì có thể"
-        " chưa được quét. Kết luận do máy đưa ra và cần người phụ trách xác nhận trước khi sửa tài liệu.",
-    )
+    _line(doc, "Kết luận do máy đưa ra và cần người phụ trách xác nhận trước khi sửa tài liệu.")
     buffer = BytesIO()
     doc.save(buffer)
     return buffer.getvalue()

@@ -37,7 +37,7 @@ test("tên tác vụ nói việc và ngày", () => {
 
 test("tạm dừng thì nói rõ phần chưa xét, không báo như đã xong", () => {
 	assert.equal(progressOf(job), "Đã xét 4 cặp đoạn, còn 6 cặp chưa xét.");
-	assert.equal(progressOf({ ...job, kind: "scan" }), "Đã xét 4 cặp đoạn, còn ít nhất 6 cặp chưa xét.");
+	assert.equal(progressOf({ ...job, kind: "scan" }), "Đã xét 4 cặp đoạn, tính riêng từng ngày áp dụng, còn ít nhất 6 cặp chưa xét.");
 	assert.equal(progressOf({ ...job, remaining: null }), "Đã xét 4 cặp đoạn.");
 	assert.equal(
 		progressOf({ ...job, status: "done", judged: 9, failed: 1, remaining: 0 }),
@@ -58,6 +58,21 @@ test("đang chờ thử lại thì nói lúc nào", () => {
 	assert.match(stopNote(waiting) ?? "", /Sẽ thử lại lúc/);
 	assert.equal(stopNote(job), "Đã dùng hết 60 lần gọi LLM.");
 	assert.deepEqual([isMoving(waiting), isMoving(job)], [true, false]);
+});
+
+test("kết quả quét lưu từ trước không có số cặp vẫn mở được", () => {
+	const saved = {
+		...{ doc_id: "POL", as_of: "2027-01-04", judge: "rules", duration_ms: 1, cost_usd: null },
+		...{ alerts: [], compatible: [], upcoming: [], unchecked: [], unread: [] },
+	};
+	const open = (counts: object) =>
+		jobDetail({ ...job, kind: "scan", doc_id: "POL", result: { ...saved, ...counts } }, "phản hồi").outcome;
+
+	const old = open({ compared_pairs: null, missing_pairs: null });
+	assert.equal(old?.kind === "scan" ? old.result.compared_pairs : undefined, null);
+	const missing_pairs = { failed: 0, blocked: 1, unreached: 0 };
+	const fresh = open({ compared_pairs: 2, missing_pairs });
+	assert.deepEqual(fresh?.kind === "scan" ? fresh.result.missing_pairs : undefined, missing_pairs);
 });
 
 test("kết quả được đọc theo loại tác vụ", () => {

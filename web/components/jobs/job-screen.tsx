@@ -53,7 +53,7 @@ export function JobScreen({ jobId }: { jobId: string }) {
 function Outcome({ outcome, docId }: { outcome: JobResult; docId: string }) {
 	switch (outcome.kind) {
 		case "scan":
-			return <ScanReport result={outcome.result} />;
+			return <ScanReport result={outcome.result} scanHref={`/kho/quet?doc=${encodeURIComponent(outcome.result.doc_id)}`} />;
 		case "audit":
 			return <AuditReport result={outcome.result} />;
 		case "rescan":

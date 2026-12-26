@@ -26,7 +26,8 @@ export function jobTitle({ kind, doc_id, as_of }: Pick<Job, "kind" | "doc_id" | 
 }
 
 export function progressOf({ kind, judged, failed, remaining, status }: Job): string {
-	const parts = [`Đã xét ${judged} cặp đoạn`];
+	// Một cặp có thể được xét cho hôm nay và cho ngày thay đổi có hiệu lực. Kết quả quét chỉ tính cặp đó một lần.
+	const parts = [`Đã xét ${judged} cặp đoạn${kind === "scan" ? ", tính riêng từng ngày áp dụng" : ""}`];
 	if (failed > 0) parts.push(`${failed} cặp chưa có kết luận`);
 	// Lượt quét đọc theo từng trang, nên chỉ biết số cặp ít nhất còn phải xét.
 	if (remaining !== null && remaining > 0 && status !== "done")

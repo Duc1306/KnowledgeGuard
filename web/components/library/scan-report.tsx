@@ -3,7 +3,7 @@ import { UnreadDocuments } from "@/components/unread-documents";
 import { Verdict } from "@/components/verdict";
 import { auditSummaryOf, reasonsByPassage } from "@/lib/audit-summary";
 import type { Alert, AuditResult, Passage, RescanResult, ScanResult, UnreadDocument } from "@/lib/contract";
-import { summaryOf } from "@/lib/scan-summary";
+import { hasNothingToCompare, missingNotes, summaryOf } from "@/lib/scan-summary";
 import { exceptionNote, passageHref, placeOf } from "@/lib/wording";
 import styles from "./scan-report.module.css";
 
@@ -18,14 +18,16 @@ function splitAlerts(alerts: readonly Alert[]) {
 	};
 }
 
-export function ScanReport({ result }: { result: ScanResult }) {
+/** `scanHref` là đường tới bước chọn ngày. Màn hình quét đã có bước đó ngay phía trên nên không truyền. */
+export function ScanReport({ result, scanHref }: { result: ScanResult; scanHref?: string }) {
 	const { exceptions, open } = splitAlerts(result.alerts);
 	return (
 		<div className={styles.report}>
 			<div>
 				<p className={styles.lead} role="status">
-					{summaryOf(result, open.length)}
+					{summaryOf(result, open.length, exceptions.length)}
 				</p>
+				<NextStep result={result} open={open.length} scanHref={scanHref} />
 				<RunNote run={result} name="Lượt quét" />
 			</div>
 			<AlertSection title="Cần xem lại" alerts={open} />
@@ -34,11 +36,46 @@ export function ScanReport({ result }: { result: ScanResult }) {
 			<AlertSection title="Đã đánh dấu ngoại lệ từ trước" alerts={exceptions} />
 			{result.compatible.length > 0 ? (
 				<details>
-					<summary>Xem {result.compatible.length} đoạn liên quan không thấy trái với {result.doc_id}</summary>
+					<summary>Xem {result.compatible.length} đoạn liên quan không có cảnh báo</summary>
 					<PassageList items={result.compatible.map(aboutTarget)} />
 				</details>
 			) : null}
 		</div>
+	);
+}
+
+/** Việc nên làm tiếp khi lượt quét chưa cho kết luận, hoặc khi chỉ có thay đổi sắp tới. */
+function NextStep({ result, open, scanHref }: { result: ScanResult; open: number; scanHref: string | undefined }) {
+	const { compared_pairs, missing_pairs, upcoming, unchecked } = result;
+	const missing = missing_pairs === null ? [] : missingNotes(missing_pairs);
+	const isEmpty = hasNothingToCompare(result) && open + upcoming.length === 0;
+	return (
+		<>
+			{compared_pairs === null && scanHref !== undefined ? (
+				<p>
+					<Link href={scanHref}>Quét lại theo {result.doc_id}</Link>
+				</p>
+			) : null}
+			{isEmpty ? (
+				<p>
+					<Link href="/kho/quet">Thêm sổ tay hoặc câu hỏi thường gặp</Link> rồi quét lại, hoặc{" "}
+					{scanHref === undefined ? "chọn ngày đối chiếu khác" : <Link href={scanHref}>chọn ngày đối chiếu khác</Link>}.
+					{unchecked.length > 0 ? " Lý do từng điều khoản không được quét nằm ở dưới." : null}
+				</p>
+			) : null}
+			{missing.length > 0 ? (
+				<ul className={styles.missing}>
+					{missing.map((note) => (
+						<li key={note}>{note}</li>
+					))}
+				</ul>
+			) : null}
+			{upcoming.length > 0 ? (
+				<p>
+					<Link href="/?status=upcoming">Xem việc cần chuẩn bị</Link>
+				</p>
+			) : null}
+		</>
 	);
 }
 

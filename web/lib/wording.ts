@@ -87,6 +87,10 @@ export function overviewSentence({
 	return `${store} Còn ${unfinished} cảnh báo chưa xử lý xong, ${late}.`;
 }
 
+/** Đứng ngay dưới câu tóm tắt, để không ai hiểu rằng cả kho đã được kiểm tra. */
+export const OVERVIEW_SCOPE =
+	"Số này chỉ tính các đoạn đã được đối chiếu, không phải kết quả của cả kho. Đoạn không có cảnh báo có thể chưa được quét.";
+
 export const NOTICES: Record<NoticeKind, string> = {
 	opened: "Việc mới",
 	reopened: "Việc được mở lại",

@@ -11,10 +11,12 @@ import secrets
 import sqlite3
 import tempfile
 import threading
+from collections import Counter
 from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from datetime import UTC, date
+from functools import cache
 from itertools import count
 from math import inf
 from pathlib import Path
@@ -93,7 +95,7 @@ from knowledgeguard.ocr import OcrEngine, OcrError, find_tesseract
 from knowledgeguard.outbound import CHAT_KEY_ENV, CHATBOT, OutboundBlocked, OutboundGate
 from knowledgeguard.outbound_control import Clock, MeteredBudget, OutboundSwitch, SpendLog, utc_now
 from knowledgeguard.outbox import Outbox
-from knowledgeguard.pipeline import Lineage
+from knowledgeguard.pipeline import Lineage, PairOutcome
 from knowledgeguard.retrieve import Embedder, FastEmbedder, RetrievalError, Retriever
 from knowledgeguard.rules_judge import RulesJudge
 from knowledgeguard.settings import Settings, SettingsError
@@ -852,9 +854,30 @@ class Service:
                     "source": self.passage_view(item.source, viewer, hidden),
                     "target": self.passage_view(item.target, viewer, hidden),
                     "reason": HIDDEN_REASON if hidden else item.reason,
+                    "applies_from": None if hidden else item.applies_from,
                 }
             )
         return views
+
+    def pair_counts(
+        self, pairs: tuple[pipeline.CheckedPair, ...] | None, viewer: Viewer
+    ) -> dict[str, int | dict[str, int] | None]:
+        """Số cặp đã đối chiếu và số cặp còn thiếu theo lý do.
+
+        Chỉ đếm cặp mà phòng ban của người xem với tới cả hai tài liệu, để con số không đổi theo tài liệu họ
+        không được biết.
+        """
+        if pairs is None:
+            return {"compared_pairs": None, "missing_pairs": None}
+        reaches = cache(viewer.reaches)
+        counted = Counter(
+            pair.outcome for pair in pairs if reaches(pair.source.doc_id) and reaches(pair.target.doc_id)
+        )
+        reasons = [outcome for outcome in PairOutcome if outcome is not PairOutcome.COMPARED]
+        return {
+            "compared_pairs": counted[PairOutcome.COMPARED],
+            "missing_pairs": {reason: counted[reason] for reason in reasons},
+        }
 
     def unchecked_views(
         self, items: Iterable[pipeline.Unchecked], unread_docs: Iterable[Unread], viewer: Viewer
@@ -1304,6 +1327,7 @@ def scan_view(service: Service, result: pipeline.ScanResult, viewer: Viewer) -> 
         "judge": result.judge,
         "duration_ms": result.duration_ms,
         "cost_usd": result.cost_usd,
+        **service.pair_counts(result.pairs, viewer),
         "alerts": service.alert_views(result.alerts, viewer),
         "compatible": service.finding_views(result.compatible, viewer, lineage),
         "upcoming": service.finding_views(result.upcoming, viewer, lineage),

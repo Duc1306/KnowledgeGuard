@@ -65,10 +65,6 @@ class Host(Protocol):
     def job_viewer(self, job: Job) -> Viewer: ...
 
 
-class _NotReached(OutboundBlocked):
-    """Cặp chưa được xét. Luồng quét ghi nó là chưa kiểm tra, giống như cặp không được gửi ra ngoài."""
-
-
 class _Halt(Exception):
     """Dừng lần chạy này. `status` là None khi không phải ghi gì, vì tác vụ đã bị hủy hoặc không còn."""
 
@@ -147,7 +143,7 @@ class _Replay:
         outcome = self._known.outcomes.get(_step_key(self.name, pair))
         if outcome is None:
             self.missing.add(_pair_id(pair))
-            raise _NotReached(self._reason)
+            raise pipeline.NotReached(self._reason)
         return _replay(outcome)
 
 

@@ -11,7 +11,7 @@ import type { AlertStatus, Overview } from "@/lib/contract";
 import { formatDate } from "@/lib/dates";
 import { canRun } from "@/lib/identity";
 import { saveFile } from "@/lib/save-file";
-import { CASE_STATUSES, daysText, overviewSentence, placeOf, STATUSES } from "@/lib/wording";
+import { CASE_STATUSES, daysText, OVERVIEW_SCOPE, overviewSentence, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./overview-screen.module.css";
 
 const LABELS = ["CONFLICT", "STALE", "NEEDS_REVIEW"] as const;
@@ -40,7 +40,10 @@ function Summary({ overview }: { overview: Overview }) {
 	const identity = useIdentity();
 	return (
 		<>
-			<p className={styles.sentence}>{overviewSentence(overview)}</p>
+			<div>
+				<p className={styles.sentence}>{overviewSentence(overview)}</p>
+				{overview.documents === 0 ? null : <p className={styles.soft}>{OVERVIEW_SCOPE}</p>}
+			</div>
 			{overview.documents === 0 ? (
 				<Notice title="Kho chưa có tài liệu nào">
 					<p>Thêm các tài liệu đang dùng vào kho trước, rồi mới đối chiếu được.</p>
