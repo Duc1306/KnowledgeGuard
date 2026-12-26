@@ -82,10 +82,9 @@ class Folder:
         service = self._service
         if not self.is_autoscan:
             return
-        judge = service.judge(service.budget()).name
         who = Requester(SYSTEM, Role.HR)
         service.jobs.add(
-            NewJob(JobKind.SCAN, doc.doc_id, service.today, judge, who, event_key),
+            NewJob(JobKind.SCAN, doc.doc_id, service.today, service.judge_config(), who, event_key),
             service.spending.last_call(),
         )
         self._wake_jobs()

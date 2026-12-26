@@ -48,7 +48,7 @@ flowchart LR
 | `api.py` | Mở các chức năng qua HTTP và kiểm tra quyền xem | Không |
 | `accounts.py` | Lưu tài khoản, băm mật khẩu, mở phiên và chạy lệnh tạo tài khoản | Không |
 | `docx_fix.py` | Ghi nội dung đề xuất vào file Word gốc bằng Track Changes, rồi đọc lại để chắc chắn chỉ đúng một mục đổi. Chữ nằm trong công thức, trường tự tính hoặc cùng chú thích thì trả bản nháp Markdown | Không |
-| `jobs.py`, `job_runner.py`, `job_results.py` | Lưu và chạy tác vụ nền, giữ kết quả từng cặp để chạy tiếp | Theo bộ phán đoán |
+| `jobs.py`, `job_runner.py`, `job_results.py`, `judge_config.py` | Lưu và chạy tác vụ nền, giữ kết quả từng cặp để chạy tiếp | Theo bộ phán đoán |
 | `outbound_control.py` | Sổ chi phí LLM theo ngày và công tắc dừng gửi ra ngoài | Không |
 | `sources.py`, `source_sync.py` | Đọc một thư mục, nhận ra thay đổi và đưa vào kho đúng một lần | Không |
 | `jobs_api.py`, `sources_api.py` | Đường dẫn HTTP và luồng nền của hai phần trên | Không |
@@ -133,6 +133,7 @@ Bảng `originals` giữ nguyên file Word gốc của mỗi phiên bản, kể 
   - Tác vụ đối chiếu trên một bản chép của kho trong bộ nhớ, không giữ khóa nào. Kết quả từng cặp nằm trong `job_steps`.
   - Khi đủ kết quả, worker giữ khóa ghi, so mã của phiên bản và quyền với lúc bắt đầu, rồi chạy lại đúng `scan`, `audit` hoặc `rescan` trên kho thật với các kết quả đã có. Nhờ đó `pipeline.py` và `audit.py` không cần biết tới tác vụ.
   - Phiên bản hoặc quyền đã đổi thì tác vụ thành `outdated` và một tác vụ mới được xếp. Chỉ có quyết định mới thì làm lại phần bị ảnh hưởng.
+  - Mỗi tác vụ lưu cấu hình đối chiếu lúc xếp việc. Cấu hình đã đổi thì tác vụ dừng, và người có quyền tạo lượt mới thay cho nó. Phiên bản luật là mã băm mã nguồn của các module trong `judge_config.JUDGING`, nên không ai phải nhớ tăng số.
   - Quyền của người yêu cầu được đọc lại trước mỗi cặp. Kết quả lưu bằng mã đoạn và được che theo người đang xem.
 - **Chi phí.** Mỗi lần gọi LLM ghi trước một dòng ở mức tối đa trong `llm_spend`, rồi sửa thành số thật. Tắt máy lúc đang chờ thì dòng đó ở lại mức tối đa. SDK không tự gọi lại nữa, vì sổ sẽ không thấy lần gọi đó. `complete_within` gọi lại một lần và giữ thêm một khoản.
 - **Hệ quả.** Phần lưu chạy lại việc ghép cặp nên tốn thêm CPU và giữ khóa ghi trong lúc đó. Bản chép tốn bộ nhớ theo cỡ kho, không gồm file gốc. Hai tiến trình API trên một kho sẽ cùng nhận một tác vụ, nên chỉ chạy một tiến trình.

@@ -73,6 +73,7 @@ from knowledgeguard.ingest import (
     reads_differently,
 )
 from knowledgeguard.jobs import Job, Jobs
+from knowledgeguard.judge_config import RULES_VERSION, JudgeConfig
 from knowledgeguard.llm_judge import (
     Budget,
     JudgeError,
@@ -80,8 +81,10 @@ from knowledgeguard.llm_judge import (
     LLMJudge,
     MissingAPIKeyError,
     client_from_env,
+    prompt_hash,
 )
 from knowledgeguard.models import (
+    TOP_K,
     Alert,
     AlertStatus,
     Chunk,
@@ -96,7 +99,7 @@ from knowledgeguard.outbound import CHAT_KEY_ENV, CHATBOT, OutboundBlocked, Outb
 from knowledgeguard.outbound_control import Clock, MeteredBudget, OutboundSwitch, SpendLog, utc_now
 from knowledgeguard.outbox import Outbox
 from knowledgeguard.pipeline import Lineage, PairOutcome
-from knowledgeguard.retrieve import Embedder, FastEmbedder, RetrievalError, Retriever
+from knowledgeguard.retrieve import FastEmbedder, RetrievalError, Retriever
 from knowledgeguard.rules_judge import RulesJudge
 from knowledgeguard.settings import Settings, SettingsError
 from knowledgeguard.store import Decision, Store, StoreError, SyncTask
@@ -232,8 +235,9 @@ class WaiverRequest(BaseModel):
 class CachedEmbedder:
     """Nhớ vector theo văn bản, để lập lại chỉ mục cho ngày khác không phải tính lại."""
 
-    def __init__(self, inner: Embedder) -> None:
+    def __init__(self, inner: FastEmbedder) -> None:
         self._inner = inner
+        self.model_name = inner.model_name
         self._vectors: dict[str, np.ndarray] = {}
 
     def embed(self, texts: Sequence[str]) -> np.ndarray:
@@ -251,7 +255,7 @@ class Service:
         settings: Settings,
         store: Store,
         client: LLMClient | None,
-        embedder: Embedder | None,
+        embedder: CachedEmbedder | None,
         accounts: Accounts | None,
         clock: Clock = utc_now,
     ) -> None:
@@ -337,6 +341,21 @@ class Service:
         if self.settings.judge == "llm" and self.client is not None:
             return LLMJudge(self.client, budget, self.store)
         return RulesJudge()
+
+    def judge_config(self) -> JudgeConfig:
+        """Cấu hình đang tạo ra kết luận, để tác vụ nền biết khi nào nó đã đổi."""
+        judge = self.judge(self.budget())
+        is_llm = isinstance(judge, LLMJudge)
+        return JudgeConfig(
+            judge=judge.name,
+            provider=self.client.service if is_llm and self.client else None,
+            model=judge.model if is_llm else None,
+            prompt=prompt_hash(judge.name),
+            rules=RULES_VERSION,
+            embeddings=self.embedder.model_name if self.embedder else None,
+            page_size=TOP_K,
+            max_candidates=pipeline.MAX_CANDIDATES,
+        )
 
     def retriever(self, as_of: date) -> Retriever:
         return pipeline.build_retriever(self.store, as_of, self.embedder, self.indexes)
@@ -1915,7 +1934,7 @@ def _load_ocr(settings: Settings) -> OcrEngine | None:
         ) from error
 
 
-def _load_embedder(settings: Settings) -> Embedder | None:
+def _load_embedder(settings: Settings) -> CachedEmbedder | None:
     """Nạp mô hình ngay lúc khởi động để báo lỗi sớm, không tự chuyển sang tìm theo từ khóa."""
     if not settings.embeddings:
         return None

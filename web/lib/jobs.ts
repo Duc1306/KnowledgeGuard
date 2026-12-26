@@ -54,6 +54,21 @@ export function stopNote({ stop, next_try_at, status }: Job): string | null {
 		: stop.reason;
 }
 
+/** Người dùng làm gì được khi cách đối chiếu đã đổi. Lý do dừng chỉ nói chuyện đã xảy ra. */
+export function newRunHint({ can_replace, can_resume }: Job): string | null {
+	if (!can_replace) return null;
+	const start = "Tạo lượt mới để xét lại từ đầu. Phần đã xét và chi phí của tác vụ này vẫn được giữ.";
+	return can_resume ? `${start} Chỉ chạy tiếp được khi quản trị đổi cấu hình về như cũ.` : start;
+}
+
+/** Vì sao có lượt khác thay cho tác vụ này. */
+export function replacedNote({ status, stop }: Job): string | null {
+	if (status !== "outdated") return null;
+	return stop === null
+		? "Tài liệu hoặc quyền xem đã đổi trong lúc chạy, nên kết quả này không được lưu."
+		: "Đã có lượt mới thay cho tác vụ này. Phần đã xét ở đây được giữ riêng.";
+}
+
 export function spendingOf({ today }: Outbound): string {
 	if (today.calls === 0) return `Hôm nay chưa gọi LLM lần nào. Giới hạn mỗi ngày là ${usd.format(today.max_usd)}.`;
 	return `Hôm nay cả hệ thống đã gọi LLM ${today.calls} lần, hết ${usd.format(today.cost_usd)} trên giới hạn ${usd.format(today.max_usd)}.${doubtOf(today.uncertain_usd, true)}`;

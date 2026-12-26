@@ -9,6 +9,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 
 from knowledgeguard.ingest import Role
+from knowledgeguard.judge_config import JudgeConfig
 from knowledgeguard.outbound_control import Clock, utc_now
 from knowledgeguard.store import Store
 
@@ -29,7 +30,7 @@ class JobStatus(StrEnum):
     PAUSED = "paused"  # chờ người bấm tiếp tục
     FAILED = "failed"
     CANCELED = "canceled"
-    OUTDATED = "outdated"  # tài liệu hoặc quyền đã đổi trong lúc chạy, `replaced_by` là lượt mới
+    OUTDATED = "outdated"  # tài liệu, quyền hoặc cách đối chiếu đã đổi, `replaced_by` là lượt mới
     DONE = "done"
 
 
@@ -38,6 +39,7 @@ class StopCode(StrEnum):
     DAILY_BUDGET = "daily_budget"
     OUTBOUND_STOPPED = "outbound_stopped"
     JUDGE_CHANGED = "judge_changed"
+    JUDGE_UNKNOWN = "judge_unknown"  # tác vụ cũ, không rõ các cặp đã xét dùng cấu hình nào
     FORBIDDEN = "forbidden"
     INVALID_DATA = "invalid_data"
     LLM_ACCESS = "llm_access"
@@ -47,6 +49,7 @@ class StopCode(StrEnum):
 
 ACTIVE = frozenset({JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.PAUSED})
 RESUMABLE = frozenset({JobStatus.PAUSED, JobStatus.FAILED})
+NEEDS_NEW_RUN = frozenset({StopCode.JUDGE_CHANGED, StopCode.JUDGE_UNKNOWN})
 
 
 @dataclass(frozen=True)
@@ -63,7 +66,7 @@ class NewJob:
     kind: JobKind
     doc_id: str | None  # None khi rà soát toàn kho
     as_of: date
-    judge: str
+    config: JudgeConfig
     requester: Requester
     event_key: str | None = None  # sự kiện đã sinh ra tác vụ. Mỗi sự kiện chỉ có một tác vụ
 
@@ -93,6 +96,7 @@ class Job:
     result: str | None
     trace_id: str | None
     replaced_by: str | None
+    config: JudgeConfig | None  # None với tác vụ được tạo trước khi kho ghi cấu hình đối chiếu
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -100,6 +104,14 @@ class Job:
     @property
     def remaining(self) -> int | None:
         return None if self.planned is None else max(self.planned - self.judged - self.failed, 0)
+
+    @property
+    def is_resumable(self) -> bool:
+        return self.status in RESUMABLE and self.stop_code is not StopCode.JUDGE_UNKNOWN
+
+    @property
+    def needs_new_run(self) -> bool:
+        return self.status is JobStatus.PAUSED and self.stop_code in NEEDS_NEW_RUN
 
 
 @dataclass(frozen=True)
@@ -128,32 +140,35 @@ class Jobs:
             job_id = uuid.uuid4().hex
             db.execute(
                 "INSERT INTO jobs (job_id, kind, doc_id, as_of, judge, status, event_key, requested_by,"
-                " account, role, budget_from, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " account, role, budget_from, config, created_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     job_id,
                     new.kind.value,
                     new.doc_id,
                     new.as_of.isoformat(),
-                    new.judge,
+                    new.config.judge,
                     JobStatus.QUEUED.value,
                     new.event_key,
                     new.requester.name,
                     new.requester.account,
                     new.requester.role.value,
                     budget_from,
+                    new.config.dump(),
                     self._now(),
                 ),
             )
             return self._existing(job_id)
 
     def _same(self, new: NewJob) -> Job | None:
+        """Tác vụ dừng dưới cấu hình khác không chạy tiếp được, nên không phải là đúng việc này."""
         found = self._where(
-            "kind = ? AND doc_id IS ? AND as_of = ? AND judge = ? AND requested_by = ? AND account IS ?"
+            "kind = ? AND doc_id IS ? AND as_of = ? AND config = ? AND requested_by = ? AND account IS ?"
             f" AND event_key IS NULL AND status IN ({_listed(ACTIVE)})",
             new.kind.value,
             new.doc_id,
             new.as_of.isoformat(),
-            new.judge,
+            new.config.dump(),
             new.requester.name,
             new.requester.account,
         )
@@ -187,15 +202,33 @@ class Jobs:
     def resume(self, job_id: str, budget_from: int) -> bool:
         """Chạy tiếp với ngân sách mới cho lượt này. Các cặp đã xét được giữ nguyên."""
         with self._store.transaction() as db:
-            return (
-                db.execute(
-                    "UPDATE jobs SET status = 'queued', attempts = 0, next_try_at = NULL, budget_from = ?,"
-                    " stop_code = NULL, stop_reason = NULL, finished_at = NULL"
-                    f" WHERE job_id = ? AND status IN ({_listed(RESUMABLE)})",
-                    (budget_from, job_id),
-                ).rowcount
-                == 1
+            if not self._existing(job_id).is_resumable:
+                return False
+            db.execute(
+                "UPDATE jobs SET status = 'queued', attempts = 0, next_try_at = NULL, budget_from = ?,"
+                " stop_code = NULL, stop_reason = NULL, finished_at = NULL WHERE job_id = ?",
+                (budget_from, job_id),
             )
+            return True
+
+    def start_over(self, job_id: str, new: NewJob, budget_from: int) -> Job | None:
+        """Xếp lượt mới thay cho tác vụ dừng vì cách đối chiếu đã đổi. None khi tác vụ không dừng vì lý do đó.
+
+        Tác vụ cũ giữ kết quả, các bước đã xét, chi phí và lý do dừng. Gọi lại thì nhận đúng lượt mới đã có.
+        """
+        with self._store.transaction() as db:
+            old = self._existing(job_id)
+            if old.replaced_by:
+                return self._existing(old.replaced_by)
+            if not old.needs_new_run:
+                return None
+            # Đóng tác vụ cũ trước, nếu không `add` sẽ trả lại chính nó.
+            db.execute(
+                "UPDATE jobs SET status = 'outdated', finished_at = ? WHERE job_id = ?", (self._now(), job_id)
+            )
+            fresh = self.add(new, budget_from)
+            db.execute("UPDATE jobs SET replaced_by = ? WHERE job_id = ?", (fresh.job_id, job_id))
+            return fresh
 
     # Phía worker
 
@@ -242,6 +275,12 @@ class Jobs:
 
     def is_running(self, job_id: str) -> bool:
         return bool(self._store.rows("SELECT 1 FROM jobs WHERE job_id = ? AND status = 'running'", job_id))
+
+    def adopt(self, job_id: str, config: JudgeConfig) -> Job:
+        """Ghi cấu hình cho tác vụ cũ chưa xét cặp nào."""
+        with self._store.transaction() as db:
+            db.execute("UPDATE jobs SET config = ? WHERE job_id = ?", (config.dump(), job_id))
+            return self._existing(job_id)
 
     def begin(self, job_id: str, versions_key: str, inputs: Sequence[tuple[str, str]]) -> None:
         with self._store.transaction() as db:
@@ -350,7 +389,7 @@ class Jobs:
                 (job_id,),
             )
 
-    def replace(self, job: Job, budget_from: int) -> Job | None:
+    def replace(self, job: Job, config: JudgeConfig, budget_from: int) -> Job | None:
         """Đánh dấu kết quả đang làm là cũ và xếp lượt mới trên phiên bản hiện tại."""
         with self._store.transaction() as db:
             if not self.is_running(job.job_id):
@@ -363,7 +402,7 @@ class Jobs:
             )
             db.execute("DELETE FROM job_steps WHERE job_id = ?", (job.job_id,))
             fresh = self.add(
-                NewJob(job.kind, job.doc_id, job.as_of, job.judge, job.requester, job.event_key), budget_from
+                NewJob(job.kind, job.doc_id, job.as_of, config, job.requester, job.event_key), budget_from
             )
             db.execute("UPDATE jobs SET replaced_by = ? WHERE job_id = ?", (fresh.job_id, job.job_id))
             return fresh
@@ -412,6 +451,7 @@ def _job(row: sqlite3.Row) -> Job:
         result=row["result"],
         trace_id=row["trace_id"],
         replaced_by=row["replaced_by"],
+        config=JudgeConfig.load(row["config"]) if row["config"] else None,
         created_at=datetime.fromisoformat(row["created_at"]),
         started_at=_at(row["started_at"]),
         finished_at=_at(row["finished_at"]),

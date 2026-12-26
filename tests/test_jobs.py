@@ -3,15 +3,19 @@
 Phần lớn test không mở luồng nền mà tự gọi `run_next`, nên không phải chờ. Không test nào gọi LLM thật.
 """
 
+import ast
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -33,11 +37,11 @@ from test_api import (
 )
 from test_outbound import ON, Recorder, passages
 
-from knowledgeguard import llm_judge
+from knowledgeguard import api, judge_config, llm_judge, pipeline
 from knowledgeguard.accounts import Accounts
 from knowledgeguard.api import create_app
 from knowledgeguard.ingest import Role
-from knowledgeguard.jobs import MAX_ATTEMPTS
+from knowledgeguard.jobs import MAX_ATTEMPTS, JobKind, NewJob, Requester
 from knowledgeguard.llm_judge import LLMAccessError, LLMReply, LLMRequest, TransientLLMError
 from knowledgeguard.settings import Settings
 from knowledgeguard.store import Store, StoreError
@@ -46,6 +50,7 @@ AUDIT = {"kind": "audit", "as_of": AFTER}
 DOCS = 5  # năm tài liệu cùng một điều khoản tạo thành mười cặp
 PAIRS = 10
 PASSWORD = "mật khẩu để thử 2027"
+SOURCES = Path(judge_config.__file__).parent
 
 
 class Clock:
@@ -723,6 +728,295 @@ def test_losing_the_document_stops_the_job(client: TestClient, llm: Caller) -> N
     work(client)
     failed = get(client, job_id)
     assert (failed["status"], failed["stop"]["code"], len(llm.requests)) == ("failed", "forbidden", 2)
+
+
+# Một tác vụ chỉ giữ kết luận của một cấu hình đối chiếu
+
+
+@pytest.fixture
+def paused(settings: Settings, llm: Caller) -> str:
+    """Tác vụ đã xét 4 cặp rồi hết ngân sách. Ứng dụng tạo ra nó đã tắt."""
+    client = open_app(replace(settings, max_calls=4), llm)
+    add(client, *library())
+    job_id = create(client)
+    work(client)
+    assert (get(client, job_id)["judged"], len(alerts(client))) == (4, 4)
+    llm.requests.clear()
+    return job_id
+
+
+def resume(client: TestClient, job_id: str) -> dict:
+    assert client.post(f"/api/jobs/{job_id}/resume").status_code == 200
+    work(client)
+    return get(client, job_id)
+
+
+def test_changed_model_does_not_mix_results(settings: Settings, paused: str) -> None:
+    second = Caller()
+    second.model = "claude-haiku-5-5"
+    after = open_app(settings, second)
+    before = get(after, paused)
+    stopped = resume(after, paused)
+    assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_changed")
+    assert "mô hình LLM từ gpt-6.2-sol sang claude-haiku-5-5" in stopped["stop"]["reason"]
+    assert second.requests == []
+    kept = ("judged", "remaining", "cost_usd", "result")
+    assert [stopped[name] for name in kept] == [before[name] for name in kept]
+    assert len(alerts(after)) == 4
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "value", "told"),
+    [
+        (llm_judge, "_FINAL_RULES", "\n- Luôn hỏi lại.", "chỉ dẫn gửi cho LLM"),
+        (api, "RULES_VERSION", "khác", "luật đối chiếu của phần mềm"),
+        (pipeline, "MAX_CANDIDATES", 20, "số đoạn tối đa cho mỗi điều khoản từ 50 sang 20"),
+    ],
+    ids=["chỉ dẫn", "luật", "số đoạn được đọc"],
+)
+def test_changed_software_does_not_mix_results(
+    settings: Settings,
+    llm: Caller,
+    paused: str,
+    monkeypatch: pytest.MonkeyPatch,
+    module: ModuleType,
+    name: str,
+    value: object,
+    told: str,
+) -> None:
+    with monkeypatch.context() as changed:
+        changed.setattr(module, name, value)
+        client = open_app(settings, llm)
+        stopped = resume(client, paused)
+        assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_changed")
+        assert told in stopped["stop"]["reason"]
+        assert (llm.requests, len(alerts(client))) == ([], 4)
+    assert resume(client, paused)["status"] == "done"  # cấu hình trở về như cũ thì chạy tiếp được
+    assert len(llm.requests) == PAIRS - 4
+
+
+def test_turning_on_embeddings_does_not_mix_results(settings: Settings, llm: Caller, paused: str) -> None:
+    client = open_app(settings, llm)
+    client.app.state.service.embedder = SimpleNamespace(model_name="mpnet")
+    stopped = resume(client, paused)
+    assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_changed")
+    assert "mô hình tìm đoạn liên quan từ tắt sang mpnet" in stopped["stop"]["reason"]
+    assert llm.requests == []
+
+
+@pytest.mark.parametrize("changed_at", [3, PAIRS], ids=["giữa chừng", "ngay trước khi lưu"])
+def test_change_while_running_stops_before_the_next_call_and_before_saving(
+    client: TestClient, llm: Caller, monkeypatch: pytest.MonkeyPatch, changed_at: int
+) -> None:
+    def before(number: int) -> None:
+        if number == changed_at:
+            monkeypatch.setattr(api, "RULES_VERSION", "khác")
+
+    llm.before = before
+    job_id = create(client)
+    work(client)
+    stopped = get(client, job_id)
+    assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_changed")
+    assert (stopped["judged"], len(llm.requests)) == (changed_at, changed_at)
+    assert (stopped["result"], alerts(client)) == (None, [])
+
+
+def test_bigger_budget_continues_with_exactly_the_remaining_pairs(
+    settings: Settings, llm: Caller, paused: str
+) -> None:
+    """Ngân sách, giới hạn trong ngày và khởi động lại không phải là đổi cách đối chiếu."""
+    client = open_app(replace(settings, max_calls=500, max_usd=3.0, max_usd_per_day=9.0), llm)
+    done = resume(client, paused)
+    assert (done["status"], done["judged"], len(set(llm.asked()))) == ("done", PAIRS, PAIRS - 4)
+    assert len(llm.requests) == PAIRS - 4
+
+
+def test_new_run_replaces_the_paused_job_once(settings: Settings, paused: str) -> None:
+    second = Caller()
+    second.model = "claude-haiku-5-5"
+    client = open_app(settings, second)
+    url = f"/api/jobs/{paused}/replace"
+    assert error(client.post(url)) == (409, "blocked")  # chưa biết là cách đối chiếu đã đổi
+    before = resume(client, paused)
+    assert (before["can_replace"], before["can_resume"]) == (True, True)
+    jobs = client.app.state.service.jobs
+    steps = jobs.steps(paused)
+    assert len(steps) == 4
+
+    first = client.post(url)
+    assert (first.status_code, first.headers["Location"]) == (202, f"/api/jobs/{first.json()['job_id']}")
+    new_id = first.json()["job_id"]
+    assert client.post(url).json()["job_id"] == new_id
+    work(client)
+    assert client.post(url).json()["job_id"] == new_id
+    assert len(client.get("/api/jobs").json()) == 2
+
+    old, new = get(client, paused), get(client, new_id)
+    assert (new["status"], new["judged"], len(second.requests)) == ("done", PAIRS, PAIRS)
+    assert [new[name] for name in ("kind", "doc_id", "as_of")] == [
+        old[name] for name in ("kind", "doc_id", "as_of")
+    ]
+    assert (old["status"], old["replaced_by"]) == ("outdated", new_id)
+    assert (old["can_replace"], old["can_resume"], old["can_cancel"]) == (False, False, False)
+    kept = ("judged", "remaining", "cost_usd", "stop")
+    assert [old[name] for name in kept] == [before[name] for name in kept]
+    assert (old["cost_usd"] > 0, old["result"]["pairs"]) == (True, 4)
+    assert jobs.steps(paused) == steps
+
+
+def test_new_run_is_never_another_job_paused_under_the_old_model(settings: Settings, llm: Caller) -> None:
+    """Tác vụ tự quét và tác vụ của HR cùng dở dang ở mô hình cũ. Lượt mới không được là tác vụ kia."""
+    body = {"kind": "scan", "doc_id": "D-1", "as_of": AFTER}
+    before = open_app(replace(settings, max_calls=1), llm)
+    add(before, *library())
+    service = before.app.state.service
+    who = Requester("Hệ thống", Role.HR)
+    new = NewJob(JobKind.SCAN, "D-1", date.fromisoformat(AFTER), service.judge_config(), who, "sự kiện")
+    auto = service.jobs.add(new, 0).job_id
+    mine = create(before, body)
+    work(before)
+    assert [get(before, job_id)["status"] for job_id in (auto, mine)] == ["paused", "paused"]
+
+    other = Caller()
+    other.model = "claude-haiku-5-5"
+    after = open_app(settings, other)
+    after.post(f"/api/jobs/{auto}/resume")
+    work(after)
+    fresh = after.post(f"/api/jobs/{auto}/replace").json()
+
+    assert (fresh["job_id"] in (auto, mine), fresh["status"]) == (False, "queued")
+    assert create(after, body) == fresh["job_id"], "bấm quét lại cũng không trả về tác vụ của mô hình cũ"
+    work(after)
+    assert get(after, fresh["job_id"])["status"] == "done"
+    assert get(after, mine)["status"] == "paused"
+
+
+def test_who_may_start_a_new_run_from_a_paused_job(settings: Settings, llm: Caller) -> None:
+    client = open_app(replace(settings, max_calls=2), llm)
+    add(client, *library())
+    job_id = create(client, {"kind": "scan", "doc_id": "D-1", "as_of": AFTER}, headers=AI_TEAM)
+    work(client)
+    llm.model = "claude-haiku-5-5"
+    client = open_app(settings, llm)
+    resume(client, job_id)
+    url = f"/api/jobs/{job_id}/replace"
+    assert get(client, job_id, headers=AI_TEAM)["can_replace"] is True
+    assert get(client, job_id, headers=OWNER)["can_replace"] is False
+    for headers in (OWNER, STAFF):
+        assert error(client.post(url, headers=headers)) == (403, "forbidden")
+
+    access = {"visible_to": ["hr"], "local_only": False}
+    assert client.put("/api/documents/D-1/versions/v1/access", json=access).status_code == 200
+    assert get(client, job_id, headers=AI_TEAM)["can_replace"] is False
+    assert error(client.post(url, headers=AI_TEAM)) == (403, "forbidden")
+    assert client.post(url).json()["requested_by"] == "Phòng Nhân sự"
+
+
+@pytest.mark.parametrize("change", ["phiên bản", "quyền xem"])
+def test_documents_changed_while_paused_start_a_new_run(
+    settings: Settings, llm: Caller, paused: str, change: str
+) -> None:
+    client = open_app(settings, llm)
+    if change == "phiên bản":
+        text = markdown("D-1", {"Mục 1. Hạn mức": remote(9)}, "v2", starts="2026-06-01")
+        assert upload_text(client, text).status_code == 200
+    else:
+        access = {"visible_to": ["hr"], "local_only": False}
+        assert client.put("/api/documents/D-1/versions/v1/access", json=access).status_code == 200
+    old = resume(client, paused)
+    assert (old["status"], old["stop"]) == ("outdated", None)
+    assert get(client, old["replaced_by"])["status"] == "done"
+
+
+def forget_config(settings: Settings) -> None:
+    """Đưa kho về dạng trước khi có cột `config`."""
+    with closing(sqlite3.connect(settings.db)) as db:
+        db.execute("ALTER TABLE jobs DROP COLUMN config")
+
+
+def test_old_unfinished_job_with_steps_asks_for_a_new_run(
+    settings: Settings, llm: Caller, paused: str
+) -> None:
+    forget_config(settings)
+    client = open_app(settings, llm)
+    stopped = resume(client, paused)
+    assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_unknown")
+    assert (stopped["can_replace"], stopped["can_resume"], llm.requests) == (True, False, [])
+    assert error(client.post(f"/api/jobs/{paused}/resume")) == (409, "blocked")
+    new = client.post(f"/api/jobs/{paused}/replace").json()
+    work(client)
+    assert get(client, new["job_id"])["status"] == "done"
+    assert len(llm.requests) == PAIRS - 4  # cùng mô hình, nên 4 câu trả lời đã lưu không bị hỏi lại
+    assert get(client, paused)["result"]["pairs"] == 4
+
+
+def test_old_jobs_without_steps_run_and_finished_ones_open(
+    client: TestClient, settings: Settings, llm: Caller
+) -> None:
+    finished = create(client)
+    work(client)
+    waiting = create(client, {"kind": "scan", "doc_id": "D-1", "as_of": AFTER})
+    before = get(client, finished)
+    forget_config(settings)
+
+    again = open_app(settings, llm)
+    assert visible_part(get(again, finished)) == visible_part(before)
+    work(again)
+    assert get(again, waiting)["status"] == "done"
+    # Từ đây tác vụ đã có cấu hình, nên đổi mô hình thì dừng như tác vụ mới.
+    assert again.app.state.service.jobs.get(waiting).config == again.app.state.service.judge_config()
+
+
+def test_saved_config_holds_no_secret_and_no_document_text(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("KG_LLM", "openai")
+    monkeypatch.setenv("OPENAI_API_KEY", "khoa-bi-mat")
+    client = TestClient(create_app(settings, None, Clock()), headers=HR)
+    add(client, *library())
+    job_id = create(client)
+    (row,) = client.app.state.service.store.rows("SELECT * FROM jobs")
+    config = json.loads(row["config"])
+    assert (config["judge"], config["provider"], config["model"]) == ("llm", "OpenAI API", "gpt-6.2-sol")
+    shown = json.dumps([dict(row), get(client, job_id)], ensure_ascii=False)
+    assert "khoa-bi-mat" not in shown and remote(1) not in shown
+
+
+def imported_by(name: str) -> set[str]:
+    """Các module khác của KnowledgeGuard mà `name` nạp, kể cả nạp trong hàm."""
+    found = set()
+    for node in ast.walk(ast.parse((SOURCES / f"{name}.py").read_text(encoding="utf-8"))):
+        if isinstance(node, ast.ImportFrom) and node.module == "knowledgeguard":
+            found |= {alias.name for alias in node.names}
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("knowledgeguard."):
+            found.add(node.module.split(".")[1])
+        elif isinstance(node, ast.Import):
+            found |= {alias.name.split(".")[1] for alias in node.names if "knowledgeguard." in alias.name}
+    return found
+
+
+def test_rules_version_covers_every_module_that_judges() -> None:
+    """Module mới được luồng đối chiếu dùng tới thì phải được xếp vào `JUDGING` hoặc `NOT_JUDGING`."""
+    reached, waiting = set(), ["audit", "pipeline", "rules_judge", "llm_judge"]
+    while waiting:
+        name = waiting.pop()
+        if name not in reached:
+            reached.add(name)
+            waiting += () if name in judge_config.NOT_JUDGING else imported_by(name)
+    assert reached - set(judge_config.NOT_JUDGING) == set(judge_config.JUDGING)
+
+
+def test_rules_version_follows_the_code_but_not_line_endings(tmp_path: Path) -> None:
+    for name in judge_config.JUDGING:
+        text = (SOURCES / f"{name}.py").read_text(encoding="utf-8")
+        for folder, newline in (("lf", "\n"), ("crlf", "\r\n")):
+            (tmp_path / folder).mkdir(exist_ok=True)
+            (tmp_path / folder / f"{name}.py").write_text(text, encoding="utf-8", newline=newline)
+    assert judge_config.hash_sources(tmp_path / "lf") == judge_config.RULES_VERSION
+    assert judge_config.hash_sources(tmp_path / "crlf") == judge_config.RULES_VERSION
+    with (tmp_path / "lf" / "units.py").open("a", encoding="utf-8") as file:
+        file.write("X = 1\n")
+    assert judge_config.hash_sources(tmp_path / "lf") != judge_config.RULES_VERSION
 
 
 # Kho

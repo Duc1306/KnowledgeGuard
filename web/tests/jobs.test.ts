@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { jobDetail, type Job } from "../lib/contract.ts";
 import type { IsoDate } from "../lib/dates.ts";
 import { DecodeError } from "../lib/decode.ts";
-import { costOf, isMoving, jobTitle, progressOf, stopNote } from "../lib/jobs.ts";
+import { costOf, isMoving, jobTitle, newRunHint, progressOf, replacedNote, stopNote } from "../lib/jobs.ts";
 
 const job: Job = {
 	job_id: "a1",
@@ -26,6 +26,7 @@ const job: Job = {
 	has_result: true,
 	can_cancel: true,
 	can_resume: true,
+	can_replace: false,
 };
 
 test("tên tác vụ nói việc và ngày", () => {
@@ -58,6 +59,20 @@ test("đang chờ thử lại thì nói lúc nào", () => {
 	assert.match(stopNote(waiting) ?? "", /Sẽ thử lại lúc/);
 	assert.equal(stopNote(job), "Đã dùng hết 60 lần gọi LLM.");
 	assert.deepEqual([isMoving(waiting), isMoving(job)], [true, false]);
+});
+
+test("cách đối chiếu đã đổi thì mời tạo lượt mới, chỉ mời chạy tiếp khi còn chạy được", () => {
+	assert.equal(newRunHint(job), null);
+	assert.match(newRunHint({ ...job, can_replace: true }) ?? "", /Tạo lượt mới.*Chỉ chạy tiếp được khi/);
+	assert.doesNotMatch(newRunHint({ ...job, can_replace: true, can_resume: false }) ?? "", /chạy tiếp/);
+});
+
+test("tác vụ đã được thay nói đúng phần đã xét có được giữ không", () => {
+	assert.equal(replacedNote(job), null);
+	const replaced: Job = { ...job, status: "outdated", replaced_by: "b2" };
+	assert.match(replacedNote({ ...replaced, stop: null }) ?? "", /không được lưu/);
+	const changed = { code: "judge_changed", reason: "Cách đối chiếu đã đổi." };
+	assert.match(replacedNote({ ...replaced, stop: changed }) ?? "", /được giữ riêng/);
 });
 
 test("kết quả quét lưu từ trước không có số cặp vẫn mở được", () => {

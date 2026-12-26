@@ -34,19 +34,19 @@ Cách bật các phần đang tắt nằm trong [README](../README.md) và [hư�
 
 ### Chiều tối 26/12, sau lượt rà soát trước đợt thử
 
-[Bản rà soát trước đợt thử](BAN-GIAO-CLAUDE-PILOT-2026-12-26.md) tìm ra năm việc. Hai việc đầu đã làm, ba việc sau chưa.
+[Bản rà soát trước đợt thử](BAN-GIAO-CLAUDE-PILOT-2026-12-26.md) tìm ra năm việc. Cả năm đã làm và đều được một agent khác soát lỗi. Chưa thử với email, chatbot và LLM thật.
 
 | Mã | Người dùng được gì | Trạng thái |
 |---|---|---|
 | KG-13 | Viết lại mức tiền sai bằng chữ không còn làm mất việc. Chỗ chưa đọc chắc thì hỏi người phụ trách | [Đã làm](evidence/KG-13.md) |
 | KG-14 | Kết quả quét nói rõ đã đối chiếu bao nhiêu cặp, còn thiếu bao nhiêu và vì sao | [Đã làm](evidence/KG-14.md) |
-| KG-15 | Báo lại khi cùng một việc mất người nhận lần nữa | Chưa làm. Cần trước khi giao việc cho nhiều tài khoản |
-| KG-16 | Chỉ đóng việc chatbot khi mọi câu từng lỗi đều được kiểm tra lại | Chưa làm. Cần trước khi nối chatbot của công ty |
-| KG-17 | Không trộn kết quả của hai mô hình trong một tác vụ | Chưa làm. Cần trước khi đổi mô hình giữa chừng |
+| KG-15 | Mỗi lần một việc mất người nhận, HR được báo đúng một lần | [Đã làm](evidence/KG-15.md) |
+| KG-16 | Việc chatbot chỉ đóng khi mọi câu từng lỗi đều được hỏi lại và xác nhận. Màn hình ghi còn thiếu câu nào | [Đã làm](evidence/KG-16.md) |
+| KG-17 | Đổi mô hình hoặc luật thì tác vụ dở dừng lại, không trộn hai loại kết quả. Có nút tạo lượt mới | [Đã làm](evidence/KG-17.md) |
 
 ### Tình trạng kiểm tra
 
-Bảng dưới là kết quả sáng 26/12. Kết quả sau KG-13 và KG-14 nằm trong hồ sơ của từng mã.
+Bảng dưới là kết quả sáng 26/12. Kết quả sau KG-13 tới KG-17 nằm trong hồ sơ của từng mã.
 
 | Kiểm tra | Kết quả |
 |---|---|

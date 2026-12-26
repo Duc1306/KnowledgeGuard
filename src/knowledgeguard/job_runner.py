@@ -21,6 +21,7 @@ from knowledgeguard.access import Viewer
 from knowledgeguard.audit import audit
 from knowledgeguard.errors import ApiError
 from knowledgeguard.jobs import Job, JobKind, Jobs, JobStatus, Step, StopCode
+from knowledgeguard.judge_config import JudgeConfig, judge_change
 from knowledgeguard.llm_judge import (
     Budget,
     BudgetExceeded,
@@ -57,6 +58,8 @@ class Host(Protocol):
     switch: OutboundSwitch
 
     def judge(self, budget: Budget) -> Judge: ...
+
+    def judge_config(self) -> JudgeConfig: ...
 
     def retriever(self, as_of: date) -> Retriever: ...
 
@@ -326,7 +329,7 @@ class Runner:
         except _ShuttingDown:
             return lambda: jobs.hand_back(job_id)
         except _Changed:
-            return lambda: jobs.replace(job, self.host.spending.last_call())
+            return lambda: jobs.replace(job, self.host.judge_config(), self.host.spending.last_call())
         except _Halt as halt:
             status, code, reason = halt.status, halt.code, halt.reason
             if status is JobStatus.QUEUED:
@@ -343,7 +346,10 @@ class Runner:
         return lambda: jobs.finish(job_id)
 
     def check(self, job: Job) -> None:
-        """Hỏi lại trước mỗi cặp: có đang tắt máy, đã bị hủy, mất quyền hoặc dừng gửi ra ngoài không."""
+        """Hỏi lại trước mỗi cặp và trước khi lưu.
+
+        Có đang tắt máy, đã bị hủy, mất quyền, đổi cách đối chiếu hoặc dừng gửi ra ngoài không.
+        """
         if self._stopping.is_set():
             raise _ShuttingDown
         if not self.jobs.is_running(job.job_id):
@@ -352,12 +358,39 @@ class Runner:
             self._require_rights(job)
         except ApiError as error:
             raise _Halt(JobStatus.FAILED, StopCode.FORBIDDEN, error.message) from error
+        self._require_same_config(job)
         if job.judge != "rules" and self.host.switch.is_stopped:
             raise _Halt(
                 JobStatus.PAUSED,
                 StopCode.OUTBOUND_STOPPED,
                 "HR đã dừng việc gửi nội dung ra ngoài. Mở lại rồi bấm Chạy tiếp.",
             )
+
+    def _require_same_config(self, job: Job) -> None:
+        now = self.host.judge_config()
+        if job.config == now:
+            return
+        if job.config is None and job.judge == now.judge:
+            raise _Halt(
+                JobStatus.PAUSED,
+                StopCode.JUDGE_UNKNOWN,
+                "Tác vụ này được tạo khi kho chưa ghi cấu hình đối chiếu, nên không biết các cặp đã xét dùng"
+                " mô hình hay luật nào.",
+            )
+        changes = job.config.changes_to(now) if job.config else [judge_change(job.judge, now.judge)]
+        raise _Halt(
+            JobStatus.PAUSED,
+            StopCode.JUDGE_CHANGED,
+            f"Cách đối chiếu đã đổi so với lúc tạo tác vụ này: {', '.join(changes)}. Kết luận của hai cách"
+            " không được gộp chung.",
+        )
+
+    def _with_config(self, job: Job) -> Job:
+        """Tác vụ cũ chưa xét cặp nào thì nhận cấu hình đang dùng, vì chưa có gì để gộp nhầm."""
+        now = self.host.judge_config()
+        if job.config or job.judge != now.judge or self.jobs.steps(job.job_id):
+            return job
+        return self.jobs.adopt(job.job_id, now)
 
     def _require_rights(self, job: Job) -> None:
         viewer = self.host.job_viewer(job)
@@ -373,19 +406,13 @@ class Runner:
 
     def _run(self, job: Job, attempt: _Attempt) -> None:
         host = self.host
+        job = self._with_config(job)
+        self.check(job)
         known = _Known()
         for step in self.jobs.steps(job.job_id):
             known.add(step)
-        self.check(job)
         budget = host.job_budget(job)
         judge = host.judge(budget)
-        if judge.name != job.judge:
-            raise _Halt(
-                JobStatus.PAUSED,
-                StopCode.JUDGE_CHANGED,
-                f"Tác vụ này được tạo với bộ đối chiếu {job.judge}, giờ máy chủ dùng {judge.name}."
-                " Đổi lại KG_JUDGE rồi bấm Chạy tiếp, hoặc hủy và tạo tác vụ mới.",
-            )
         with host.writing:
             before = versions_key(host.store)
             if known.outcomes and job.versions_key != before:
@@ -443,11 +470,15 @@ class Runner:
     def _save_part(
         self, job: Job, known: _Known, retriever: _RememberedSearch, attempt: _Attempt, why: str
     ) -> None:
-        """Lưu phần đã xét khi tạm dừng, để người dùng xử lý trước. Phần còn lại được ghi là chưa kiểm tra."""
+        """Lưu phần đã xét khi tạm dừng, để người dùng xử lý trước. Phần còn lại được ghi là chưa kiểm tra.
+
+        Tài liệu, quyền hoặc cách đối chiếu đã đổi thì không lưu, vì phần này không còn khớp với kho.
+        """
         before = (self.jobs.get(job.job_id) or job).versions_key
         replay = _Replay(job.judge, known, f"tác vụ đang tạm dừng: {why.rstrip('.')}")
         with self.host.writing:
-            if self.jobs.is_running(job.job_id) and versions_key(self.host.store) == before:
+            is_same = versions_key(self.host.store) == before and self.host.judge_config() == job.config
+            if is_same and self.jobs.is_running(job.job_id):
                 self._commit(job, retriever, replay, attempt)
 
     def _save(

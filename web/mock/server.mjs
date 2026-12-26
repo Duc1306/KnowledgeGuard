@@ -371,6 +371,7 @@ function createJob({ kind, doc_id, as_of }, user, role) {
 		has_result: true,
 		can_cancel: false,
 		can_resume: false,
+		can_replace: false,
 	};
 	jobs.unshift({ ...job, result });
 	return job;

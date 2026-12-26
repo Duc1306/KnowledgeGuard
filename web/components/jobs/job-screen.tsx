@@ -28,14 +28,6 @@ export function JobScreen({ jobId }: { jobId: string }) {
 				<h1>{jobTitle(job)}</h1>
 			</header>
 			<JobFacts job={job} onChanged={opened.reload} />
-			{job.status === "outdated" ? (
-				<p>
-					Tài liệu hoặc quyền xem đã đổi trong lúc chạy, nên kết quả này không được lưu.{" "}
-					{job.replaced_by === null ? null : (
-						<Link href={`/tac-vu/${encodeURIComponent(job.replaced_by)}`}>Mở lượt mới</Link>
-					)}
-				</p>
-			) : null}
 			{outcome === null ? (
 				isMoving(job) ? (
 					<p className={styles.soft}>Kết quả hiện ở đây khi tác vụ xong. Bạn có thể đóng trang này.</p>

@@ -18,6 +18,7 @@ Vai trò: `hr`, `doc_owner`, `ai_team`, `staff`. Biến `KG_AUTH` chọn cách A
 | Quét lại (`rescans`), vì việc này có thể đóng cảnh báo | `hr`, và `doc_owner` đang phụ trách tài liệu đó |
 | Xem và tạo tác vụ nền (`jobs`), xem chi phí trong ngày | `hr`, `doc_owner`, `ai_team`. Tác vụ quét lại cần đúng quyền của `rescans` |
 | Hủy và chạy tiếp tác vụ nền | `hr`, và người đã tạo tác vụ |
+| Tạo lượt mới thay cho tác vụ dừng vì cách đối chiếu đã đổi | Như chạy tiếp, và cần đúng quyền như lúc tạo tác vụ |
 | Dừng hoặc mở lại việc gửi ra ngoài, đồng bộ thư mục ngay | `hr` |
 | Xem và nhập tệp trong thư mục được theo dõi | `hr`, và `doc_owner` với tệp của tài liệu họ phụ trách |
 | Quản lý tài khoản | `hr` |
@@ -79,7 +80,8 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `GET /jobs` | | `Job[]`, mới nhất trước, gồm mọi tác vụ chưa xong và 50 tác vụ gần nhất |
 | `GET /jobs/{job_id}` | | `Job` kèm `result`: `ScanResult`, `AuditResult`, kết quả của `/rescans`, hoặc `null` |
 | `POST /jobs/{job_id}/cancel` | | `Job`. Tác vụ đang chạy dừng trước cặp tiếp theo. 409 `blocked` khi đã dừng |
-| `POST /jobs/{job_id}/resume` | | `Job`. Chạy tiếp tác vụ `paused` hoặc `failed` với ngân sách mới. 409 `blocked` với trạng thái khác |
+| `POST /jobs/{job_id}/resume` | | `Job`. Chạy tiếp tác vụ `paused` hoặc `failed` với ngân sách mới. 409 `blocked` với trạng thái khác, hoặc khi `stop.code` là `judge_unknown` |
+| `POST /jobs/{job_id}/replace` | | 202 và `Job` là lượt mới cho cùng việc, cùng tài liệu và cùng ngày. Gửi lại thì nhận lại đúng lượt đó. 409 `blocked` khi tác vụ không dừng vì `judge_changed` hoặc `judge_unknown` |
 | `GET /outbound` | | `Outbound` |
 | `PUT /outbound/stop` | `{stopped, note}`; `note` bắt buộc | `Outbound`. Có hiệu lực từ yêu cầu tiếp theo tới LLM, ở mọi tuyến |
 | `GET /source` | | `Source`; `enabled` là `false` khi không đặt `KG_SOURCE_DIR` |
@@ -311,8 +313,8 @@ type Job = {
 	job_id: string; kind: "scan" | "audit" | "rescan"; doc_id: string | null; as_of: string; judge: string;
 	status: "queued" | "running" | "paused" | "failed" | "canceled" | "outdated" | "done";
 	stop: {
-		code: "budget" | "daily_budget" | "outbound_stopped" | "judge_changed" | "forbidden"
-			| "invalid_data" | "llm_access" | "temporary" | "internal";
+		code: "budget" | "daily_budget" | "outbound_stopped" | "judge_changed" | "judge_unknown"
+			| "forbidden" | "invalid_data" | "llm_access" | "temporary" | "internal";
 		reason: string;
 	} | null;
 	requested_by: string;
@@ -326,6 +328,7 @@ type Job = {
 	created_at: string; started_at: string | null; finished_at: string | null;
 	replaced_by: string | null; // tác vụ mới, khi status là outdated
 	has_result: boolean; can_cancel: boolean; can_resume: boolean;
+	can_replace: boolean; // dừng vì cách đối chiếu đã đổi, và người xem được tạo lượt mới
 };
 
 type Outbound = {
@@ -535,6 +538,13 @@ Nội dung chỉ rời máy khi `KG_OUTBOUND=on` và nhà cung cấp nằm trong
 
 Tác vụ nền cho cùng kết quả với đường dẫn đồng bộ tương ứng. `result` được che theo người đang xem, không theo người tạo. Khi `status` là `paused`, `result` là phần đã xét: cảnh báo của phần này đã vào kho, và đoạn chưa tới lượt nằm trong `unchecked`. Lỗi tạm thời của LLM được thử lại sau 30, 60 rồi 120 giây, trong lúc đó `status` là `queued` và `next_try_at` có giá trị. Thiếu quyền, dữ liệu sai và khóa LLM hỏng thì dừng ngay với `failed`.
 
+Một tác vụ chỉ giữ kết luận của một cấu hình đối chiếu, được lưu lúc xếp việc: loại bộ đối chiếu, nhà cung cấp, mô hình, mã băm chỉ dẫn và schema, mã băm mã nguồn của luật và các bước kiểm tra, mô hình embedding và giới hạn số đoạn được đọc. Ngân sách, giới hạn trong ngày và thời gian không thuộc cấu hình. API không trả cấu hình này ra. Nó được so trước khi dùng lại phần đã xét, trước mỗi cặp hỏi bộ đối chiếu và trước khi lưu:
+
+- **`judge_changed`:** cấu hình đã đổi. Tác vụ là `paused`, không hỏi thêm và không lưu thêm kết quả. `stop.reason` nêu phần đã đổi. Đổi cấu hình về như cũ thì `resume` chạy tiếp được.
+- **`judge_unknown`:** tác vụ được tạo trước khi kho ghi cấu hình và đã xét một phần, nên không biết phần đó dùng mô hình nào. Chỉ còn cách tạo lượt mới. Tác vụ cũ chưa xét cặp nào thì nhận cấu hình đang dùng rồi chạy bình thường.
+
+Sau `replace`, tác vụ cũ là `outdated` với `replaced_by`. Nó giữ `result`, `stop`, số cặp và chi phí. Tác vụ `outdated` vì tài liệu hoặc quyền đã đổi thì có `stop` là `null` và bỏ phần đang làm. Phần đã lưu ở một lần tạm dừng trước đó vẫn mở được.
+
 Người duyệt tự xác nhận câu trả lời của chatbot đúng hay sai về nội dung. API chỉ tự chấm nguồn qua `source_correct` và `outcome`. `outcome` chỉ là `correct` hoặc `wrong_answer` sau khi có người xác nhận:
 
 - **`index_outdated`:** có ít nhất một nguồn được dẫn là bản cũ, tài liệu hết áp dụng hoặc đoạn đã thay, xét theo ngày được hỏi. Lượt chạy mở một `SyncTask` cho mỗi tài liệu như vậy, và không đổi trạng thái cảnh báo nào.
@@ -545,7 +555,7 @@ Người duyệt tự xác nhận câu trả lời của chatbot đúng hay sai 
 `SyncTask` đóng khi ở lượt chạy mới nhất của chatbot đó, mọi câu từng lộ bản cũ đều có mặt đúng một lần, giữ nguyên nội dung, `correct`, và nguồn vẫn đúng với kho lúc xác nhận. `as_of` của lượt đó không được sớm hơn `as_of` của việc. Câu khác không ảnh hưởng.
 
 - `missing` là các câu chưa đạt và lý do. Hai câu khác nội dung dưới cùng mã là hai dòng khác `key`. `question` là câu gốc, `null` khi lượt chạy đã bị dọn hoặc người gọi không được xem. Trống khi việc đã đóng.
-- `missing_elsewhere` là số câu còn thiếu về tài liệu của phòng ban khác chưa được chia sẻ. Mã của các câu đó không có trong `questions`, `missing` và `waivers`.
+- `missing_elsewhere` là số câu còn thiếu về tài liệu của phòng ban khác chưa được chia sẻ. Mã của các câu đó không có trong `questions`, `missing` và `waivers`. Việc có từ trước khi kho lưu nguồn của từng câu thì `questions` vẫn đủ mã. Câu đã xóa về tài liệu chưa được chia sẻ thì không ai bỏ được, cho tới khi hai phòng ban chia sẻ tài liệu hoặc câu được hỏi lại.
 - `waivers` là các câu đã được bỏ. `note` trống khi người gọi không được xem nguồn mong đợi của câu.
 - `closed_unconfirmed` là `true` khi việc đóng vì mọi câu đều bị bỏ, chưa có câu nào được xác nhận đúng.
 

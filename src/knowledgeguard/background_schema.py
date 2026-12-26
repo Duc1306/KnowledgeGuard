@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     versions_key TEXT, inputs TEXT NOT NULL DEFAULT '[]',
     planned INTEGER, judged INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
     active_ms INTEGER NOT NULL DEFAULT 0, reported_usd REAL NOT NULL DEFAULT 0,
-    result TEXT, trace_id TEXT, replaced_by TEXT,
+    result TEXT, trace_id TEXT, replaced_by TEXT, config TEXT,
     created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT
 );
 CREATE TABLE IF NOT EXISTS job_steps (

@@ -282,6 +282,7 @@ class Store(CaseTables):
                 db.execute("UPDATE llm_replies SET saved_at = ?", (_now(),))
         self._add_columns("runs", run_key="TEXT")
         self._add_columns("decisions", scope="TEXT", basis="TEXT", expires_on="TEXT")
+        self._add_columns("jobs", config="TEXT")
         with self._transaction() as db:
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS runs_by_key ON runs (run_key)")
             sync_questions.upgrade(db)

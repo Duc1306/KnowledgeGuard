@@ -592,11 +592,13 @@ export const job = object({
 	next_try_at: nullable(string),
 	created_at: string,
 	finished_at: nullable(string),
-	/** Tài liệu hoặc quyền đã đổi trong lúc chạy, nên có một tác vụ mới thay cho tác vụ này. */
+	/** Tài liệu, quyền hoặc cách đối chiếu đã đổi, nên có một tác vụ mới thay cho tác vụ này. */
 	replaced_by: nullable(string),
 	has_result: boolean,
 	can_cancel: boolean,
 	can_resume: boolean,
+	/** Tác vụ dừng vì cách đối chiếu đã đổi, và người xem được tạo lượt mới thay cho nó. */
+	can_replace: boolean,
 });
 export type Job = Decoded<typeof job>;
 export const jobs = array(job);

@@ -89,6 +89,7 @@ Nút **Chạy trong nền** ở trang quét và trang rà soát xếp việc và
 
 - **Tắt máy giữa chừng.** Mở lại API thì tác vụ tự chạy tiếp. Cặp đã xét không được hỏi lại.
 - **Tạm dừng.** Tác vụ dừng khi hết ngân sách của lượt, hết giới hạn trong ngày hoặc khi HR dừng gửi ra ngoài. Phần đã xét vẫn được lưu thành cảnh báo. Bấm **Chạy tiếp** để làm phần còn lại.
+- **Cách đối chiếu đã đổi.** Đổi `KG_JUDGE`, nhà cung cấp, mô hình, `KG_EMBEDDINGS`, hoặc cập nhật phần mềm có sửa luật hay chỉ dẫn gửi LLM thì tác vụ chưa xong sẽ tạm dừng trước lần hỏi tiếp theo. Bấm **Tạo lượt mới** để xét lại từ đầu. Phần đã xét và chi phí nằm lại ở tác vụ cũ. Nên chờ các tác vụ xong rồi mới đổi cấu hình hoặc cập nhật.
 - **Kết quả đã cũ.** Có người thêm phiên bản hoặc đổi quyền xem trong lúc chạy thì kết quả đang làm bị bỏ, và một tác vụ mới được xếp thay.
 - **Chi phí chưa xác định.** Khi LLM không trả lời, hệ thống không biết lần gọi đó đã bị tính tiền chưa nên tính theo mức cao nhất. Số thật nằm ở hóa đơn của nhà cung cấp.
 - **Dừng khẩn cấp.** HR mở trang **Tác vụ nền**, ghi lý do rồi bấm **Dừng gửi ra ngoài**. Việc dừng có hiệu lực ngay với quét, tác vụ nền và chatbot, và vẫn giữ sau khi khởi động lại. Câu hỏi đã gửi đi thì không rút lại được.

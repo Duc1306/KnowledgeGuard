@@ -219,6 +219,10 @@ export const api = {
 	resumeJob: (who: Identity, jobId: string) =>
 		read(who, `/jobs/${segment(jobId)}/resume`, contract.job, { method: "POST" }),
 
+	/** Trả về lượt mới. Bấm hai lần vẫn nhận cùng một lượt. */
+	replaceJob: (who: Identity, jobId: string) =>
+		read(who, `/jobs/${segment(jobId)}/replace`, contract.job, { method: "POST" }),
+
 	outbound: (who: Identity, signal?: AbortSignal) => read(who, "/outbound", contract.outbound, { signal }),
 
 	stopOutbound: (who: Identity, stopped: boolean, note: string) =>

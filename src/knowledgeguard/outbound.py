@@ -196,6 +196,7 @@ class OutboundGate:
         self._inner = inner
         self._refusal = refusal
         self.model = inner.model
+        self.service: str | None = getattr(inner, "service", None)  # LLM giả trong test không có tên này
         self.max_tokens = inner.max_tokens
 
     def refusal(self, sources: Iterable[DocRef]) -> str | None:

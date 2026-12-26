@@ -12,7 +12,7 @@ from knowledgeguard.api import AsOf, Service, ServiceDep, ViewerDep, audit_view,
 from knowledgeguard.audit import AuditResult
 from knowledgeguard.errors import ApiError, forbidden
 from knowledgeguard.job_runner import Runner, Worker
-from knowledgeguard.jobs import ACTIVE, RESUMABLE, Job, JobKind, NewJob, Requester
+from knowledgeguard.jobs import ACTIVE, Job, JobKind, NewJob, Requester
 from knowledgeguard.pipeline import RescanResult
 
 STOP_SECONDS = 10.0  # một lần gọi LLM dài hơn mức này thì bị bỏ, và được tính là chi phí chưa xác định
@@ -77,31 +77,14 @@ def create_job(
     background: BackgroundDep,
 ) -> dict[str, Any]:
     """Xếp một lượt chạy nền rồi trả lời ngay. Gửi lại khi việc đó chưa xong thì nhận lại đúng tác vụ cũ."""
-    viewer.require_run("chạy tác vụ này")
-    if not viewer.user:
-        raise forbidden("Thiếu tên người yêu cầu. Gửi header X-KG-User.")
+    who = _requester(service, request, viewer)
     if (body.kind is JobKind.AUDIT) != (body.doc_id is None):
         message = "Quét và quét lại cần mã tài liệu. Rà soát toàn kho thì không ghi mã tài liệu."
         raise ApiError(422, "invalid_request", message)
-    if body.doc_id is not None:
-        viewer.require_read(service.current(body.doc_id))
-    if body.kind is JobKind.RESCAN and body.doc_id:
-        viewer.require_rescan(body.doc_id)
-    is_signed_in = service.settings.auth == "password"
-    account = accounts_api.current_account(request).username if is_signed_in else None
-    job = service.jobs.add(
-        NewJob(
-            body.kind,
-            body.doc_id,
-            body.as_of,
-            service.judge(service.budget()).name,
-            Requester(viewer.user, viewer.role, account),
-        ),
-        service.spending.last_call(),
-    )
-    background.worker.wake()
-    response.headers["Location"] = f"/api/jobs/{job.job_id}"
-    return job_view(service, job, viewer)
+    _require_document(service, viewer, body.kind, body.doc_id)
+    new = NewJob(body.kind, body.doc_id, body.as_of, service.judge_config(), who)
+    job = service.jobs.add(new, service.spending.last_call())
+    return _queued(job, response, service, viewer, background)
 
 
 @router.get("/jobs")
@@ -140,6 +123,28 @@ def resume_job(
     return job_view(service, _existing(service, job_id, viewer), viewer)
 
 
+@router.post("/jobs/{job_id}/replace", status_code=202)
+def replace_job(
+    job_id: str,
+    request: Request,
+    response: Response,
+    service: ServiceDep,
+    viewer: ViewerDep,
+    background: BackgroundDep,
+) -> dict[str, Any]:
+    """Tạo lượt mới cho đúng việc của tác vụ dừng vì cách đối chiếu đã đổi. Gửi lại thì nhận lại lượt đó."""
+    old = _existing(service, job_id, viewer)
+    who = _requester(service, request, viewer)
+    viewer.require_resume_job(old.doc_id, old.requester.name, old.kind is JobKind.RESCAN)
+    _require_document(service, viewer, old.kind, old.doc_id)
+    new = NewJob(old.kind, old.doc_id, old.as_of, service.judge_config(), who)
+    job = service.jobs.start_over(job_id, new, service.spending.last_call())
+    if job is None:
+        message = "Chỉ tạo lượt mới được từ tác vụ dừng vì cách đối chiếu đã đổi. Tải lại trang."
+        raise ApiError(409, "blocked", message)
+    return _queued(job, response, service, viewer, background)
+
+
 @router.get("/outbound")
 def get_outbound(service: ServiceDep, viewer: ViewerDep) -> dict[str, Any]:
     viewer.require_jobs("xem việc gửi ra ngoài")
@@ -168,6 +173,30 @@ def set_outbound_stop(body: StopRequest, service: ServiceDep, viewer: ViewerDep)
     return get_outbound(service, viewer)
 
 
+def _requester(service: Service, request: Request, viewer: Viewer) -> Requester:
+    viewer.require_run("chạy tác vụ này")
+    if not viewer.user:
+        raise forbidden("Thiếu tên người yêu cầu. Gửi header X-KG-User.")
+    is_signed_in = service.settings.auth == "password"
+    account = accounts_api.current_account(request).username if is_signed_in else None
+    return Requester(viewer.user, viewer.role, account)
+
+
+def _require_document(service: Service, viewer: Viewer, kind: JobKind, doc_id: str | None) -> None:
+    if doc_id is not None:
+        viewer.require_read(service.current(doc_id))
+    if kind is JobKind.RESCAN and doc_id:
+        viewer.require_rescan(doc_id)
+
+
+def _queued(
+    job: Job, response: Response, service: Service, viewer: Viewer, background: Background
+) -> dict[str, Any]:
+    background.worker.wake()
+    response.headers["Location"] = f"/api/jobs/{job.job_id}"
+    return job_view(service, job, viewer)
+
+
 def _is_seen(job: Job, viewer: Viewer) -> bool:
     return viewer.may_see_job(job.doc_id, job.requester.name)
 
@@ -182,6 +211,7 @@ def _existing(service: Service, job_id: str, viewer: Viewer) -> Job:
 def job_view(service: Service, job: Job, viewer: Viewer) -> dict[str, Any]:
     spent = service.spending.of_job(job.job_id)
     requester, is_rescan = job.requester.name, job.kind is JobKind.RESCAN
+    may_resume = viewer.may_resume_job(job.doc_id, requester, is_rescan)
     is_known = _is_known(job, viewer)
     # Lý do dừng có thể nêu mã tài liệu, và rà soát toàn kho đọc cả tài liệu của phòng ban khác.
     is_private = service.store.default_department is not None and job.doc_id is None
@@ -211,7 +241,8 @@ def job_view(service: Service, job: Job, viewer: Viewer) -> dict[str, Any]:
         "replaced_by": job.replaced_by,
         "has_result": job.result is not None and is_known,
         "can_cancel": job.status in ACTIVE and viewer.may_cancel_job(job.doc_id, requester),
-        "can_resume": job.status in RESUMABLE and viewer.may_resume_job(job.doc_id, requester, is_rescan),
+        "can_resume": job.is_resumable and may_resume,
+        "can_replace": job.needs_new_run and may_resume and viewer.may_start_job(job.doc_id, is_rescan),
     }
 
 
