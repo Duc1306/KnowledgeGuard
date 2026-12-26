@@ -136,13 +136,13 @@ def test_pdf_gives_one_chunk_per_page(tmp_path: Path) -> None:
     ]
 
 
-def test_pdf_page_without_text_raises(tmp_path: Path) -> None:
+def test_pdf_without_any_text_raises(tmp_path: Path) -> None:
     writer = PdfWriter()
     writer.add_blank_page(width=100, height=100)
     writer.write(tmp_path / "scan.pdf")
     (tmp_path / "scan.meta").write_text(META, encoding="utf-8")
 
-    with pytest.raises(IngestError, match="trang 1"):
+    with pytest.raises(IngestError, match="không trang nào trong 1 trang có chữ"):
         parse_file(tmp_path / "scan.pdf")
 
 

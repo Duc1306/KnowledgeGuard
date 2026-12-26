@@ -12,6 +12,54 @@
 	justify-items: start;
 }
 
+.reading {
+	grid-column: 1 / -1;
+}
+
+.gaps {
+	display: grid;
+	gap: 0.5rem;
+}
+
+.gaps blockquote {
+	font: 400 1.0625rem/1.5 var(--quote);
+	overflow-wrap: anywhere;
+}
+
+.withdraw {
+	width: 100%;
+}
+
+.withdraw summary {
+	color: var(--pen);
+	cursor: pointer;
+}
+
+.withdraw > :not(summary) {
+	margin-top: 0.5rem;
+}
+
+.confirm {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: start;
+	width: 100%;
+}
+
+.confirm label {
+	font-weight: 600;
+}
+
+.confirm textarea {
+	width: 100%;
+	min-height: 4.5rem;
+	resize: vertical;
+}
+
+.error {
+	color: var(--stamp);
+}
+
 .paper {
 	padding: 2.5rem clamp(1rem, 5vw, 4rem);
 	background: var(--paper);
@@ -79,6 +127,6 @@
 	}
 
 	.about {
-		grid-row: 2;
+		grid-row: 3;
 	}
 }

@@ -1,8 +1,15 @@
-"""Che thông tin cá nhân trước khi gửi văn bản ra ngoài và khôi phục lại sau đó."""
+"""Che thông tin cá nhân trước khi gửi văn bản ra ngoài và khôi phục lại sau đó.
+
+Chỉ che loại có mẫu chắc chắn: email, số điện thoại, giấy tờ, tài khoản, mã nhân viên và tiền lương của một
+người được nêu tên. Không che tên riêng, địa chỉ, ngày sinh, thông tin sức khỏe, bảng lương không có câu
+chữ đi kèm. Tài liệu có những nội dung đó phải được đánh dấu không gửi ra ngoài.
+"""
 
 import re
 import unicodedata
+from bisect import bisect_right
 from collections.abc import Mapping, Sequence
+from itertools import accumulate
 
 # "đ/c", "đồng chí", "triệu tập" và "tỷ lệ" không phải đơn vị tiền.
 _AMOUNT_UNIT = re.compile(
@@ -32,6 +39,13 @@ _IDENTITY = r"(?:cccd|cmnd|cmt|căn cước|chứng minh|hộ chiếu|passport|�
 _IDENTITY_CUE = rf"(?:{_IDENTITY}[^\d\n;{_HIDDEN}]{{0,40}}?)"
 _DISTANT_IDENTITY_CUE = rf"(?:{_IDENTITY}[^\d{_HIDDEN}]{{0,120}}?)"
 _IDENTITY_NUMBER = rf"(?:(?<!\w)[a-z] ?\d{{7,8}}|\d(?:{_GAP}\d){{11}}|\d(?:{_GAP}\d){{8}})"
+# Một số bị ngắt sang dòng sau đúng một lần. Phần đầu phải đủ dài để không ghép nhầm các ô của một bảng.
+_BREAK = r"[ .-]{0,2}\n[ \t>]{0,8}"
+_IN_LINE = r"[ .-]?"
+_EMPLOYEE_CUE = (
+    r"(?:(?<!\w)(?:mã(?: số)? (?:nhân viên|nhân sự|cán bộ|nv|cbnv)|mnv|msnv|employee (?:id|code))(?!\w)"
+    r"\s{0,3}(?:là|số)?\s{0,3}[:=(-]?\s{0,3})"
+)
 _ACCOUNT_CUE = rf"(?:(?:tài khoản|stk|(?<!\w)tk)[^\d.;{_HIDDEN}]{{0,20}})"
 
 
@@ -74,14 +88,71 @@ _PATTERNS = tuple(
             "TAI_KHOAN",
             rf"{_START}{_NOT_YEARS}(?:\d{{10,19}}|\d{{4}}(?:[ -]\d{{4}}){{3}}(?:[ -]\d{{1,3}})?){_END}",
         ),
+        (
+            "MA_NV",
+            rf"(?P<near>{_EMPLOYEE_CUE})(?P<value>(?:[a-z]{{1,6}}[-_.]?)?\d{{3,10}}(?:[-_]\d{{1,6}})?)(?![\w/])",
+        ),
+        ("MA_NV", r"(?<!\w)(?-i:NV)[-_]?\d{4,8}(?!\w)"),
     )
 )
+
+
+def _broken(digits: int, head: str, least: int) -> str:
+    """Dãy `digits` chữ số mở đầu bằng `head`, có đúng một chỗ xuống dòng sau ít nhất `least` chữ số.
+
+    `head` khớp hai chữ số đầu. Phần sau chỗ ngắt có ít nhất hai chữ số.
+    """
+    ways = (
+        rf"(?:{_IN_LINE}\d){{{first - 2}}}{_BREAK}\d(?:{_IN_LINE}\d){{{digits - first - 1}}}"
+        for first in range(least, digits - 1)
+    )
+    return rf"{head}(?:{'|'.join(ways)})"
+
+
+_BROKEN_PATTERNS = tuple(
+    (kind, re.compile(pattern, re.IGNORECASE))
+    for kind, pattern in (
+        (
+            "GIAY_TO",
+            rf"{_IDENTITY_CUE}(?P<value>{_broken(12, r'0\d', 3)}|{_broken(9, r'\d\d', 3)}){_END}",
+        ),
+        ("SDT", rf"{_PHONE_CUE}(?P<value>{_broken(10, '0[35789]', 3)}|{_broken(11, '02', 3)}){_END}"),
+        ("SDT", rf"{_START}(?P<value>{_broken(10, '0[35789]', 4)}){_END}"),
+        ("SDT", rf"{_START}(?P<value>\+84{_IN_LINE}{_broken(9, r'[35789]\d', 2)}){_END}"),
+    )
+)
+
+# Tiền lương chỉ là thông tin cá nhân khi câu gắn nó với một người. Mức chung phải giữ nguyên để đối chiếu.
+_UPPER = "".join(char for char in map(chr, range(0x41, 0x1EFA)) if char.isupper() and char.isalpha())
+_NAME = rf"(?-i:[{_UPPER}])\w*"
+_TITLE = r"(?:anh|chị|ông|bà|em|cô|chú|bạn|đồng chí|đ/c)"
+_SURNAME = (
+    r"(?-i:Nguyễn|Trần|Lê|Phạm|Hoàng|Huỳnh|Phan|Vũ|Võ|Đặng|Bùi"
+    r"|Đỗ|Hồ|Ngô|Dương|Lý|Đinh|Trịnh|Đoàn|Mai|Trương|Lâm)"
+)
+_PERSON = rf"(?:{_TITLE} {_NAME}|(?!Hồ Chí Minh|Lâm Đồng){_SURNAME}(?: {_NAME}){{1,3}})"
+_PAY = r"(?<!\w)(?:lương|thu nhập)(?!\w)"
+_PERSONAL_PAY = re.compile(
+    rf"{_PAY}[^\n;]{{0,40}}?(?<!\w)(?:của|cho) {_PERSON}(?!\w)"
+    # Từ xưng hô viết thường hoặc đứng đầu câu, vì "chi nhánh Bà Triệu" là địa chỉ.
+    rf"|(?:(?<!\w)(?-i:anh|chị|ông|bà|em|cô|chú|bạn|đồng chí|đ/c) {_NAME}|^\W*{_PERSON})(?: {_NAME}){{0,3}}"
+    rf"[^\n;]{{0,40}}?(?:hưởng|nhận|có|được trả|[:,(-])\s?(?:mức |tổng |tiền )*{_PAY}",
+    re.IGNORECASE,
+)
+_MONEY = r"(?:đồng|đ|vnđ|vnd|usd|triệu|tr|nghìn|ngàn)(?!\w)(?:\s*đồng)?"
+_PER_UNIT = r"\s*/\s*(?:ngày|giờ|ca|đêm|bữa|lần|người)"  # mức theo lượt là chính sách chung, không phải lương
+_PAY_AMOUNT = re.compile(
+    rf"(?<![\d.,])(?:\d{{1,3}}(?:[., ]\d{{3}})*(?:[.,]\d{{1,2}})?(?=\s*{_MONEY}(?!{_PER_UNIT}))"
+    rf"|\d{{1,3}}(?:[., ]\d{{3}}){{2,}}(?![\d.,]*\d|\s*{_MONEY}|{_PER_UNIT}))",
+    re.IGNORECASE,
+)
+_SENTENCE = re.compile(r"(?:[^\n;.]|\.(?!\s))+")
 # "03-05/08/2027" hoặc "03/05 - 08/05 10 ngày" có đủ chữ số của một số điện thoại.
 _DATE_INSIDE = re.compile(
     r"(?<!\d)\d{1,2}/\d{1,2}/(?:19|20)\d{2}(?!\d)|(?<![\d/])\d{1,2}/(?:19|20)\d{2}(?!\d)"
     r"|(?<![\d/.-])(?:0?[1-9]|[12]\d|3[01])[/.](?:0?[1-9]|1[0-2])(?![\d/.-])"
 )
-MASK_TOKEN = re.compile(r"\[(?:EMAIL|SDT|GIAY_TO|TAI_KHOAN)_\d+\]")
+MASK_TOKEN = re.compile(r"\[(?:EMAIL|SDT|GIAY_TO|TAI_KHOAN|MA_NV|LUONG)_\d+\]")
 
 
 def mask(text: str) -> tuple[str, dict[str, str]]:
@@ -108,31 +179,46 @@ def mask_all(texts: Sequence[str]) -> tuple[list[str], dict[str, str]]:
             tokens[value], mapping[token] = token, value
         return tokens[value]
 
-    joined = "\n".join(texts)  # không giá trị nào chứa dấu xuống dòng, nên không nhãn nào vắt qua hai văn bản
-    pieces, position = [], 0
-    for start, end, kind in _find(joined):
-        pieces += (joined[position:start], token_for(kind, joined[start:end]))
-        position = end
-    pieces.append(joined[position:])
-    lines = iter("".join(pieces).split("\n"))
-    return ["\n".join(next(lines) for _ in range(text.count("\n") + 1)) for text in texts], mapping
+    # Tìm trên văn bản ghép, vì từ khóa có thể nằm ở tiêu đề còn con số nằm ở nội dung.
+    ends = list(accumulate(len(text) + 1 for text in texts))
+    found = iter([*_find("\n".join(texts), ends), None])
+    value, results = next(found), []
+    for text, stop in zip(texts, ends, strict=True):
+        offset = stop - len(text) - 1
+        pieces, position = [], 0
+        while value and value[0] < stop:  # `_find` không trả về giá trị nào vắt qua hai văn bản
+            start, end = value[0] - offset, value[1] - offset
+            pieces += (text[position:start], token_for(value[2], text[start:end]))
+            position, value = end, next(found)
+        results.append("".join([*pieces, text[position:]]))
+    return results, mapping
 
 
 def restore(text: str, mapping: Mapping[str, str]) -> str:
     return MASK_TOKEN.sub(lambda match: mapping.get(match.group(), match.group()), text)
 
 
-def _find(text: str) -> list[tuple[int, int, str]]:
-    """Vị trí của từng giá trị cần che, theo thứ tự xuất hiện."""
+def _find(text: str, ends: Sequence[int]) -> list[tuple[int, int, str]]:
+    """Vị trí của từng giá trị cần che, theo thứ tự xuất hiện. `ends` là chỗ kết thúc của từng văn bản."""
     plain, origin = _simplify(text)
     found = []
-    for kind, regex in _PATTERNS:
+    for kind, regex in (*_BROKEN_PATTERNS, *_PATTERNS):
         for match in regex.finditer(plain):
             start, end = match.span("value" if "value" in regex.groupindex else 0)
-            if _is_readable(plain, start, end, named=bool(match.groupdict().get("near"))):
+            if bisect_right(ends, origin[start]) != bisect_right(ends, origin[end - 1]):
+                continue
+            if "\n" in plain[start:end]:
+                # Đứng sau là đơn vị tiền thì dòng dưới là một mức, không phải phần còn lại của số bị ngắt.
+                if _AMOUNT_UNIT.match(plain, end):
+                    continue
+            elif _is_readable(plain, start, end, named=bool(match.groupdict().get("near"))):
                 continue
             found.append((origin[start], origin[end], kind))
             plain = plain[:start] + _HIDDEN * (end - start) + plain[end:]
+    for sentence in _SENTENCE.finditer(plain):
+        if _PERSONAL_PAY.search(sentence.group()):
+            for amount in _PAY_AMOUNT.finditer(plain, *sentence.span()):
+                found.append((origin[amount.start()], origin[amount.end()], "LUONG"))
     return sorted(found)
 
 

@@ -1,0 +1,92 @@
+.calendar {
+	display: grid;
+	gap: 1.25rem;
+	max-width: 48rem;
+	overflow-wrap: anywhere;
+}
+
+.form {
+	display: grid;
+	gap: 0.35rem;
+	justify-items: start;
+	max-width: 30rem;
+}
+
+.form > label,
+.form legend {
+	font-weight: 600;
+}
+
+.form textarea,
+.form > input {
+	width: 100%;
+}
+
+.form textarea {
+	resize: vertical;
+}
+
+.form small {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.form fieldset {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem 1.5rem;
+	margin: 0.35rem 0;
+	padding: 0;
+	border: 0;
+}
+
+.form fieldset label {
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	min-height: 2rem;
+}
+
+.done {
+	color: var(--pen);
+}
+
+.done:empty {
+	display: none;
+}
+
+.error {
+	color: var(--stamp);
+}
+
+.table {
+	width: 100%;
+	border-collapse: collapse;
+	text-align: left;
+}
+
+.table th,
+.table td {
+	padding: 0.5rem 1rem 0.5rem 0;
+	vertical-align: baseline;
+}
+
+.table thead th {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.table tbody tr {
+	border-top: 1px solid var(--desk-deep);
+}
+
+.table tbody th {
+	font-weight: 650;
+}
+
+.calendar summary {
+	padding: 0.4rem 0;
+	color: var(--pen);
+	cursor: pointer;
+}

@@ -94,6 +94,65 @@
 	font-weight: 650;
 }
 
+.pending {
+	color: var(--pen);
+	font-weight: 650;
+}
+
+.target,
+.review {
+	display: grid;
+	gap: 0.3rem;
+	justify-items: start;
+}
+
+.target select {
+	max-width: 100%;
+}
+
+.review input {
+	width: 100%;
+}
+
+.review label,
+.target label {
+	font-size: 0.875rem;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	margin-top: 0.3rem;
+}
+
+.comparison,
+.tasks {
+	display: grid;
+	gap: 0.5rem;
+	max-width: 44rem;
+}
+
+.comparison h2 {
+	font-size: 1rem;
+}
+
+.tasks {
+	padding: 1rem 1.25rem;
+	background: var(--paper);
+	overflow-wrap: anywhere;
+}
+
+.taskList {
+	display: grid;
+	gap: 0.6rem;
+}
+
+.tasks summary,
+.answer summary {
+	cursor: pointer;
+}
+
 .retrieved {
 	display: grid;
 	gap: 0.15rem;

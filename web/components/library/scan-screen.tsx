@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { DateField } from "@/components/date-field";
 import { useIdentity } from "@/components/identity-context";
+import { BackgroundButton } from "@/components/jobs/background-button";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
@@ -280,8 +281,26 @@ function UploadedNote({ upload }: { upload: Upload }) {
 					{doc_id} {version}, {title}
 				</Link>
 			</p>
+			<Waiting document={upload.document} />
 			<Unread upload={upload} />
 		</>
+	);
+}
+
+/** Tài liệu vừa tải lên mà chưa ghi ai được xem. */
+function Waiting({ document }: { document: DocumentInfo }) {
+	if (!document.awaiting_classification) return null;
+	return (
+		<Notice title={`${document.doc_id} đang chờ phân loại ai được xem`}>
+			<p>
+				File không ghi ai được xem, nên chỉ HR và {document.owner} thấy nội dung.{" "}
+				{document.can_update ? (
+					<Link href={versionHref(document.doc_id, document.version)}>Chọn vai được xem</Link>
+				) : (
+					"Nhờ họ chọn vai được xem ở trang của tài liệu."
+				)}
+			</p>
+		</Notice>
 	);
 }
 
@@ -319,6 +338,7 @@ function ChosenDocument({ document, upload }: { document: DocumentInfo; upload: 
 					{fresh.changed_clauses.length === 0 ? null : ` Điều khoản thay đổi: ${fresh.changed_clauses.join(", ")}.`}
 				</p>
 			)}
+			<Waiting document={document} />
 			{fresh === null ? null : <Unread upload={fresh} />}
 			<p>
 				<Link href="/kho/quet">Tải file khác lên</Link>
@@ -364,6 +384,7 @@ function ScanSteps({ job, document, today }: { job: Job; document: DocumentInfo;
 					<button type="button" data-primary="" disabled={running} onClick={() => void run()}>
 						{job === "scan" ? `Quét kho theo ${document.doc_id}` : `Kiểm tra lại cảnh báo của ${document.doc_id}`}
 					</button>
+					<BackgroundButton kind={job} docId={document.doc_id} asOf={asOf} disabled={running} onError={setError} />
 				</div>
 			</Step>
 			<Step title="Kết quả" ready={report !== null || running || error !== null}>

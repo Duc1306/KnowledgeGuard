@@ -14,7 +14,9 @@ import httpx2
 import openai
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
+from knowledgeguard import observability
 from knowledgeguard.models import Chunk, DocVersion, JudgeInput, Label, Verdict
+from knowledgeguard.outbound import DocRef, OutboundBlocked, OutboundConfigError, OutboundPolicy, refusal
 from knowledgeguard.privacy import MASK_TOKEN, mask_all, restore
 
 PROVIDER_ENV = "KG_LLM"
@@ -25,6 +27,7 @@ BEDROCK_REGION_ENV = "AWS_REGION"
 OPENAI_KEY_ENV = "OPENAI_API_KEY"
 ATTEMPTS = 2  # lần đầu và một lần thử lại khi đầu ra không hợp lệ
 PROMPT_OVERHEAD_TOKENS = 1_000  # phần API tự thêm quanh prompt và schema
+RETRY_SECONDS = 1.0  # chờ trước khi gọi lại sau lỗi tạm thời
 
 
 @dataclass(frozen=True)
@@ -60,6 +63,14 @@ class MissingAPIKeyError(JudgeError):
     """Chưa cấu hình khóa API."""
 
 
+class TransientLLMError(JudgeError):
+    """Lỗi có thể tự hết, như mất mạng hoặc quá tải. Chưa biết lần gọi này đã bị tính tiền hay chưa."""
+
+
+class LLMAccessError(JudgeError):
+    """Khóa, quyền hoặc hạn mức không dùng được. Gọi lại cũng hỏng cho tới khi có người sửa."""
+
+
 class BudgetExceeded(Exception):
     """Lần gọi tiếp theo có thể vượt giới hạn đã đặt."""
 
@@ -70,6 +81,8 @@ class LLMRequest:
     user: str
     schema: type[BaseModel]
     max_seconds: float
+    # Mọi tài liệu có nội dung trong `user`. Cổng gửi ra ngoài chặn yêu cầu để None.
+    sources: tuple[DocRef, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -236,6 +249,7 @@ class LLMJudge:
         self._client = client
         self._budget = budget
         self._cache = cache
+        self.model = client.model
 
     def judge(self, pair: JudgeInput) -> Verdict:
         blocks = [
@@ -269,6 +283,19 @@ class BaselineJudge:
         return _ask(self._client, self._budget, _RULES, blocks, Answer, pair)
 
 
+def prompt_hash(judge: str) -> str | None:
+    """Mã băm của mọi chỉ dẫn và schema mà bộ đối chiếu này gửi đi. None khi nó không dùng LLM."""
+    agent = [
+        (_RULES + _AGENT_RULES + _CONTEXT_RULES, AgentAnswer),
+        (_RULES + _AGENT_RULES + _FINAL_RULES, Answer),
+    ]
+    prompts = {LLMJudge.name: agent, BaselineJudge.name: [(_RULES, Answer)]}.get(judge)
+    if prompts is None:
+        return None
+    parts = [[system, schema.model_json_schema()] for system, schema in prompts]
+    return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
+
+
 def _passage(chunk: Chunk) -> _Block:
     return {
         "tai_lieu": chunk.doc_id,
@@ -297,17 +324,22 @@ def _ask(
     pair: JudgeInput,
     cache: ReplyCache | None = None,
 ) -> Verdict:
+    chunks = (pair.source, pair.target, *([pair.superseded] if pair.superseded else []), *pair.context)
+    sources = tuple(dict.fromkeys((chunk.doc_id, chunk.version) for chunk in chunks))
+    if reason := refusal(client, sources):
+        raise OutboundBlocked(reason)
     masked, mapping = _mask_blocks(blocks)
     prompt = f"Ngày đối chiếu: {pair.as_of.isoformat()}\n\n<du_lieu>\n{_encode(masked)}\n</du_lieu>"
     key = _question_key(client.model, system, prompt, schema)
     if cache and (known := cache.llm_reply(key)):
+        observability.count("cache_hits")
         return _to_verdict(schema.model_validate_json(known), mapping, pair)
     problem = ""
     for _ in range(ATTEMPTS):
         note = (
             f"\n\nLần trả lời trước không hợp lệ: {problem}. Hãy trả lời lại đúng schema." if problem else ""
         )
-        reply = _call(client, budget, system, prompt + note, schema)
+        reply = _call(client, budget, system, prompt + note, schema, sources)
         if reply.stop_reason == "refusal":
             raise JudgeError("LLM từ chối xử lý cặp này.")
         if reply.stop_reason != "end_turn":
@@ -332,14 +364,61 @@ def _question_key(model: str, system: str, prompt: str, schema: type[Answer]) ->
     return hashlib.sha256(json.dumps(parts, ensure_ascii=False).encode()).hexdigest()
 
 
-def _call(client: LLMClient, budget: Budget, system: str, user: str, schema: type[Answer]) -> LLMReply:
+def _call(
+    client: LLMClient,
+    budget: Budget,
+    system: str,
+    user: str,
+    schema: type[Answer],
+    sources: tuple[DocRef, ...],
+) -> LLMReply:
     # Một token dài ít nhất một byte, nên số byte là cận trên của số token đầu vào.
     schema_text = json.dumps(schema.model_json_schema(), ensure_ascii=False)
     input_limit = sum(len(part.encode()) for part in (system, user, schema_text)) + PROMPT_OVERHEAD_TOKENS
     reserved = cost_usd(client.model, input_limit, client.max_tokens)
-    budget.reserve(reserved)
-    reply = client.complete(LLMRequest(system, user, schema, budget.remaining_seconds))
-    budget.settle(reserved, cost_usd(client.model, reply.input_tokens, reply.output_tokens))
+    return complete_within(
+        "kg.judge_completion",
+        client,
+        budget,
+        reserved,
+        lambda: LLMRequest(system, user, schema, budget.remaining_seconds, sources),
+    )
+
+
+def complete_within(
+    step: str, client: LLMClient, budget: Budget, worst_usd: float, request: Callable[[], LLMRequest]
+) -> LLMReply:
+    """Giữ trước chi phí tối đa, gọi LLM, rồi tính lại theo số token thật. Lỗi tạm thời được gọi lại một lần.
+
+    Lần gọi lỗi vẫn giữ khoản tối đa vì có thể đã bị tính tiền, và lần gọi lại giữ thêm một khoản mới.
+    """
+    for is_last in (False, True):
+        budget.reserve(worst_usd)
+        try:
+            reply = complete(step, client, request())
+        except OutboundBlocked:
+            budget.settle(worst_usd, 0.0)  # bị chặn trước khi rời máy
+            raise
+        except TransientLLMError:
+            if is_last:
+                raise
+            time.sleep(RETRY_SECONDS)
+            continue
+        break
+    budget.settle(worst_usd, cost_usd(client.model, reply.input_tokens, reply.output_tokens))
+    return reply
+
+
+def complete(step: str, client: LLMClient, request: LLMRequest) -> LLMReply:
+    """Gọi LLM và ghi model, số token, chi phí vào trace. Nội dung hỏi và trả lời không được ghi."""
+    with observability.generation(step, model=client.model) as call:
+        reply = client.complete(request)
+        call.note(
+            input_tokens=reply.input_tokens,
+            output_tokens=reply.output_tokens,
+            cost_usd=cost_usd(client.model, reply.input_tokens, reply.output_tokens),
+            stop_reason=reply.stop_reason,
+        )
     return reply
 
 
@@ -391,7 +470,11 @@ def _describe(error: ValidationError) -> str:
 
 
 class _SdkClient:
-    """Phần chung của các bộ nối. SDK tự thử lại lỗi tạm thời `max_retries` lần."""
+    """Phần chung của các bộ nối.
+
+    SDK không tự gọi lại, vì khi đó ngân sách không biết đã có thêm một lần gọi. Việc này thuộc
+    `complete_within`.
+    """
 
     service: str
     default_model: str
@@ -405,7 +488,7 @@ class _SdkClient:
         model: str | None = None,
         max_tokens: int | None = None,
         timeout_seconds: float = 90.0,
-        max_retries: int = 1,
+        max_retries: int = 0,
         http_client: httpx2.Client | None = None,
     ) -> None:
         self._sdk = self._connect(max_retries, http_client)
@@ -433,21 +516,24 @@ class _SdkClient:
         try:
             return self._send(request, timeout)
         except (self.errors.AuthenticationError, self.errors.PermissionDeniedError) as error:
-            raise JudgeError(
+            raise LLMAccessError(
                 f"{self.service}: khóa không hợp lệ hoặc thiếu quyền (HTTP {error.status_code}).{self.hint}"
             ) from error
         except self.errors.NotFoundError as error:
-            raise JudgeError(f"{self.service} không có model {self.model}.{self.hint}") from error
+            raise LLMAccessError(f"{self.service} không có model {self.model}.{self.hint}") from error
         except self.errors.RateLimitError as error:
             if getattr(error, "code", None) == "insufficient_quota":
-                raise JudgeError(f"{self.service}: tài khoản đã hết hạn mức hoặc chưa nạp tiền.") from error
-            raise JudgeError(f"{self.service} đang giới hạn tần suất gọi. Hãy thử lại sau.") from error
+                raise LLMAccessError(
+                    f"{self.service}: tài khoản đã hết hạn mức hoặc chưa nạp tiền."
+                ) from error
+            raise TransientLLMError(f"{self.service} đang giới hạn tần suất gọi. Hãy thử lại sau.") from error
         except self.errors.APIStatusError as error:
-            raise JudgeError(f"{self.service} trả về lỗi HTTP {error.status_code}.{self.hint}") from error
+            kind = TransientLLMError if error.status_code >= 500 or error.status_code == 408 else JudgeError
+            raise kind(f"{self.service} trả về lỗi HTTP {error.status_code}.{self.hint}") from error
         except self.errors.APITimeoutError as error:
-            raise JudgeError(f"{self.service} không trả lời trong {timeout:g} giây.") from error
+            raise TransientLLMError(f"{self.service} không trả lời trong {timeout:g} giây.") from error
         except self.errors.APIConnectionError as error:
-            raise JudgeError(f"Không kết nối được tới {self.service}.") from error
+            raise TransientLLMError(f"Không kết nối được tới {self.service}.") from error
 
 
 class AnthropicClient(_SdkClient):
@@ -558,11 +644,19 @@ _PROVIDERS: dict[str, type[_SdkClient]] = {
 }
 
 
-def client_from_env() -> _SdkClient:
-    """Chọn nhà cung cấp theo KG_LLM và model theo KG_LLM_MODEL."""
+def client_from_env(policy: OutboundPolicy | None = None) -> _SdkClient:
+    """Chọn nhà cung cấp theo KG_LLM và model theo KG_LLM_MODEL.
+
+    Có khóa vẫn chưa đủ: chính sách gửi ra ngoài phải cho phép nhà cung cấp đó. `policy` để trống thì đọc từ
+    KG_OUTBOUND và KG_OUTBOUND_PROVIDERS.
+    """
     provider = os.environ.get(PROVIDER_ENV, "").strip() or "anthropic"
     if provider not in _PROVIDERS:
         raise JudgeError(f"{PROVIDER_ENV} phải là một trong {', '.join(_PROVIDERS)}, đang là '{provider}'.")
+    try:
+        (policy or OutboundPolicy.from_env(os.environ)).require(provider)
+    except (OutboundBlocked, OutboundConfigError) as error:
+        raise JudgeError(str(error)) from error
     return _PROVIDERS[provider](model=os.environ.get(MODEL_ENV, "").strip() or None)
 
 

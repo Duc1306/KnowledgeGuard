@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { UnreadDocuments } from "@/components/unread-documents";
 import { Verdict } from "@/components/verdict";
 import { auditSummaryOf, reasonsByPassage } from "@/lib/audit-summary";
-import type { Alert, AuditResult, Passage, RescanResult, ScanResult } from "@/lib/contract";
+import type { Alert, AuditResult, Passage, RescanResult, ScanResult, UnreadDocument } from "@/lib/contract";
 import { summaryOf } from "@/lib/scan-summary";
 import { exceptionNote, passageHref, placeOf } from "@/lib/wording";
 import styles from "./scan-report.module.css";
@@ -28,7 +29,7 @@ export function ScanReport({ result }: { result: ScanResult }) {
 				<RunNote run={result} name="Lượt quét" />
 			</div>
 			<AlertSection title="Cần xem lại" alerts={open} />
-			<PassageSection title="Chưa được kiểm tra" items={result.unchecked} />
+			<UncheckedSection unread={result.unread} items={result.unchecked} />
 			<PassageSection title="Cần chuẩn bị sửa" items={result.upcoming.map(aboutTarget)} />
 			<AlertSection title="Đã đánh dấu ngoại lệ từ trước" alerts={exceptions} />
 			{result.compatible.length > 0 ? (
@@ -59,7 +60,7 @@ export function AuditReport({ result }: { result: AuditResult }) {
 				<RunNote run={result} name="Lượt rà soát" />
 			</div>
 			<AlertSection title="Cần xem lại" alerts={open} showSource />
-			<PassageSection title="Chưa được kiểm tra" items={reasonsByPassage(result.unchecked)} />
+			<UncheckedSection unread={result.unread} items={reasonsByPassage(result.unchecked)} />
 			{result.skipped.length > 0 ? (
 				<section>
 					<h3>Tài liệu không áp dụng vào ngày này</h3>
@@ -105,15 +106,24 @@ function RunNote({
 }
 
 export function RescanReport({ docId, result }: { docId: string; result: RescanResult }) {
-	const { resolved, remaining } = result;
+	const { resolved, remaining, held, unread, unchecked } = result;
+	const open = remaining.length + held.length;
 	return (
 		<div className={styles.report}>
 			<p className={styles.lead} role="status">
-				{resolved.length + remaining.length === 0
+				{resolved.length + open === 0
 					? `${docId} không có cảnh báo nào đang mở.`
-					: `Đã xử lý ${resolved.length} cảnh báo của ${docId}, còn lại ${remaining.length}.`}
+					: `Đã xử lý ${resolved.length} cảnh báo của ${docId}, còn lại ${open}.`}
 			</p>
+			{unread.length > 0 ? (
+				<section>
+					<h3>Có phần chưa đọc được</h3>
+					<UnreadDocuments items={unread} />
+				</section>
+			) : null}
+			<AlertSection title="Chưa đóng được vì tài liệu đọc thiếu" alerts={held} />
 			<AlertSection title="Còn phải xem lại" alerts={remaining} />
+			<PassageSection title="Chưa được kiểm tra" items={unchecked} />
 			<AlertSection title="Đã xử lý" alerts={resolved} />
 			{resolved.length > 0 ? (
 				<p>
@@ -169,6 +179,18 @@ function PassageSection({ title, items }: { title: string; items: readonly Passa
 	return (
 		<section>
 			<h3>{title}</h3>
+			<PassageList items={items} />
+		</section>
+	);
+}
+
+/** Phần không đọc được của file gốc cũng là phần chưa kiểm tra. */
+function UncheckedSection({ unread, items }: { unread: readonly UnreadDocument[]; items: readonly PassageNote[] }) {
+	if (unread.length + items.length === 0) return null;
+	return (
+		<section>
+			<h3>Chưa được kiểm tra</h3>
+			<UnreadDocuments items={unread} />
 			<PassageList items={items} />
 		</section>
 	);

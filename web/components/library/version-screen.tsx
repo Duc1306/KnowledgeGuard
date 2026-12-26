@@ -10,7 +10,11 @@ import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo, DocumentVersion } from "@/lib/contract";
 import { canDecide, canRun, otherOwnerNote, viewOnlyNote } from "@/lib/identity";
 import { formatTime } from "@/lib/dates";
+import { readingSummary } from "@/lib/reading";
 import { passageHref, validityOf, versionHref } from "@/lib/wording";
+import { AccessForm, readersText } from "./access-form";
+import { DepartmentForm, departmentText } from "./department-form";
+import { ReadingPanel } from "./reading-panel";
 import styles from "./version-screen.module.css";
 
 export function VersionScreen({ docId, version }: { docId: string; version: string }) {
@@ -24,10 +28,11 @@ export function VersionScreen({ docId, version }: { docId: string; version: stri
 		);
 	}
 	if (opened.data === null) return <Loading>Đang mở tài liệu…</Loading>;
-	return <OpenedVersion key={identity.id} opened={opened.data} />;
+	return <OpenedVersion key={identity.id} opened={opened.data} onHidden={opened.reload} />;
 }
 
-function OpenedVersion({ opened }: { opened: DocumentVersion }) {
+/** `onHidden` chạy khi người phụ trách vừa bỏ quyền xem của chính vai mình. */
+function OpenedVersion({ opened, onHidden }: { opened: DocumentVersion; onHidden: () => void }) {
 	const { chunks } = opened;
 	const [document, setDocument] = useState(opened.document);
 	const identity = useIdentity();
@@ -47,6 +52,7 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 				<h1>{document.title}</h1>
 				{missing ? <p>Bản này không có {wanted}. Chọn bản khác để tìm đoạn đó.</p> : null}
 			</header>
+			<ReadingPanel document={document} onChanged={setDocument} />
 			<article className={styles.paper}>
 				{chunks.map((chunk) => (
 					<section
@@ -74,7 +80,13 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 					</div>
 					<div>
 						<dt>Trạng thái</dt>
-						<dd>{document.status === "published" ? "Đang công bố" : "Lưu trữ"}</dd>
+						<dd>
+							{document.withdrawn
+								? "Đã bị thu hồi khỏi kho nguồn. Bản này không còn được dùng để đối chiếu hay trả lời."
+								: document.status === "published"
+									? "Đang công bố"
+									: "Lưu trữ"}
+						</dd>
 					</div>
 					<div>
 						<dt>Hiệu lực</dt>
@@ -83,6 +95,27 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 					<div>
 						<dt>Người phụ trách</dt>
 						<dd>{document.owner}</dd>
+					</div>
+					{document.department === null ? null : (
+						<div>
+							<dt>Phòng ban</dt>
+							<dd>{departmentText(document.department)}</dd>
+							{document.department.changes.map((change, index) => (
+								<dd key={index} className={styles.change}>
+									{change.changed_by} đổi phòng ban hoặc chia sẻ lúc {formatTime(change.changed_at)}
+								</dd>
+							))}
+						</div>
+					)}
+					<div>
+						<dt>Ai được xem</dt>
+						<dd>{readersText(document)}</dd>
+						{document.local_only ? <dd>Không gửi ra dịch vụ bên ngoài</dd> : null}
+						{document.access_changes.map((change, index) => (
+							<dd key={index} className={styles.change}>
+								{change.changed_by} đổi quyền xem lúc {formatTime(change.changed_at)}
+							</dd>
+						))}
 					</div>
 					{document.supersedes === null ? null : (
 						<div>
@@ -102,6 +135,12 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 								))}
 						</div>
 					) : null}
+					{document.reading === null ? null : (
+						<div>
+							<dt>Mức đọc file gốc</dt>
+							<dd>{readingSummary(document.reading)}</dd>
+						</div>
+					)}
 					<div>
 						<dt>Nguồn chuẩn</dt>
 						<dd>{document.confirmed ? "Đã được xác nhận" : "Chưa được xác nhận"}</dd>
@@ -112,15 +151,35 @@ function OpenedVersion({ opened }: { opened: DocumentVersion }) {
 						))}
 					</div>
 				</dl>
+				{document.can_update ? (
+					<AccessForm
+						key={document.access_changes.length}
+						document={document}
+						onChanged={(changed) => {
+							if (changed.readable) setDocument(changed);
+							else onHidden();
+						}}
+					/>
+				) : null}
+				{document.department?.can_share ? (
+					<DepartmentForm
+						key={`phong-ban-${document.department.changes.length}`}
+						document={document}
+						department={document.department}
+						onChanged={setDocument}
+					/>
+				) : null}
 				{document.can_confirm ? (
 					<SourceConfirmation document={document} onChanged={setDocument} />
 				) : canDecide(identity) ? (
-					<p>{otherOwnerNote([document.owner], "xác nhận nguồn chuẩn")}</p>
+					<p>{otherOwnerNote([document.owner], "xác nhận nguồn chuẩn", identity.department)}</p>
 				) : null}
 				{mayRun ? (
 					<div className={styles.actions}>
 						<Link href={`/kho/quet?doc=${doc}`}>Quét kho theo {document.doc_id}</Link>
-						<Link href={`/kho/quet?doc=${doc}&viec=kiem-lai`}>Kiểm tra lại cảnh báo của {document.doc_id}</Link>
+						{document.can_update ? (
+							<Link href={`/kho/quet?doc=${doc}&viec=kiem-lai`}>Kiểm tra lại cảnh báo của {document.doc_id}</Link>
+						) : null}
 					</div>
 				) : (
 					<p>{viewOnlyNote(identity, "HR, chủ tài liệu hoặc nhóm AI", "quét")}</p>

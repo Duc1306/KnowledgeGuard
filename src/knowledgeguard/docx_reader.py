@@ -7,16 +7,30 @@ vị trí hiện trên màn hình sẽ khác số mục mà người dùng thấ
 import re
 import zipfile
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import BinaryIO, NamedTuple
 from xml.etree import ElementTree
 from xml.etree.ElementTree import Element
 
+from knowledgeguard import gaps
+from knowledgeguard.docx_runs import RunFormats, Runs
+from knowledgeguard.docx_xml import attribute as _attribute
+from knowledgeguard.docx_xml import characters as _characters
+from knowledgeguard.docx_xml import child as _child
+from knowledgeguard.docx_xml import is_on as _is_on
+from knowledgeguard.docx_xml import name as _name
+from knowledgeguard.docx_xml import value as _value
+from knowledgeguard.models import Gap, GapKind
+
 MAX_XML_BYTES = 20_000_000  # file nén nhỏ có thể bung ra rất lớn
 MAX_HEADING = 200
 PREAMBLE = "Phần mở đầu"
+_MARGINS = {"header": "Đầu trang", "footer": "Chân trang"}
 
+_CM = {"cm": 1.0, "mm": 0.1, "in": 2.54, "pt": 2.54 / 72, "px": 2.54 / 96}
+_EMU_PER_CM = 360_000
+_VML_SIDE = r"(?:^|;)\s*{}\s*:\s*([\d.]+)(cm|mm|in|pt|px)"
 _TRACKED = frozenset({"ins", "del", "moveFrom", "moveTo"})
 _KEYWORDS = "Chương|Phần|Mục|Điều|Phụ lục|Câu"
 _NUMBER = r"(?:\d+|[IVXLC]+|[A-Z])(?:\.\d+)*"
@@ -36,11 +50,18 @@ class Section(NamedTuple):
     heading: str
     body: str
     sources: tuple[Sources, ...] = ()  # mỗi dòng của `body` đến từ những đoạn văn nào, đếm từ đầu file
+    start: int = 0  # đoạn văn đầu tiên của mục, kể cả tiêu đề
+
+    @property
+    def locator(self) -> str:
+        return self.heading.split(". ", 1)[0].strip().removesuffix(".")
 
 
 class DocxContent(NamedTuple):
     sections: list[Section]
-    warnings: tuple[str, ...]
+    gaps: tuple[Gap, ...]
+    blocks: int
+    altered: frozenset[int] = frozenset()  # đoạn văn mà chữ đọc ra khác chữ nằm trong file
 
 
 @dataclass(frozen=True)
@@ -63,15 +84,18 @@ class _Node:
 
     def section(self, heading: str) -> Section:
         # Tiêu đề không có nội dung lẫn mục con thì chính nó là nội dung, không được bỏ mất.
-        return _section(heading, self.body or [(self.heading, self.sources)])
+        section = _section(heading, self.body or [(self.heading, self.sources)])
+        return section._replace(start=min((*self.sources, section.start)))
 
 
-def read_docx(path: Path | BinaryIO) -> DocxContent:
+def read_docx(path: Path | BinaryIO, title: str = "") -> DocxContent:
+    """Đọc phần nội dung. `title` để nhận ra đầu trang chỉ nhắc lại tên tài liệu."""
     try:
         with zipfile.ZipFile(path) as archive:
             document = _xml(archive, "word/document.xml")
             styles = _xml(archive, "word/styles.xml", required=False)
             numbering = _xml(archive, "word/numbering.xml", required=False)
+            margins = list(_margins(archive))
         if document is None:
             raise DocxError("file không có phần nội dung của Word")
         if any(_name(node) in _TRACKED for node in document.iter()):
@@ -80,15 +104,23 @@ def read_docx(path: Path | BinaryIO) -> DocxContent:
                 " mọi thay đổi rồi lưu lại"
             )
         body = _child(document, "body")
-        reader = _Reader(_Styles(styles), _Numbering(numbering), document)
+        runs = Runs(RunFormats(styles), [document, *(part for _, part in margins)])
+        reader = _Reader(_Styles(styles), _Numbering(numbering), document, runs)
         blocks = [block for block in reader.blocks(body if body is not None else ()) if block.text]
+        skipped = list(reader.skipped(document))
+        skipped += reader.misread()
+        around = [gap for place, part in margins for gap in reader.margin_gaps(place, part, title)]
     except zipfile.BadZipFile as error:
         raise DocxError("đây không phải file .docx hợp lệ, hoặc file đang đặt mật khẩu") from error
     except (ElementTree.ParseError, KeyError, ValueError, RecursionError, RuntimeError, OSError) as error:
         raise DocxError(f"không đọc được nội dung file Word: {error}") from error
     if not blocks:
         raise DocxError("file không có chữ nào đọc được. Nếu là bản scan, cần chuyển thành chữ trước")
-    return DocxContent(_sections(blocks), tuple(_warnings(document, reader.hidden)))
+    sections = _sections(blocks)
+    found = (replace(gap, place=_place(sections, paragraph)) for paragraph, gap in skipped)
+    return DocxContent(
+        sections, tuple(dict.fromkeys([*found, *around])), len(blocks), reader.numbers(runs.altered)
+    )
 
 
 def _xml(archive: zipfile.ZipFile, name: str, required: bool = True) -> Element | None:
@@ -104,31 +136,15 @@ def _xml(archive: zipfile.ZipFile, name: str, required: bool = True) -> Element 
     return ElementTree.fromstring(content)
 
 
-def _name(node: Element) -> str:
-    """Tên thẻ không kèm không gian tên, vì Word có hai bộ không gian tên cho cùng một định dạng."""
-    return node.tag.rpartition("}")[2] if isinstance(node.tag, str) else ""
-
-
-def _child(node: Element | None, *path: str) -> Element | None:
-    for name in path:
-        node = next((child for child in node if _name(child) == name), None) if node is not None else None
-    return node
-
-
-def _attribute(node: Element | None, name: str) -> str | None:
-    if node is None:
-        return None
-    return next((value for key, value in node.attrib.items() if key.rpartition("}")[2] == name), None)
-
-
-def _value(node: Element | None, *path: str) -> str | None:
-    return _attribute(_child(node, *path), "val")
-
-
-def _is_on(node: Element | None, name: str) -> bool | None:
-    """Thuộc tính bật tắt của Word. None nghĩa là không ghi."""
-    flag = _child(node, name)
-    return None if flag is None else _attribute(flag, "val") not in ("0", "false", "off")
+def _margins(archive: zipfile.ZipFile) -> Iterator[tuple[str, Element]]:
+    """Đầu trang và chân trang của mọi phần trong tài liệu, kèm tên vị trí."""
+    links = _xml(archive, "word/_rels/document.xml.rels", required=False)
+    for link in links if links is not None else ():
+        place = _MARGINS.get((_attribute(link, "Type") or "").rpartition("/")[2])
+        target = _attribute(link, "Target") or ""
+        name = target.lstrip("/") if target.startswith("/") else f"word/{target}"
+        if place and (part := _xml(archive, name, required=False)) is not None:
+            yield place, part
 
 
 class _Styles:
@@ -258,12 +274,25 @@ _ROMAN = (
 
 
 class _Reader:
-    def __init__(self, styles: _Styles, numbering: _Numbering, document: Element) -> None:
+    def __init__(self, styles: _Styles, numbering: _Numbering, document: Element, runs: Runs) -> None:
         self._styles = styles
         self._numbering = numbering
         paragraphs = (node for node in document.iter() if _name(node) == "p")
         self._order = {node: number for number, node in enumerate(paragraphs)}
-        self.hidden = False  # có chữ ẩn đã bị bỏ qua
+        self._read: set[Element] = set()  # các thẻ chữ đã được lấy
+        self._runs = runs
+
+    def numbers(self, paragraphs: Iterable[Element]) -> frozenset[int]:
+        return frozenset(self._order[node] for node in paragraphs if node in self._order)
+
+    def misread(self) -> Iterator[tuple[int, Gap]]:
+        """Chữ bị gạch ngang và chữ phông cũ chưa chắc đọc đúng."""
+        for node, text in self._runs.struck_text.items():
+            if node in self._order:
+                yield self._order[node], gaps.struck(text)
+        for node in self._runs.doubtful:
+            if node in self._order:
+                yield self._order[node], gaps.FONT
 
     def blocks(self, parent: Iterable[Element]) -> Iterator[_Block]:
         for node in parent:
@@ -282,10 +311,13 @@ class _Reader:
         chain = self._styles.chain(properties)
         names = [(_value(style, "name") or "").lower() for _, style in chain]
         if names and re.match(r"toc \d", names[0]):
+            self._read.update(node.iter())  # mục lục chỉ nhắc lại các tiêu đề
             return _Block("")
         text, is_bold = self._text(node, any(_is_on(_child(style, "rPr"), "b") for _, style in chain))
         text = "\n".join(" ".join(line.split()) for line in text.split("\n")).strip()
         if not text:
+            if node in self._runs.struck_text:
+                self._label(properties, chain)  # Word vẫn đánh số đoạn bị gạch
             return _Block("")
         label = self._label(properties, chain)
         return _Block(
@@ -311,8 +343,10 @@ class _Reader:
                 match _name(child):
                     case "r":
                         properties = _child(child, "rPr")
-                        if _is_on(properties, "vanish"):
-                            self.hidden = self.hidden or any(_name(item) == "t" for item in child)
+                        if child in self._runs.hidden:
+                            continue
+                        self._read.update(child)
+                        if child in self._runs.struck:
                             continue
                         text = "".join(map(_characters, child))
                         parts.append(text)
@@ -326,6 +360,61 @@ class _Reader:
 
         walk(node)
         return "".join(parts), bool(bold) and all(bold)
+
+    def skipped(self, node: Iterable[Element], paragraph: int = 0) -> Iterator[tuple[int, Gap]]:
+        """Các phần mà `blocks` bỏ qua, kèm số thứ tự của đoạn văn chứa phần đó hoặc đứng ngay trước nó."""
+        for child in node:
+            paragraph = self._order.get(child, paragraph)
+            match _name(child):
+                case "AlternateContent":
+                    # Các nhánh là cùng một nội dung, viết cho hai đời Word.
+                    yield from self.skipped(child[:1], paragraph)
+                    continue
+                case "txbxContent" if text := _all_text(child).strip():
+                    yield paragraph, gaps.text_box(text)
+                    continue
+                case "textpath" if text := _attribute(child, "string"):
+                    yield paragraph, gaps.text_box(text)
+                case "object" | "altChunk" | "subDoc":
+                    yield paragraph, gaps.EMBEDDED
+                    continue
+                case "r" if child in self._runs.hidden:
+                    if _all_text(child).strip():
+                        yield paragraph, gaps.HIDDEN_TEXT
+                    continue
+                case "sdt" if _is_contents_table(child):
+                    continue
+                case "drawing" if any(_name(item) == "blip" for item in child.iter()):
+                    yield paragraph, gaps.image(_drawing_size(child), _is_decorative(child))
+                case "shape" | "rect" | "roundrect" | "oval" if any(
+                    _name(item) == "imagedata" for item in child
+                ):
+                    yield paragraph, gaps.image(_vml_size(child))
+                case "contentPart":
+                    yield paragraph, gaps.image(None)  # nét viết tay
+                case "chart" | "relIds":
+                    yield paragraph, gaps.CHART
+                case "footnoteReference" | "endnoteReference":
+                    yield paragraph, gaps.NOTE
+                case "commentReference":
+                    yield paragraph, gaps.COMMENT
+                case "sym":
+                    yield paragraph, gaps.SYMBOL
+                case "ffData" if any(_name(item) in ("checkBox", "ddList") for item in child):
+                    yield paragraph, gaps.SYMBOL
+                case "oMath":
+                    yield paragraph, gaps.EQUATION
+                case "t" if (child.text or "").strip() and child not in self._read:
+                    yield paragraph, gaps.OTHER
+            yield from self.skipped(child, paragraph)
+
+    def margin_gaps(self, place: str, part: Element, title: str) -> Iterator[Gap]:
+        """Lề trang được ghi thành một đoạn chữ, cộng các phần không phải chữ như logo."""
+        if text := _all_text(part).strip():
+            yield replace(gaps.margin(text, title), place=place)
+        for _, gap in self.skipped(part):
+            if gap.kind not in (GapKind.OTHER, GapKind.TEXT_BOX):
+                yield replace(gap, place=place)
 
     def _rows(self, table: Element) -> Iterator[_Block]:
         """Mỗi dòng của bảng là một dòng chữ. Ô gộp dọc được chép lại để dòng nào cũng đủ nghĩa."""
@@ -361,19 +450,6 @@ def _cells(row: Element) -> Iterator[Element]:
             yield from _cells(_child(node, "sdtContent") or Element("none"))
 
 
-def _characters(node: Element) -> str:
-    match _name(node):
-        case "t":
-            return node.text or ""
-        case "tab":
-            return " "
-        case "noBreakHyphen":
-            return "-"
-        case "br" | "cr":
-            return "" if _attribute(node, "type") in ("page", "column") else "\n"
-    return ""
-
-
 def _is_contents_table(node: Element) -> bool:
     return _value(node, "sdtPr", "docPartObj", "docPartGallery") == "Table of Contents"
 
@@ -388,19 +464,41 @@ def _outline(
     return next((int(match[1]) - 1 for name in names if (match := re.match(r"heading (\d)$", name))), None)
 
 
-def _warnings(document: Element, hidden: bool) -> Iterator[str]:
-    names = {_name(node) for node in document.iter()}
-    if any(
-        _name(node) == "txbxContent" and any(_name(item) == "t" and item.text for item in node.iter())
-        for node in document.iter()
-    ):
-        yield "Chữ trong hộp chữ (Text Box) chưa được đọc."
-    if names & {"blip", "imagedata"}:
-        yield "Hình ảnh chưa được đọc. Nếu quy định nằm trong ảnh, hãy gõ lại thành chữ."
-    if names & {"footnoteReference", "endnoteReference"}:
-        yield "Chú thích cuối trang và cuối tài liệu chưa được đọc."
-    if hidden:
-        yield "Chữ ẩn trong file đã bị bỏ qua."
+def _all_text(node: Element) -> str:
+    """Mọi chữ trong một thẻ. Word cắt một từ thành nhiều mẩu, nên chỉ cách ra giữa các đoạn văn."""
+    if _name(node) == "AlternateContent":
+        return "".join(map(_all_text, node[:1]))
+    if _name(node) == "textpath":
+        return _attribute(node, "string") or ""
+    text = _characters(node) + "".join(map(_all_text, node))
+    return f"{text}\n" if _name(node) == "p" else text
+
+
+def _drawing_size(node: Element) -> gaps.Size | None:
+    extent = next((item for item in node.iter() if _name(item) == "extent"), None)
+    width, height = _attribute(extent, "cx"), _attribute(extent, "cy")
+    return (int(width) / _EMU_PER_CM, int(height) / _EMU_PER_CM) if width and height else None
+
+
+def _is_decorative(node: Element) -> bool:
+    """Người soạn đã đánh dấu "Mark as decorative" trong Word."""
+    return any(
+        _name(item) == "decorative" and _attribute(item, "val") in ("1", "true") for item in node.iter()
+    )
+
+
+def _vml_size(shape: Element) -> gaps.Size | None:
+    """Cỡ ảnh theo định dạng cũ của Word, nằm trong thuộc tính `style`."""
+    style = _attribute(shape, "style") or ""
+    sides = [re.search(_VML_SIDE.format(name), style) for name in ("width", "height")]
+    width, height = (float(side[1]) * _CM[side[2]] if side else None for side in sides)
+    return (width, height) if width and height else None
+
+
+def _place(sections: list[Section], paragraph: int) -> str:
+    """Mục chứa đoạn văn này. Đoạn trước mục đầu tiên được tính vào mục đầu tiên."""
+    before = [section for section in sections if section.start <= paragraph]
+    return max(before, key=lambda section: section.start, default=sections[0]).locator
 
 
 def _sections(blocks: list[_Block]) -> list[Section]:
@@ -434,7 +532,8 @@ def _sections(blocks: list[_Block]) -> list[Section]:
 
 def _section(heading: str, parts: list[tuple[str, Sources]]) -> Section:
     lines = tuple(sources for text, sources in parts for _ in text.split("\n"))
-    return Section(heading, "\n".join(text for text, _ in parts), lines)
+    start = min((source for _, sources in parts for source in sources), default=0)
+    return Section(heading, "\n".join(text for text, _ in parts), lines, start)
 
 
 def _start(block: _Block) -> _Node | None:

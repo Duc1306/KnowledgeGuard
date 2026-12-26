@@ -1,21 +1,22 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { Verdict } from "@/components/verdict";
-import type { Alert } from "@/lib/contract";
+import type { CaseItem } from "@/lib/contract";
 import { formatDate, type IsoDate } from "@/lib/dates";
-import { placeOf, STATUSES } from "@/lib/wording";
+import { CASE_STATUSES, placeOf } from "@/lib/wording";
 import styles from "./queue-list.module.css";
 
 type QueueListProps = {
-	alerts: readonly Alert[];
+	cases: readonly CaseItem[];
 	selectedId: string | null;
-	hrefOf: (alertId: string) => string;
+	hrefOf: (item: CaseItem) => string;
 };
 
-type Group = { due: IsoDate; overdue: boolean; alerts: Alert[] };
+type Group = { title: string; overdue: boolean; cases: CaseItem[] };
 
-export function QueueList({ alerts, selectedId, hrefOf }: QueueListProps) {
-	const repeated = repeatedPlaces(alerts);
+/** Mỗi vấn đề một dòng, dù nhiều lượt quét cùng thấy nó. */
+export function QueueList({ cases, selectedId, hrefOf }: QueueListProps) {
+	const repeated = repeatedPlaces(cases);
 	const selected = useRef<HTMLAnchorElement>(null);
 	useEffect(() => {
 		// Trên màn hình hẹp danh sách không có vùng cuộn riêng, nên không cuộn cả trang.
@@ -28,34 +29,39 @@ export function QueueList({ alerts, selectedId, hrefOf }: QueueListProps) {
 	}, [selectedId]);
 	return (
 		<div className={styles.list}>
-			{groupByDeadline(alerts).map((group) => (
-				<section key={`${group.due} ${group.overdue}`} className={styles.group} data-overdue={group.overdue}>
-					<h2>
-						{group.overdue ? "Đã quá hạn" : "Hạn xử lý"} {formatDate(group.due)}
-					</h2>
+			{groupByDeadline(cases).map((group) => (
+				<section key={group.title} className={styles.group} data-overdue={group.overdue}>
+					<h2>{group.title}</h2>
 					<ul>
-						{group.alerts.map((alert) => (
-							<li key={alert.alert_id}>
+						{group.cases.map((item) => (
+							<li key={item.case_id}>
 								<Link
-									ref={alert.alert_id === selectedId ? selected : undefined}
-									href={hrefOf(alert.alert_id)}
+									ref={item.case_id === selectedId ? selected : undefined}
+									href={hrefOf(item)}
 									scroll={false}
 									className={styles.item}
-									aria-current={alert.alert_id === selectedId ? "true" : undefined}
+									aria-current={item.case_id === selectedId ? "true" : undefined}
 								>
 									<span className={styles.place} translate="no">
-										{placeOf(alert.target)}
+										{placeOf(item.target)}
 									</span>
-									<Verdict label={alert.label} />
-									{alert.hidden ? null : <span className={styles.detail}>{alert.target.title}</span>}
-									{repeated.has(placeOf(alert.target)) ? (
-										<span className={styles.detail}>
-											So với {placeOf(alert.source)}, ngày {formatDate(alert.as_of)}
-										</span>
+									{/* Việc sắp tới chưa trái gì, nên không mang nhãn như cảnh báo. */}
+									{item.status === "upcoming" ? null : <Verdict label={item.label} />}
+									{item.target.quote === null ? null : <span className={styles.detail}>{item.target.title}</span>}
+									{repeated.has(placeOf(item.target)) || item.status === "upcoming" ? (
+										<span className={styles.detail}>So với {placeOf(item.source)}</span>
 									) : null}
 									<span className={styles.detail}>
-										{alert.hidden ? "Bị ẩn với vai này" : STATUSES[alert.status]}, giao cho {alert.assignee}
+										{item.hidden ? "Bị ẩn với vai này" : CASE_STATUSES[item.status]}, giao cho {item.assignee}
 									</span>
+									{item.task.attention === null ? null : (
+										<span className={styles.detail}>Chưa có người nhận, cần giao lại</span>
+									)}
+									{item.observations > 1 ? (
+										<span className={styles.detail}>
+											Đã đối chiếu {item.observations} lần, gần nhất cho ngày {formatDate(item.last_as_of)}
+										</span>
+									) : null}
 								</Link>
 							</li>
 						))}
@@ -66,21 +72,28 @@ export function QueueList({ alerts, selectedId, hrefOf }: QueueListProps) {
 	);
 }
 
-/** Một đoạn có thể trái với nhiều nguồn hoặc ở nhiều ngày, nên các dòng đó cần thêm chi tiết để phân biệt. */
-function repeatedPlaces(alerts: readonly Alert[]): Set<string> {
-	const places = alerts.map((alert) => placeOf(alert.target));
+/** Một đoạn có thể trái với nhiều nguồn, nên các dòng đó cần thêm chi tiết để phân biệt. */
+function repeatedPlaces(cases: readonly CaseItem[]): Set<string> {
+	const places = cases.map((item) => placeOf(item.target));
 	return new Set(places.filter((place, index) => places.indexOf(place) !== index));
 }
 
-/** Quá hạn đứng trước. Trong mỗi phần, API đã xếp theo hạn. */
-function groupByDeadline(alerts: readonly Alert[]): Group[] {
+/** Quá hạn đứng trước, việc đã khép và việc sắp tới đứng sau. Trong mỗi phần, API đã xếp theo hạn. */
+function groupByDeadline(cases: readonly CaseItem[]): Group[] {
 	const groups: Group[] = [];
-	const late = alerts.filter((alert) => alert.overdue);
-	const rest = alerts.filter((alert) => !alert.overdue);
-	for (const alert of [...late, ...rest]) {
+	const late = cases.filter((item) => item.overdue);
+	const rest = cases.filter((item) => !item.overdue);
+	for (const item of [...late, ...rest]) {
+		const title = groupTitle(item);
 		const last = groups.at(-1);
-		if (last?.due === alert.due_on && last.overdue === alert.overdue) last.alerts.push(alert);
-		else groups.push({ due: alert.due_on, overdue: alert.overdue, alerts: [alert] });
+		if (last?.title === title) last.cases.push(item);
+		else groups.push({ title, overdue: item.overdue, cases: [item] });
 	}
 	return groups;
+}
+
+function groupTitle({ status, due_on, applies_from, overdue }: CaseItem): string {
+	const on = (title: string, day: IsoDate | null) => (day === null ? title : `${title} ${formatDate(day)}`);
+	if (status === "upcoming") return on("Có hiệu lực từ", applies_from);
+	return on(overdue ? "Đã quá hạn" : "Hạn xử lý", due_on);
 }

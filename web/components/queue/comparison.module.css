@@ -42,6 +42,12 @@
 	font-size: 1.0625rem;
 }
 
+.unread {
+	display: grid;
+	gap: 0.5rem;
+	max-width: 52rem;
+}
+
 .sheets {
 	display: grid;
 	grid-template-columns: repeat(2, minmax(0, 1fr));

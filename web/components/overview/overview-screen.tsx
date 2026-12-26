@@ -11,7 +11,7 @@ import type { AlertStatus, Overview } from "@/lib/contract";
 import { formatDate } from "@/lib/dates";
 import { canRun } from "@/lib/identity";
 import { saveFile } from "@/lib/save-file";
-import { overviewSentence, STATUSES } from "@/lib/wording";
+import { CASE_STATUSES, daysText, overviewSentence, placeOf, STATUSES } from "@/lib/wording";
 import styles from "./overview-screen.module.css";
 
 const LABELS = ["CONFLICT", "STALE", "NEEDS_REVIEW"] as const;
@@ -49,6 +49,8 @@ function Summary({ overview }: { overview: Overview }) {
 			) : null}
 			{overview.owners.length === 0 ? null : <OwnerTable owners={overview.owners} />}
 			<StatusList overview={overview} />
+			<Expiring items={overview.expiring} />
+			{overview.documents === 0 ? null : <FollowUp overview={overview} />}
 			{canRun(identity) ? <Report today={overview.today} /> : null}
 		</>
 	);
@@ -101,7 +103,7 @@ function OwnerTable({ owners }: Pick<Overview, "owners">) {
 
 function StatusList({ overview }: { overview: Overview }) {
 	const used = ORDER.filter((status) => overview.statuses[status] > 0);
-	if (used.length === 0) return null;
+	if (used.length === 0 && overview.upcoming === 0) return null;
 	return (
 		<section className={styles.section} aria-labelledby="statuses">
 			<h2 id="statuses">Mọi cảnh báo theo trạng thái</h2>
@@ -111,7 +113,57 @@ function StatusList({ overview }: { overview: Overview }) {
 						<Link href={`/?status=${status}`}>{STATUSES[status]}</Link>: {overview.statuses[status]}
 					</li>
 				))}
+				{overview.upcoming === 0 ? null : (
+					<li>
+						<Link href="/?status=upcoming">{CASE_STATUSES.upcoming}</Link>: {overview.upcoming}
+					</li>
+				)}
 			</ul>
+		</section>
+	);
+}
+
+/** Ngoại lệ hết hạn thì việc tự quay lại hàng chờ, nên cần gia hạn hoặc sửa trước ngày đó. */
+function Expiring({ items }: { items: Overview["expiring"] }) {
+	if (items.length === 0) return null;
+	return (
+		<section className={styles.section} aria-labelledby="expiring">
+			<h2 id="expiring">Ngoại lệ sắp hết hạn</h2>
+			<ul className={styles.statuses}>
+				{items.map((item) => (
+					<li key={item.case_id}>
+						<Link href={`/?status=exception&alert=${encodeURIComponent(item.alert_id)}`}>{placeOf(item.target)}</Link>: còn
+						giá trị đến hết ngày {formatDate(item.expires_on)}. {item.decided_by} đã đánh dấu.
+					</li>
+				))}
+			</ul>
+		</section>
+	);
+}
+
+function FollowUp({ overview }: { overview: Overview }) {
+	const { reopened, to_close, wrong, still_wrong } = overview.follow_up;
+	const rows = [
+		["Việc còn tồn", `${overview.unfinished}, trong đó ${overview.overdue} quá hạn`],
+		["Việc từng được mở lại", String(reopened)],
+		["Từ lúc mở tới lúc xử lý xong, trung vị", daysText(to_close)],
+		["Hướng dẫn sai đã được dùng tới lúc xử lý xong, trung vị", daysText(wrong)],
+		["Hướng dẫn sai vẫn đang được dùng, trung vị tới hôm nay", daysText(still_wrong)],
+	] as const;
+	return (
+		<section className={styles.section} aria-labelledby="follow-up">
+			<h2 id="follow-up">Theo dõi xử lý</h2>
+			<dl className={styles.numbers}>
+				{rows.map(([name, value]) => (
+					<div key={name}>
+						<dt>{name}</dt>
+						<dd>{value}</dd>
+					</div>
+				))}
+			</dl>
+			<p className={styles.soft}>
+				Hạn xử lý theo <Link href="/ngay-nghi">ngày nghỉ và ngày làm bù</Link> đã khai báo.
+			</p>
 		</section>
 	);
 }

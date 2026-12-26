@@ -15,7 +15,15 @@ const handbook = documentInfo(
 		supersedes: null,
 		confirmed: false,
 		can_confirm: true,
+		can_update: true,
+		withdrawn: false,
+		awaiting_classification: false,
+		local_only: false,
+		access_changes: [],
 		authority_changes: [],
+		reading: null,
+		can_confirm_reading: false,
+		department: null,
 		versions: ["v3", "v4"],
 		visible_to: ["hr"],
 		readable: true,
@@ -34,6 +42,11 @@ test("mã đã có thì điền sẵn và giữ nguyên giới hạn người xe
 	assert.equal(draft.owner, "Chủ tài liệu Handbook");
 	assert.deepEqual(draft.visibleTo, ["hr"]);
 	assert.deepEqual(withDocument(EMPTY_META, "HB-9", [handbook]), { ...EMPTY_META, docId: "HB-9" });
+});
+
+test("tài liệu chờ phân loại không gợi ý sẵn vai nào được xem", () => {
+	const waiting = { ...handbook, awaiting_classification: true, visible_to: [] };
+	assert.deepEqual(withDocument(EMPTY_META, "HB-04", [waiting]).visibleTo, []);
 });
 
 test("tải lại bản sửa thì thông tin của tài liệu được điền sẵn", () => {

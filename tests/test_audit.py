@@ -23,8 +23,10 @@ from knowledgeguard.models import (
     JudgeInput,
     Label,
     ParsedDoc,
+    Reading,
     Verdict,
 )
+from knowledgeguard.outbound import OutboundPolicy
 from knowledgeguard.pipeline import ScanError, build_retriever, rescan, scan
 from knowledgeguard.rules_judge import RulesJudge
 from knowledgeguard.settings import Settings
@@ -87,7 +89,7 @@ def document(doc_id: str, clauses: dict[str, str], version: str = "v1", **fields
     }
     info = DocVersion(doc_id=doc_id, version=version, **{**defaults, **fields})
     chunks = tuple(Chunk(doc_id, version, name, name, text) for name, text in clauses.items())
-    return ParsedDoc(info, chunks, "\n".join(clauses.values()))
+    return ParsedDoc(info, chunks, "\n".join(clauses.values()), Reading("test"))
 
 
 def parking(doc_id: str, days: int, **fields: object) -> ParsedDoc:
@@ -398,6 +400,7 @@ def test_date_without_any_document_in_force_is_refused(dev: Store) -> None:
     assert record.status == "error"
 
 
+ALLOWED = OutboundPolicy(frozenset({"anthropic"}))
 SECRET = "Nhân viên được gửi xe tối đa 5 ngày mỗi tuần."
 
 
@@ -446,7 +449,7 @@ def test_unchecked_pairs_hide_the_restricted_side(tmp_path: Path) -> None:
         def complete(self, _: object) -> object:
             raise JudgeError("mất mạng")
 
-    settings = Settings(db=str(tmp_path / "b.db"), judge="llm", today=DAY)
+    settings = Settings(db=str(tmp_path / "b.db"), judge="llm", outbound=ALLOWED, today=DAY)
     with TestClient(create_app(settings, Broken()), headers=HR) as client:
         store = client.app.state.service.store
         for n in range(4):

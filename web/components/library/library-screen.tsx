@@ -7,7 +7,8 @@ import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import type { DocumentInfo } from "@/lib/contract";
-import { canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
+import { canDecide, canOpenSource, canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
+import { readingNote } from "@/lib/reading";
 import { validityOf, versionHref } from "@/lib/wording";
 import styles from "./library-screen.module.css";
 
@@ -24,6 +25,7 @@ export function LibraryScreen() {
 					<>
 						<Link href="/kho/quet">Tải tài liệu lên và quét</Link>
 						<Link href="/kho/ra-soat">Rà soát toàn kho</Link>
+						{!identity.demo && canOpenSource(identity) ? <Link href="/kho/thu-muc">Thư mục được theo dõi</Link> : null}
 					</>
 				) : (
 					<p className={styles.soft}>
@@ -35,6 +37,7 @@ export function LibraryScreen() {
 					</p>
 				)}
 			</div>
+			{!identity.demo && canDecide(identity) ? <Unclassified /> : null}
 			{documents.error !== null ? (
 				<ErrorNotice title="Chưa mở được kho tài liệu" error={documents.error} onRetry={documents.reload} />
 			) : shown === null ? (
@@ -54,6 +57,32 @@ export function LibraryScreen() {
 			)}
 			{identity.demo && canRun(identity) ? <ResetDemo onReset={documents.reload} /> : null}
 		</div>
+	);
+}
+
+/** Gồm cả phiên bản cũ và tài liệu có từ trước khi hệ thống yêu cầu phân loại. */
+function Unclassified() {
+	const identity = useIdentity();
+	const waiting = useResource(`unclassified ${identity.id}`, (signal) => api.unclassified(identity, signal));
+	if (waiting.error !== null) {
+		return (
+			<ErrorNotice title="Chưa mở được danh sách chờ phân loại" error={waiting.error} onRetry={waiting.reload} />
+		);
+	}
+	if (waiting.data === null || waiting.data.length === 0) return null;
+	return (
+		<Notice title={`${waiting.data.length} phiên bản đang chờ phân loại ai được xem`}>
+			<p>Chỉ HR và người phụ trách thấy nội dung. Mở từng tài liệu và chọn vai được xem.</p>
+			<ul>
+				{waiting.data.map((document) => (
+					<li key={`${document.doc_id} ${document.version}`}>
+						<Link href={versionHref(document.doc_id, document.version)}>
+							{document.doc_id} {document.version}, {document.title}
+						</Link>
+					</li>
+				))}
+			</ul>
+		</Notice>
 	);
 }
 
@@ -92,17 +121,42 @@ function DocumentGroup({ name, documents }: { name: string; documents: readonly 
 					</th>
 					<td>
 						{document.readable ? (
-							<Link href={versionHref(document.doc_id, document.version)}>{document.title}</Link>
+							<>
+								<Link href={versionHref(document.doc_id, document.version)}>{document.title}</Link>
+								{document.withdrawn ? <span className={styles.soft}> (đã bị thu hồi khỏi kho nguồn)</span> : null}
+								<ReadingLine document={document} />
+							</>
 						) : (
-							<span className={styles.soft}>{roleSubject(identity)} không được xem tài liệu này</span>
+							<span className={styles.soft}>
+								{document.withdrawn
+									? "Đã bị thu hồi khỏi kho nguồn"
+									: document.awaiting_classification
+									? "Đang chờ HR hoặc người phụ trách phân loại ai được xem"
+									: `${roleSubject(identity)} không được xem tài liệu này`}
+							</span>
 						)}
 					</td>
 					<td className={styles.wide}>Bản {document.version}</td>
 					<td className={styles.wide}>{validityOf(document)}</td>
-					<td className={styles.wide}>{document.owner}</td>
+					<td className={styles.wide}>
+						{document.owner}
+						{document.department === null || document.department.name === identity.department
+							? null
+							: `, ${document.department.name} chia sẻ`}
+					</td>
 				</tr>
 			))}
 		</tbody>
+	);
+}
+
+function ReadingLine({ document }: { document: DocumentInfo }) {
+	const note = document.reading === null ? null : readingNote(document.reading);
+	return note === null ? null : (
+		<>
+			<br />
+			<span className={styles.soft}>{note}</span>
+		</>
 	);
 }
 

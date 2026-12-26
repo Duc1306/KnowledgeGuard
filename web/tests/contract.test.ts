@@ -27,10 +27,14 @@ const concealed = {
 
 const raw = {
 	alert_id: "KG-001",
+	case_id: "VV-001",
+	evidence: "3f2a",
+	outdated: [],
 	label: "STALE",
 	as_of: "2027-01-04",
 	status: "pending",
 	assignee: "Chủ tài liệu Handbook",
+	task: { people: null, reason: "Phụ trách HB-04.", attention: null, mine: false, can_transfer: false, revision: 0, history: [] },
 	due_on: "2027-01-11",
 	overdue: false,
 	judge: "rules",
@@ -46,6 +50,7 @@ const raw = {
 	target: visible,
 	source_official: true,
 	superseded: null,
+	unread: [],
 	decisions: [],
 };
 

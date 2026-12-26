@@ -41,6 +41,15 @@
 	font-weight: 400;
 }
 
+.filters .mine {
+	display: flex;
+	grid-column: 1 / -1;
+	align-items: center;
+	gap: 0.5rem;
+	min-height: 2rem;
+	accent-color: var(--pen);
+}
+
 @media (max-width: 1080px) {
 	.desk {
 		grid-template-columns: 16rem minmax(0, 1fr);

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from knowledgeguard.api import create_app
 from knowledgeguard.llm_judge import LLMReply, LLMRequest
+from knowledgeguard.outbound import OutboundPolicy
 from knowledgeguard.settings import Settings, SettingsError
 
 DATA = Path(__file__).parents[1] / "data"
@@ -22,6 +23,7 @@ EVERYONE = "hr, doc_owner, ai_team, staff"
 STAFF = {"X-KG-User": quote("Nhân viên"), "X-KG-Role": "staff"}
 AI_TEAM = {"X-KG-User": "ai", "X-KG-Role": "ai_team"}
 SECRET = "được làm tại nhà tối đa 3 ngày/tuần"
+ALLOWED = OutboundPolicy(frozenset({"anthropic"}))
 
 
 @pytest.fixture(autouse=True)
@@ -130,13 +132,15 @@ def test_health_names_the_active_modes(client: TestClient) -> None:
         "judge": "rules",
         "retrieval": "keyword",
         "llm_configured": False,
+        "outbound": False,
+        "draft_folder": False,
         "today": "2027-01-05",
     }
 
 
 def test_choosing_llm_without_a_key_stops_startup(tmp_path: Path) -> None:
     with pytest.raises(SettingsError, match="ANTHROPIC_API_KEY"):
-        create_app(Settings(db=str(tmp_path / "x.db"), judge="llm"))
+        create_app(Settings(db=str(tmp_path / "x.db"), judge="llm", outbound=ALLOWED))
 
 
 @pytest.mark.parametrize(
@@ -460,8 +464,10 @@ def test_hidden_chat_answer_is_told_apart_from_a_failed_one(settings: Settings) 
         def complete(self, _: LLMRequest) -> LLMReply:
             return LLMReply(json.dumps({"answer": "3 ngày/tuần", "cited": [1]}), 100, 10)
 
-    with TestClient(create_app(settings, client=Client()), headers=HR) as client:
+    with TestClient(create_app(replace(settings, outbound=ALLOWED), client=Client()), headers=HR) as client:
         add(client, markdown("FAQ", {"Câu 1. Remote": remote(3)}, visible_to="hr"))
+        allowed = {"visible_to": ["hr"], "local_only": False}
+        assert client.put("/api/documents/FAQ/versions/v1/access", json=allowed).status_code == 200
         body = {"as_of": AFTER, "stage": "before"}
         open_answer = client.post("/api/chat/runs", json=body).json()["answers"][0]
         response = client.get("/api/chat/runs", headers=STAFF)
@@ -547,15 +553,17 @@ def test_decision_made_during_a_rescan_survives(settings: Settings) -> None:
             return LLMReply(json.dumps(answer), 100, 100)
 
     llm = SlowClient()
-    with TestClient(create_app(replace(settings, judge="llm"), client=llm), headers=HR) as client:
+    settings = replace(settings, judge="llm", outbound=ALLOWED)
+    with TestClient(create_app(settings, client=llm), headers=HR) as client:
         add(client, markdown("P-01", {"Mục 1. Hạn mức": remote(2)}), new_policy())
         add(client, markdown("FAQ", {"Câu 1. Remote": remote(2)}))
         [alert] = scan_policy(client)["alerts"]
-        add(client, markdown("FAQ", {"Câu 1. Remote": remote(1)}, "v2", starts="2027-01-01"))
+        # Bản v2 chưa áp dụng vào hôm nay, nên quyết định về bản v1 vẫn hợp lệ.
+        add(client, markdown("FAQ", {"Câu 1. Remote": remote(1)}, "v2", starts="2027-02-01"))
         url = f"/api/alerts/{alert['alert_id']}"
         llm.on_call = lambda: client.post(f"{url}/decisions", json={"decision": "exception", "note": "giữ"})
 
-        result = client.post("/api/rescans", json={"doc_id": "FAQ", "as_of": AFTER}).json()
+        result = client.post("/api/rescans", json={"doc_id": "FAQ", "as_of": "2027-02-01"}).json()
 
         assert result["resolved"] == []
         kept = client.get(url).json()
@@ -583,26 +591,42 @@ def test_listing_many_alerts_of_a_long_policy_is_fast(empty: TestClient) -> None
     assert time.perf_counter() - started < 0.02 * len(alerts)
 
 
-def test_new_version_must_restate_who_may_read_a_restricted_document(empty: TestClient) -> None:
+def test_new_version_keeps_the_stored_readers_unless_the_file_says_otherwise(empty: TestClient) -> None:
     clauses = {"Mục 1. Hạn mức": remote(2)}
     add(empty, markdown("BOD", clauses, visible_to="hr"))
 
-    forgotten = upload_text(empty, markdown("BOD", clauses, "v2", starts="2027-01-01"))
-    assert (forgotten.status_code, forgotten.json()["error"]["code"]) == (400, "invalid_document")
-    assert "visible_to: hr" in forgotten.json()["error"]["message"]
-    assert [doc["versions"] for doc in empty.get("/api/documents").json()] == [["v1"]]
+    silent = upload_text(empty, markdown("BOD", clauses, "v2", starts="2027-01-01")).json()
+    assert (silent["kind"], silent["document"]["visible_to"]) == ("new_version", ["hr"])
+    assert empty.get("/api/documents/BOD/versions/v2", headers=STAFF).status_code == 403
 
-    add(empty, markdown("BOD", clauses, "v2", starts="2027-01-01", visible_to=EVERYONE))
-    assert empty.get("/api/documents/BOD/versions/v2", headers=STAFF).status_code == 200
+    add(empty, markdown("BOD", clauses, "v3", starts="2027-01-02", visible_to=EVERYONE))
+    assert empty.get("/api/documents/BOD/versions/v3", headers=STAFF).status_code == 200
+    assert empty.get("/api/documents/BOD/versions/v2", headers=STAFF).status_code == 403
 
 
-def test_document_replacing_a_restricted_one_must_state_who_may_read_it(empty: TestClient) -> None:
+def test_document_replacing_a_restricted_one_keeps_its_readers(empty: TestClient) -> None:
     clauses = {"Mục 1. Hạn mức": remote(2)}
     add(empty, markdown("BOD-01", clauses, visible_to="hr"))
 
-    response = upload_text(empty, markdown("BOD-02", clauses, starts="2027-01-01", supersedes="BOD-01"))
+    add(empty, markdown("BOD-02", clauses, starts="2027-01-01", supersedes="BOD-01"))
 
-    assert (response.status_code, response.json()["error"]["code"]) == (400, "invalid_document")
+    assert empty.get("/api/documents/BOD-02/versions/v1", headers=STAFF).status_code == 403
+
+
+def test_readers_of_two_unrelated_groups_must_be_stated(empty: TestClient) -> None:
+    clauses = {"Mục 1. Hạn mức": remote(2)}
+    add(empty, markdown("X", clauses, visible_to="hr"), markdown("Y", clauses, visible_to="staff, ai_team"))
+
+    response = upload_text(empty, markdown("Y", clauses, "v2", starts="2027-01-01", supersedes="X"))
+
+    assert error(response) == (403, "forbidden")  # HR không đọc được Y nên không thêm phiên bản được
+    add(
+        empty,
+        markdown("Z", clauses, visible_to="hr, staff"),
+        markdown("W", clauses, visible_to="hr, ai_team"),
+    )
+    merged = upload_text(empty, markdown("W", clauses, "v2", starts="2027-01-01", supersedes="Z")).json()
+    assert merged["document"]["visible_to"] == ["hr"]
 
 
 def test_restricted_version_counts_even_when_a_later_one_is_public(empty: TestClient) -> None:
@@ -610,9 +634,9 @@ def test_restricted_version_counts_even_when_a_later_one_is_public(empty: TestCl
     add(empty, markdown("BOD", clauses, starts="2027-06-01"))
     add(empty, markdown("BOD", clauses, "v2", starts="2026-06-01", visible_to="hr"))
 
-    response = upload_text(empty, markdown("BOD", clauses, "v3", starts="2026-07-01"))
+    add(empty, markdown("BOD", clauses, "v3", starts="2026-07-01"))
 
-    assert (response.status_code, response.json()["error"]["code"]) == (400, "invalid_document")
+    assert empty.get("/api/documents/BOD/versions/v3", headers=STAFF).status_code == 403
 
 
 def test_clause_dropped_by_a_restricted_version_is_not_announced(empty: TestClient) -> None:

@@ -1,25 +1,27 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { toApiError } from "@/components/use-resource";
-import { api, type ApiError } from "@/lib/api";
+import { api, type ApiError, type ExceptionTerms } from "@/lib/api";
 import type { Alert, Decision, DecisionKind, OpenAlert } from "@/lib/contract";
-import { formatTime } from "@/lib/dates";
-import { trackedChanges, type Edit } from "@/lib/diff";
+import { formatTime, parseTypedDate } from "@/lib/dates";
 import { canDecide, otherOwnerNote, viewOnlyNote } from "@/lib/identity";
 import { fixedFileName } from "@/lib/document-meta";
 import { saveFile } from "@/lib/save-file";
-import { DECISIONS, exceptionNote, placeOf, STATUSES } from "@/lib/wording";
+import { DECISIONS, exceptionNote, placeOf, reopenedNote, STATUSES, termsOf } from "@/lib/wording";
 import styles from "./decision-panel.module.css";
+import { DraftFolder } from "./draft-folder";
+import { TaskPanel } from "./task-panel";
+import { TrackedChanges } from "./tracked-text";
 
 /** Ghi chú đang viết dở, giữ lại khi người duyệt mở cảnh báo khác rồi quay về. */
 const drafts = new Map<string, string>();
 
-type DecisionPanelProps = { alert: OpenAlert; onDecided: (alert: Alert) => void };
+type DecisionPanelProps = { alert: OpenAlert; onDecided: (alert: Alert) => void; onReload: () => void };
 
-export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
+export function DecisionPanel({ alert, onDecided, onReload }: DecisionPanelProps) {
 	const identity = useIdentity();
 	const task = alert.status === "approved" ? "tải bản nháp đã sửa hoặc đổi quyết định" : "quyết định";
 	return (
@@ -28,7 +30,8 @@ export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 			{alert.status === "resolved" ? (
 				<section className={styles.decide}>
 					<h2>{STATUSES.resolved}</h2>
-					<p>Bản mới của {alert.target.doc_id} không còn trái với nguồn chuẩn.</p>
+					<p>Không còn việc cần làm với cảnh báo này. Các lần đối chiếu nằm ở cuối trang.</p>
+					{alert.can_decide ? <DraftFolder alert={alert} /> : null}
 				</section>
 			) : !alert.can_decide ? (
 				<section className={styles.decide}>
@@ -36,13 +39,16 @@ export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 					<Exception alert={alert} />
 					<p>
 						{canDecide(identity)
-							? otherOwnerNote([alert.source.owner, alert.target.owner], task)
+							? otherOwnerNote([alert.source.owner, alert.target.owner], task, identity.department)
 							: viewOnlyNote(identity, "HR hoặc chủ tài liệu", task)}
 					</p>
 				</section>
+			) : alert.outdated.length > 0 ? (
+				<Outdated alert={alert} />
 			) : (
-				<Decide alert={alert} onDecided={onDecided} />
+				<Decide alert={alert} onDecided={onDecided} onReload={onReload} />
 			)}
+			<TaskPanel alert={alert} onTransferred={onDecided} onReload={onReload} />
 			<History decisions={alert.decisions} />
 		</div>
 	);
@@ -50,18 +56,12 @@ export function DecisionPanel({ alert, onDecided }: DecisionPanelProps) {
 
 function Proposal({ alert }: { alert: OpenAlert }) {
 	const { proposed_text: proposed, question, ask, target } = alert;
-	const edits = useMemo(
-		() => (proposed === null ? [] : trackedChanges(target.quote, proposed)),
-		[proposed, target.quote],
-	);
 	if (proposed !== null) {
 		return (
 			<section className={styles.proposal}>
 				<h2>Bản sửa đề xuất cho {placeOf(target)}</h2>
 				<p className={styles.tracked}>
-					{edits.map((edit, index) => (
-						<TrackedText key={index} edit={edit} />
-					))}
+					<TrackedChanges before={target.quote} after={proposed} />
 				</p>
 				<p className={styles.legend}>
 					<del>Gạch ngang</del> là chữ bị xóa, <ins>gạch chân</ins> là chữ thêm vào.
@@ -89,33 +89,57 @@ function Proposal({ alert }: { alert: OpenAlert }) {
 	);
 }
 
-/** Khoảng trắng cuối cụm đứng ngoài nét gạch. */
-function TrackedText({ edit }: { edit: Edit }) {
-	if (edit.kind === "same") return edit.text;
-	const text = edit.text.trimEnd();
-	const Tag = edit.kind === "deleted" ? "del" : "ins";
+/** Nguồn hoặc đích đã có bản khác đang áp dụng. API cũng từ chối quyết định trong trường hợp này. */
+function Outdated({ alert }: { alert: OpenAlert }) {
 	return (
-		<>
-			<Tag>{text}</Tag>
-			{edit.text.slice(text.length)}
-		</>
+		<section className={styles.decide}>
+			<h2>{STATUSES[alert.status]}</h2>
+			<Exception alert={alert} />
+			{alert.outdated.map(({ side, doc_id, version }) => {
+				const old = alert[side];
+				const doc = encodeURIComponent(doc_id);
+				return (
+					<div key={`${doc_id} ${version}`} className={styles.outdated}>
+						<p>
+							{doc_id} {version} đang áp dụng thay cho {old.doc_id} {old.version}. Cảnh báo này trích bản cũ, nên không
+							quyết định ở đây được nữa.
+						</p>
+						{side === "target" ? (
+							<Link href={`/kho/quet?doc=${doc}&viec=kiem-lai`}>Kiểm tra lại cảnh báo của {doc_id}</Link>
+						) : (
+							<Link href={`/kho/quet?doc=${doc}`}>Quét kho theo {doc_id}</Link>
+						)}
+					</div>
+				);
+			})}
+			{alert.can_decide ? <DraftFolder alert={alert} /> : null}
+		</section>
 	);
 }
 
-function Decide({ alert, onDecided }: DecisionPanelProps) {
+function Decide({ alert, onDecided, onReload }: DecisionPanelProps) {
 	const identity = useIdentity();
 	const [note, setNote] = useState(() => drafts.get(alert.alert_id) ?? "");
 	const [sending, setSending] = useState<DecisionKind | null>(null);
 	const [error, setError] = useState<ApiError | null>(null);
+	const [terms, setTerms] = useState({ scope: "", basis: "", until: "" });
+	const [badDate, setBadDate] = useState(false);
 	const heading = useRef<HTMLHeadingElement>(null);
 	const hasFix = alert.proposed_text !== null;
 	const locked = !alert.can_approve;
 
 	const decide = async (decision: DecisionKind) => {
+		const isException = decision === "exception";
+		const until = terms.until.trim() === "" ? undefined : (parseTypedDate(terms.until) ?? null);
+		setBadDate(isException && until === null);
+		if (isException && until === null) return;
+		const given: ExceptionTerms = isException
+			? { scope: terms.scope.trim(), basis: terms.basis.trim(), expires_on: until ?? undefined }
+			: {};
 		setSending(decision);
 		setError(null);
 		try {
-			const updated = await api.decide(identity, alert.alert_id, decision, note.trim());
+			const updated = await api.decide(identity, alert, decision, note.trim(), given);
 			drafts.delete(alert.alert_id);
 			setNote("");
 			onDecided(updated);
@@ -156,15 +180,44 @@ function Decide({ alert, onDecided }: DecisionPanelProps) {
 					drafts.set(alert.alert_id, event.target.value);
 				}}
 			/>
+			<details open={badDate || undefined}>
+				<summary>Phạm vi, căn cứ và hạn của ngoại lệ</summary>
+				<div className={styles.terms}>
+					<p className={styles.legend}>
+						Chỉ dùng khi đánh dấu ngoại lệ, không bắt buộc. Hết hạn thì việc này quay lại hàng chờ.
+					</p>
+					<Term label="Phạm vi" name="scope" terms={terms} onChange={setTerms} placeholder="Chi nhánh Đà Nẵng…" />
+					<Term label="Căn cứ" name="basis" terms={terms} onChange={setTerms} placeholder="Số văn bản đã duyệt…" />
+					<Term
+						label="Còn giá trị đến hết ngày"
+						name="until"
+						terms={terms}
+						onChange={setTerms}
+						placeholder="31/03/2027…"
+						problem={badDate ? "Không đọc được ngày này. Nhập ngày, tháng, năm như 31/03/2027." : undefined}
+					/>
+				</div>
+			</details>
 			<div className={styles.buttons}>
 				{hasFix && alert.status !== "approved" ? button("approve", locked) : null}
 				{alert.status === "verifying" ? null : button("verify")}
 				{alert.status === "exception" ? null : button("exception")}
 			</div>
 			{error === null ? null : (
-				<p className={styles.error} role="alert">
-					Chưa lưu được quyết định. {error.message}
-				</p>
+				<div role="alert">
+					<p className={styles.error}>Chưa lưu được quyết định. {error.message}</p>
+					{error.code === "evidence_changed" ? (
+						<button
+							type="button"
+							onClick={() => {
+								setError(null);
+								onReload();
+							}}
+						>
+							Tải lại cảnh báo
+						</button>
+					) : null}
+				</div>
 			)}
 		</div>
 	);
@@ -176,6 +229,7 @@ function Decide({ alert, onDecided }: DecisionPanelProps) {
 				{alert.status === "pending" ? "Quyết định" : STATUSES[alert.status]}
 			</h2>
 			<Exception alert={alert} />
+			<Reopened alert={alert} />
 			{alert.status === "approved" && hasFix ? <NextSteps alert={alert} /> : null}
 			{settled ? (
 				<details>
@@ -192,6 +246,47 @@ function Decide({ alert, onDecided }: DecisionPanelProps) {
 function Exception({ alert }: { alert: OpenAlert }) {
 	const note = alert.status === "exception" ? exceptionNote(alert.decisions) : null;
 	return note === null ? null : <p className={styles.note}>{note}</p>;
+}
+
+function Reopened({ alert }: { alert: OpenAlert }) {
+	const note = reopenedNote(alert);
+	return note === null ? null : <p>{note}</p>;
+}
+
+type Terms = { scope: string; basis: string; until: string };
+type TermProps = {
+	label: string;
+	name: keyof Terms;
+	terms: Terms;
+	placeholder: string;
+	problem?: string;
+	onChange: (terms: Terms) => void;
+};
+
+function Term({ label, name, terms, placeholder, problem, onChange }: TermProps) {
+	const id = `term-${name}`;
+	return (
+		<div className={styles.term}>
+			<label htmlFor={id}>{label}</label>
+			<input
+				id={id}
+				name={name}
+				type="text"
+				autoComplete="off"
+				maxLength={500}
+				placeholder={placeholder}
+				value={terms[name]}
+				aria-invalid={problem !== undefined}
+				aria-describedby={problem === undefined ? undefined : `${id}-error`}
+				onChange={(event) => onChange({ ...terms, [name]: event.target.value })}
+			/>
+			{problem === undefined ? null : (
+				<p id={`${id}-error`} className={styles.error} role="alert">
+					{problem}
+				</p>
+			)}
+		</div>
+	);
 }
 
 function Blocked({ alert }: { alert: OpenAlert }) {
@@ -249,6 +344,7 @@ function NextSteps({ alert }: { alert: OpenAlert }) {
 					Chưa tải được bản nháp. {error.message}
 				</p>
 			)}
+			<DraftFolder alert={alert} />
 		</>
 	);
 }
@@ -267,6 +363,11 @@ function History({ decisions }: { decisions: readonly Decision[] }) {
 								{item.decided_by}, {formatTime(item.decided_at)}: {DECISIONS[item.decision]}
 							</p>
 							{item.note === "" ? null : <p className={styles.note}>{item.note}</p>}
+							{termsOf(item).map((line) => (
+								<p key={line} className={styles.note}>
+									{line}
+								</p>
+							))}
 						</li>
 					))}
 				</ol>

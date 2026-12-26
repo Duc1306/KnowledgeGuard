@@ -1,107 +1,42 @@
-"""Chấm toàn bộ luồng quét trên tập dev. Chạy: python scripts/eval_judge.py --judge rules"""
+"""Chấm toàn bộ luồng quét trên tập dev. Chạy: python scripts/eval_judge.py --judge rules
+
+Trả mã 1 khi điểm thấp hơn ngưỡng đặt bằng --min-label, --min-recall, --min-precision hoặc --min-review.
+"""
 
 import argparse
 import sys
-from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 from check_dataset import read_jsonl
 from dotenv import load_dotenv
+from eval_output import Evaluation, add_options, check_options, data_hash, finish
+from scoring import ALERT_LABELS, PairResult, Unlisted, grade_scan
 
 from knowledgeguard.ingest import parse_dir, parse_file
 from knowledgeguard.llm_judge import (
     BaselineJudge,
     Budget,
+    JudgeError,
     LLMClient,
     LLMJudge,
-    MissingAPIKeyError,
     client_from_env,
+    prompt_hash,
 )
-from knowledgeguard.models import Alert, Chunk, Judge, Label
-from knowledgeguard.pipeline import ScanResult, build_retriever, scan
+from knowledgeguard.models import MAX_CONTEXT_ROUNDS, TOP_K, Alert, Chunk, Judge
+from knowledgeguard.pipeline import MAX_CANDIDATES, build_retriever, scan
 from knowledgeguard.retrieve import Embedder, FastEmbedder
 from knowledgeguard.rules_judge import RulesJudge
 from knowledgeguard.store import Store
 
 ROOT = Path(__file__).resolve().parent.parent
-ALERT_LABELS = (Label.CONFLICT, Label.STALE)
-
-Key = tuple[str, str]
-
-
-@dataclass
-class Score:
-    """Kết quả gộp của mọi lượt quét. Cảnh báo ngoài đáp án được tách riêng để người đọc xét."""
-
-    issues: int = 0
-    found: int = 0
-    listed: int = 0
-    correct: int = 0
-    alerts: int = 0
-    cited: int = 0
-    reviews: int = 0
-    reviewed: int = 0
-    wrong: list[str] = field(default_factory=list)
-    missed: list[str] = field(default_factory=list)
-    unlisted: list[str] = field(default_factory=list)
-
-    def grade(self, cases: list[dict], result: ScanResult, store: Store) -> None:
-        produced = {_key(alert): alert for alert in result.alerts}
-        expected = {(_ref(case["source"]), _ref(case["target"])): case for case in cases}
-        for key, case in expected.items():
-            self._grade_case(case, produced.get(key), result, key)
-        for key, alert in produced.items():
-            if alert.verdict.label in ALERT_LABELS:
-                self.alerts += 1
-                self.cited += _is_cited_exactly(alert, store)
-            if key not in expected:
-                self.unlisted.append(_describe(alert))
-
-    def _grade_case(self, case: dict, alert: Alert | None, result: ScanResult, key: Key) -> None:
-        wanted = Label(case["label"])
-        actual = alert.verdict.label if alert else Label.COMPATIBLE
-        self.issues += wanted in ALERT_LABELS
-        self.found += wanted in ALERT_LABELS and actual is wanted
-        self.reviews += wanted is Label.NEEDS_REVIEW
-        self.reviewed += wanted is Label.NEEDS_REVIEW and actual is wanted
-        self.listed += actual in ALERT_LABELS
-        self.correct += actual in ALERT_LABELS and actual is wanted
-        if actual is wanted:
-            return
-        line = f"{case['id']} {key[0]} -> {key[1]}: cần {wanted}, nhận {_outcome(alert, result, key)}"
-        (self.wrong if alert else self.missed).append(line)
-
-
-def _ref(ref: dict) -> str:
-    return f"{ref['doc']}@{ref['version']}#{ref['locator']}"
-
-
-def _key(alert: Alert) -> Key:
-    return alert.source.chunk_id, alert.target.chunk_id
-
-
-def _outcome(alert: Alert | None, result: ScanResult, key: Key) -> str:
-    if alert:
-        return f"{alert.verdict.label} ({alert.verdict.reason})"
-    for finding in result.compatible:
-        if (finding.source.chunk_id, finding.target.chunk_id) == key:
-            return f"COMPATIBLE ({finding.reason})"
-    for item in result.unchecked:
-        skipped = (item.clause.chunk_id, item.passage.chunk_id) if item.clause else item.passage.chunk_id
-        if skipped in (key, key[0]):
-            return f"chưa đối chiếu ({item.reason})"
-    return "không tìm thấy đoạn này khi truy xuất"
+MAX_CALLS = 200  # cho mỗi lượt quét
+MAX_SECONDS = 900
 
 
 def _is_cited_exactly(alert: Alert, store: Store) -> bool:
     chunks: tuple[Chunk, Chunk] = (alert.source, alert.target)
     return not alert.problems and all(store.get_chunk(chunk.chunk_id) == chunk for chunk in chunks)
-
-
-def _describe(alert: Alert) -> str:
-    source, target = _key(alert)
-    return f"{alert.verdict.label} {source} -> {target}: “{alert.target.quote}” ({alert.verdict.reason})"
 
 
 def make_judge(name: str, client: LLMClient | None, budget: Budget) -> Judge:
@@ -110,44 +45,70 @@ def make_judge(name: str, client: LLMClient | None, budget: Budget) -> Judge:
     return LLMJudge(client, budget) if name == "llm" else BaselineJudge(client, budget)
 
 
-def run(split: str, judge_name: str, embedder: Embedder | None, max_usd: float) -> tuple[Score, float]:
+def run(split: str, judge_name: str, embedder: Embedder | None, max_usd: float) -> Evaluation:
     client = None if judge_name == "rules" else client_from_env()
-    cases = read_jsonl(ROOT / f"eval/answers/{split}.jsonl")
-    score, cost = Score(), 0.0
-    for path in sorted((ROOT / "data/updates" / split).glob("*.md")):
+    answers = ROOT / f"eval/answers/{split}.jsonl"
+    docs, updates = ROOT / "data/docs" / split, ROOT / "data/updates" / split
+    cases = read_jsonl(answers)
+    pairs: list[PairResult] = []
+    unlisted: list[Unlisted] = []
+    scans: list[dict] = []
+    alerts = cited = calls = 0
+    cost = 0.0
+    for path in sorted(updates.glob("*.md")):
         store = Store(":memory:")
-        for doc in parse_dir(ROOT / "data/docs" / split):
+        for doc in parse_dir(docs):
             store.add_document(doc)
         policy = parse_file(path)
         store.add_document(policy)
         store.set_authority(policy.version.doc_id, policy.version.version, True, "Người chấm")
         mine = [case for case in cases if case["source"]["doc"] == policy.version.doc_id]
         for as_of in sorted({date.fromisoformat(case["as_of"]) for case in mine}):
-            budget = Budget(max_calls=200, max_usd=max_usd - cost, max_seconds=900)
+            budget = Budget(max_calls=MAX_CALLS, max_usd=max_usd - cost, max_seconds=MAX_SECONDS)
             judge = make_judge(judge_name, client, budget)
             result = scan(
                 store, build_retriever(store, as_of, embedder), judge, policy.version.doc_id, as_of, budget
             )
             cost += budget.usd
-            print(f"{result.doc_id} ngày {as_of}: {len(result.alerts)} cảnh báo, {result.duration_ms} ms")
-            score.grade([case for case in mine if case["as_of"] == as_of.isoformat()], result, store)
-    return score, cost
-
-
-def report(score: Score) -> None:
-    print(f"\nRecall: {score.found}/{score.issues}")
-    print(f"Precision trên các cặp có đáp án: {score.correct}/{score.listed}")
-    print(f"Trích dẫn đúng: {score.cited}/{score.alerts}")
-    print(f"Chuyển xác minh đúng: {score.reviewed}/{score.reviews}")
-    sections = (
-        ("Sai nhãn", score.wrong),
-        ("Bỏ sót", score.missed),
-        ("Ngoài đáp án, người đánh giá cần xét trước khi chốt Precision", score.unlisted),
-    )
-    for title, lines in sections:
-        print(f"\n{title}: {len(lines)}")
-        for line in lines:
-            print(f"  {line}")
+            calls += budget.calls
+            graded, extra = grade_scan([case for case in mine if case["as_of"] == as_of.isoformat()], result)
+            pairs += graded
+            unlisted += extra
+            shown = [alert for alert in result.alerts if alert.verdict.label in ALERT_LABELS]
+            alerts += len(shown)
+            cited += sum(_is_cited_exactly(alert, store) for alert in shown)
+            scans.append(
+                {
+                    "policy": result.doc_id,
+                    "as_of": as_of.isoformat(),
+                    "alerts": len(result.alerts),
+                    "duration_ms": result.duration_ms,
+                }
+            )
+    info = {
+        "script": "eval_judge.py",
+        "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "split": split,
+        "judge": judge_name,
+        "model": client.model if client else None,
+        "prompt_hash": prompt_hash(judge_name),
+        "data_hash": data_hash([answers, *docs.glob("*"), *updates.glob("*")]),
+        "parameters": {
+            "embedding_model": getattr(embedder, "model_name", None),
+            "top_k": TOP_K,
+            "max_candidates": MAX_CANDIDATES,
+            "max_context_rounds": MAX_CONTEXT_ROUNDS,
+            "max_output_tokens": client.max_tokens if client else None,
+            "max_calls_per_scan": MAX_CALLS,
+            "max_seconds_per_scan": MAX_SECONDS,
+            "max_usd": max_usd,
+        },
+        "calls": calls,
+        "cost_usd": cost,
+        "scans": scans,
+        "cited": {"count": cited, "total": alerts},
+    }
+    return Evaluation(pairs, unlisted, info)
 
 
 def main() -> int:
@@ -157,18 +118,32 @@ def main() -> int:
     parser.add_argument("--final", action="store_true", help="bắt buộc khi chạy tập holdout")
     parser.add_argument("--embeddings", choices=("on", "off"), default="off")
     parser.add_argument("--max-usd", type=float, default=2.0, help="giới hạn chi phí cho toàn bộ lần chấm")
+    add_options(parser)
     args = parser.parse_args()
     load_dotenv(ROOT / ".env")
-    if args.split == "holdout" and not args.final:
+    is_holdout = args.split == "holdout"
+    if is_holdout and not args.final:
         parser.error("tập holdout chỉ dùng cho lần đánh giá cuối. Thêm --final nếu đúng là lần đó.")
+    if is_holdout and not args.json:
+        parser.error("tập holdout không in chi tiết ra màn hình. Thêm --json <file> để giữ lại chi tiết.")
+    check_options(parser, args)
     embedder = FastEmbedder() if args.embeddings == "on" else None
     try:
-        score, cost = run(args.split, args.judge, embedder, args.max_usd)
-    except MissingAPIKeyError as error:
+        evaluation = run(args.split, args.judge, embedder, args.max_usd)
+    except JudgeError as error:
         parser.error(str(error))
-    print(f"Tập {args.split}, judge {args.judge}, embedding {args.embeddings}, chi phí {cost:.4f} USD")
-    report(score)
-    return 0
+    info = evaluation.info
+    print(
+        f"Tập {args.split}, judge {args.judge}, model {info['model'] or 'không dùng'},"
+        f" embedding {args.embeddings}, {info['calls']} lần gọi LLM, chi phí {info['cost_usd']:.4f} USD"
+    )
+    if not is_holdout:
+        for item in info["scans"]:
+            print(
+                f"{item['policy']} ngày {item['as_of']}: {item['alerts']} cảnh báo, {item['duration_ms']} ms"
+            )
+    cited = f"Trích dẫn đúng: {info['cited']['count']}/{info['cited']['total']}"
+    return finish(evaluation, args, details=not is_holdout, old_lines=[cited])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,28 @@
+.screen,
+.part {
+	display: grid;
+	gap: 1.75rem;
+	max-width: 48rem;
+}
+
+.part {
+	gap: 0.6rem;
+	overflow-wrap: anywhere;
+}
+
+.list li {
+	display: grid;
+	gap: 0.15rem;
+	justify-items: start;
+	padding: 0.7rem 0;
+	border-top: 1px solid var(--desk-deep);
+}
+
+.list li[data-unread="true"] > a {
+	font-weight: 650;
+}
+
+.list p {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}

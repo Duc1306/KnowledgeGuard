@@ -24,28 +24,54 @@ WEB_PORT = 3100
 READY_SECONDS = 60
 KEPT_DAYS = 14
 WEB_SOURCES = ("app", "components", "lib", "package-lock.json", "next.config.ts", "proxy.ts")
-PACKAGES = ("anthropic", "docx", "dotenv", "fastapi", "multipart", "openai", "pypdf", "uvicorn")
+PACKAGES = ("anthropic", "docx", "dotenv", "fastapi", "multipart", "openai", "PIL", "pypdf", "uvicorn")
+# `.venv` cài từ trước có thể có đủ tên thư viện nhưng là bản cũ. Bộ đọc PDF cần đúng nhánh này của pypdf.
+CHECK = "import pypdf; assert (7, 4) <= tuple(map(int, pypdf.__version__.split('.')[:2])) < (8, 0)"
 KEYS = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "AWS_BEARER_TOKEN_BEDROCK")
 # Chỉ lấy các biến này từ `.env`. File mẫu có ngày giả định cho demo, dùng nhầm sẽ sai mọi kết luận.
-LLM_SETTINGS = (*KEYS, "AWS_REGION", "KG_LLM", "KG_LLM_MODEL", "KG_JUDGE")
-LLM_SETTINGS += ("KG_MAX_USD", "KG_MAX_CALLS", "KG_MAX_SECONDS")
+LLM_SETTINGS = (*KEYS, "AWS_REGION", "KG_LLM", "KG_LLM_MODEL", "KG_JUDGE", "KG_OUTBOUND_PROVIDERS")
+LLM_SETTINGS += ("KG_MAX_USD", "KG_MAX_USD_PER_DAY", "KG_MAX_CALLS", "KG_MAX_SECONDS")
+FOLDER_SETTINGS = ("KG_SOURCE_DIR", "KG_SOURCE_POLL_SECONDS", "KG_SOURCE_AUTOSCAN")
+STORE_SETTINGS = ("KG_DEPARTMENTS", "KG_DRAFT_DIR")  # đi cùng kho thật, lấy từ biến môi trường
+TRACING_SETTINGS = ("KG_LANGFUSE", "LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "LANGFUSE_BASE_URL")
 
 
 class StartError(Exception):
     """Lý do chưa chạy được, kèm cách xử lý."""
 
 
-def app_env(mode: str, base: Mapping[str, str], llm: Path | None) -> dict[str, str]:
-    """Môi trường cho hai server. `llm` là file `.env` khi người dùng đã đồng ý dùng LLM."""
-    env = {key: value for key, value in base.items() if not key.startswith("KG_") and key not in KEYS}
-    env |= {"PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1", "KG_JUDGE": "rules"}
+def app_env(
+    mode: str, base: Mapping[str, str], llm: Path | None, tracing: Path | None = None
+) -> dict[str, str]:
+    """Môi trường cho API. `llm` là file `.env` khi người dùng đã đồng ý dùng LLM.
+
+    `tracing` là file `.env` khi file đó bật Langfuse. Khóa Langfuse có sẵn trên máy có thể thuộc dự án khác
+    nên không được dùng.
+    """
+    env = _without_secrets({key: value for key, value in base.items() if not key.startswith("KG_")})
+    env |= {"PYTHONPATH": str(ROOT / "src"), "PYTHONUTF8": "1", "KG_JUDGE": "rules", "KG_OUTBOUND": "off"}
     if mode == "demo":
         env |= {"KG_AUTH": "demo", "KG_DB": str(ROOT / "knowledgeguard.db"), "KG_TODAY": "2027-01-04"}
     else:
         env |= {"KG_AUTH": "password", "KG_DB": base.get("KG_DB") or str(ROOT / "kho-that.db")}
+        env |= {name: base[name] for name in (*FOLDER_SETTINGS, *STORE_SETTINGS) if name in base}
     if llm is not None:
         env |= {key: value for key, value in _dotenv(llm).items() if key in LLM_SETTINGS and value}
+        # Người dùng vừa đồng ý cho lần chạy này, và chỉ với nhà cung cấp ghi trong `.env`.
+        env["KG_OUTBOUND"] = "on"
+        env.setdefault("KG_OUTBOUND_PROVIDERS", env.get("KG_LLM", "anthropic"))
+    if tracing is not None:
+        env |= {key: value for key, value in _dotenv(tracing).items() if key in TRACING_SETTINGS and value}
     return env
+
+
+def web_env(env: Mapping[str, str], api_port: int) -> dict[str, str]:
+    """Môi trường cho giao diện, không có khóa LLM và khóa Langfuse."""
+    return _without_secrets(env) | {"KG_API_URL": f"http://127.0.0.1:{api_port}"}
+
+
+def _without_secrets(env: Mapping[str, str]) -> dict[str, str]:
+    return {key: value for key, value in env.items() if key not in KEYS and not key.startswith("LANGFUSE_")}
 
 
 def _dotenv(path: Path) -> dict[str, str | None]:
@@ -56,6 +82,12 @@ def _dotenv(path: Path) -> dict[str, str | None]:
 
 def has_llm_key(path: Path) -> bool:
     return path.is_file() and any(_dotenv(path).get(key) for key in KEYS)
+
+
+def tracing_file(path: Path) -> Path | None:
+    """File `.env` nếu người dùng đã bật Langfuse trong đó. Giá trị lạ cũng được chuyển đi để API báo lỗi."""
+    chosen = _dotenv(path).get("KG_LANGFUSE") if path.is_file() else None
+    return path if chosen and chosen != "off" else None
 
 
 def needs_first_account(db: Path) -> bool:
@@ -130,7 +162,7 @@ def _run(what: str, command: list[str], cwd: Path = ROOT) -> None:
 
 def _prepare_python(argv: list[str]) -> int | None:
     """Trả về None khi Python đang chạy đã đủ thư viện. Nếu không thì cài rồi chạy lại bằng `.venv`."""
-    if all(find_spec(name) for name in PACKAGES):
+    if all(find_spec(name) for name in PACKAGES) and _runs(Path(sys.executable), "-c", CHECK):
         return None
     if not _has_packages(VENV_PYTHON):
         if not _runs(VENV_PYTHON, "-c", "import pip"):
@@ -149,7 +181,7 @@ def _runs(python: Path, *args: str) -> bool:
 
 
 def _has_packages(python: Path) -> bool:
-    return _runs(python, "-c", f"import {', '.join(PACKAGES)}")
+    return _runs(python, "-c", f"import {', '.join(PACKAGES)}; {CHECK}")
 
 
 def _prepare_web() -> str:
@@ -194,7 +226,10 @@ def _add_first_account(env: dict[str, str]) -> None:
         username = input("Tên đăng nhập, không dấu, ví dụ lan: ").strip()
         name = input("Tên hiển thị, ví dụ Nguyễn Thị Lan: ").strip()
         command = [sys.executable, "-m", "knowledgeguard.accounts", "add", username, "--name", name]
-        subprocess.run([*command, "--role", "hr"], cwd=ROOT, env=env)
+        command += ["--role", "hr"]
+        if default := env.get("KG_DEPARTMENTS", "").split(",")[0]:
+            command += ["--department", " ".join(default.split()), "--admin"]
+        subprocess.run(command, cwd=ROOT, env=env)
 
 
 def _open(name: str, command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.Popen:
@@ -234,7 +269,7 @@ def _serve(env: dict[str, str], node: str, open_browser: bool) -> None:
     servers: dict[str, subprocess.Popen] = {}
     try:
         servers["api"] = _open("api", api, ROOT, env)
-        servers["web"] = _open("web", web, WEB, {**env, "KG_API_URL": f"http://127.0.0.1:{api_port}"})
+        servers["web"] = _open("web", web, WEB, web_env(env, api_port))
         _wait_until_ready(f"{address}/api/health", servers)
         print(f"\nKnowledgeGuard đang chạy ở {address}")
         print("Giữ cửa sổ này mở trong lúc dùng. Nhấn Ctrl+C để dừng.")
@@ -262,7 +297,10 @@ def main(argv: list[str]) -> int:
             raise StartError(f"Cổng {WEB_PORT} đang bận. Có thể KnowledgeGuard đang chạy ở một cửa sổ khác.")
         node = _prepare_web()
         mode = args.mode or _choose_mode()
-        env = app_env(mode, os.environ, _choose_llm() if args.mode is None else None)
+        tracing = tracing_file(ROOT / ".env")
+        env = app_env(mode, os.environ, _choose_llm() if args.mode is None else None, tracing)
+        if tracing:
+            print("File .env đang bật Langfuse nên số liệu kỹ thuật của mỗi lượt quét được gửi ra ngoài.")
         if mode == "that":
             db = Path(env["KG_DB"])
             if copy := back_up(db, db.parent / "sao-luu", datetime.now().strftime("%Y%m%d-%H%M%S")):

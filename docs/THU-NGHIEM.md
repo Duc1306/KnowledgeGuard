@@ -34,25 +34,34 @@ Mỗi người làm cả hai cách, mỗi cách một nhóm tài liệu. Đổi 
 
 1. Nói: "Chúng tôi thử công cụ, không kiểm tra bạn. Hãy nói ra điều bạn đang nghĩ."
 2. Cho người tham gia 5 phút xem [hướng dẫn cho HR](HUONG-DAN-HR.md).
-3. Lượt thủ công: đưa chính sách mới và các tài liệu của nhóm. Yêu cầu ghi ra mọi chỗ cần sửa hoặc cần hỏi lại. Bấm giờ từ lúc bắt đầu đọc đến lúc họ nói đã xong.
-4. Lượt dùng công cụ: yêu cầu tải chính sách mới lên, quét và quyết định từng cảnh báo. Bấm giờ từ lúc mở trang tải lên đến khi quyết định xong cảnh báo cuối.
+3. Lượt thủ công: đưa chính sách mới và các tài liệu của nhóm. Yêu cầu ghi ra mọi chỗ cần sửa hoặc cần hỏi lại. Với mỗi chỗ, họ ghi ba thứ: đoạn nào, vì sao, và quyết định (sửa, hỏi lại hoặc giữ). Bấm giờ từ lúc bắt đầu đọc đến khi ghi xong quyết định cuối.
+4. Lượt dùng công cụ: yêu cầu tải chính sách mới lên, quét và quyết định từng cảnh báo. Họ cũng phải nêu đoạn, lý do và quyết định cho từng chỗ. Bấm giờ từ lúc mở trang tải lên đến khi quyết định xong cảnh báo cuối.
+   Cả hai cách dừng đồng hồ ở cùng một mốc: đã quyết định xong, chưa sửa tài liệu. Nếu họ tải bản nháp hoặc sửa file, bấm giờ riêng phần đó.
 5. Không chỉ cách làm. Chỉ giúp khi họ đứng yên quá 2 phút, và ghi lại lần giúp đó.
-6. Hỏi ba câu: "Chỗ nào làm bạn khó hiểu?", "Bạn có tin kết luận của công cụ không, vì sao?", "Tuần sau bạn có dùng lại không?"
+6. Hỏi năm câu và ghi nguyên văn câu trả lời:
+   - "Chỗ nào làm bạn khó hiểu?"
+   - "Bạn có tin kết luận của công cụ không, vì sao?"
+   - "Bạn dựa vào đâu để tin tài liệu này có thẩm quyền?"
+   - "Khi màn hình báo không còn cảnh báo, bạn nghĩ hệ thống đã đọc được bao nhiêu tài liệu?"
+   - "Tuần sau bạn có dùng lại không?"
+7. Hỏi mức tự tin sau mỗi lượt: "Từ 1 đến 5, bạn chắc đến đâu là đã tìm hết?"
 
 ## Phiếu ghi
 
-| Người | Cách làm | Nhóm | Số phút | Số chỗ tìm đúng (trên 3) | Số chỗ báo nhầm | Số phút xử lý báo nhầm | Số lần phải giúp |
-|---|---|---|---|---|---|---|---|
-| | Thủ công | | | | | | |
-| | KnowledgeGuard | | | | | | |
+| Người | Cách làm | Nhóm | Số phút | Số chỗ tìm đúng (trên 3) | Số chỗ phải hỏi thêm | Số chỗ báo nhầm | Số phút xử lý báo nhầm | Số lần phải giúp | Tự tin (1 đến 5) | Phút tạo bản sửa, nếu có |
+|---|---|---|---|---|---|---|---|---|---|---|
+| | Thủ công | | | | | | | | | |
+| | KnowledgeGuard | | | | | | | | | |
 
 Ghi nguyên văn câu trả lời của người tham gia ở một trang riêng. Dùng "Người 1", "Người 2" thay cho tên thật.
 
 ## Đọc kết quả
 
 - Tính tổng số phút của mỗi cách trên tất cả mọi người. Mức giảm bằng `(thủ công - KnowledgeGuard) / thủ công`.
+- Tính thêm mức giảm của từng người rồi lấy trung vị. Nếu con số này khác xa mức giảm chung, một người đang chi phối kết quả.
 - Báo số chỗ tìm đúng dạng tử số và mẫu số, ví dụ 8/9, riêng cho từng cách.
 - Nếu công cụ nhanh hơn nhưng bỏ sót nhiều hơn, mục tiêu chưa đạt.
+- Nếu ai đó nghĩ "không còn cảnh báo" nghĩa là mọi tài liệu đã được đọc, hoặc không biết vì sao một tài liệu là nguồn chuẩn, hãy ưu tiên sửa màn hình đó trước.
 - Nêu rõ số người tham gia. Với 3 đến 5 người, kết quả chỉ là gợi ý, chưa phải bằng chứng chắc chắn.
 
 Hai nhóm tài liệu này rất ngắn và bộ luật đã được viết khi xem chúng. Vì vậy số chỗ tìm đúng của công cụ ở đây sẽ đẹp hơn thực tế. Buổi thử này chủ yếu đo thời gian và xem người dùng vướng ở đâu.

@@ -52,7 +52,12 @@ const answered = (retrieved: Passage[], cited: string[]): ChatAnswer => ({
 	cited,
 	source_correct: null,
 	error: null,
-	hidden: false,
+	hidden: false, withheld: [],
+	outcome: "needs_review",
+	reason: "",
+	sources: [],
+	reviews: [],
+	can_review: false,
 });
 
 test("nguồn được dẫn mà bị ẩn không lộ mã đoạn", () => {

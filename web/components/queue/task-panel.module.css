@@ -1,0 +1,56 @@
+.task {
+	display: grid;
+	grid-column: 1 / -1;
+	gap: 0.4rem;
+	max-width: 44rem;
+	overflow-wrap: anywhere;
+}
+
+.soft {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.attention {
+	padding: 0.6rem 0.8rem;
+	background: var(--paper);
+}
+
+.done {
+	color: var(--pen);
+}
+
+.done:empty {
+	display: none;
+}
+
+.task summary {
+	padding: 0.4rem 0;
+	color: var(--pen);
+	cursor: pointer;
+}
+
+.form {
+	display: grid;
+	gap: 0.35rem;
+	justify-items: start;
+	max-width: 28rem;
+}
+
+.form label {
+	font-weight: 600;
+}
+
+.form select,
+.form input {
+	width: 100%;
+	margin-bottom: 0.35rem;
+}
+
+.error {
+	color: var(--stamp);
+}
+
+.history li {
+	padding: 0.25rem 0;
+}

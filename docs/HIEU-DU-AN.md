@@ -24,7 +24,8 @@ Công ty đổi quy định: nhân viên Hà Nội trước được làm từ x
 | Việc | HR | Chủ tài liệu | Nhóm AI | Nhân viên |
 |---|:-:|:-:|:-:|:-:|
 | Xem cảnh báo và tổng quan | Có | Có | Có | Có |
-| Tải tài liệu, quét kho, tải báo cáo | Có | Có | Có | Không |
+| Tải tài liệu mới, quét kho, tải báo cáo | Có | Có | Có | Không |
+| Tải phiên bản mới, kiểm tra lại cảnh báo | Có | Của đơn vị mình | Không | Không |
 | Chạy bộ câu hỏi kiểm tra chatbot | Có | Có | Có | Không |
 | Xác nhận nguồn chuẩn | Có | Của đơn vị mình | Không | Không |
 | Quyết định cảnh báo, tải bản nháp đã sửa | Có | Của đơn vị mình | Không | Không |

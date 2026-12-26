@@ -1,0 +1,53 @@
+.source {
+	display: grid;
+	gap: 2rem;
+	max-width: 68rem;
+}
+
+.source section {
+	display: grid;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.top {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: start;
+}
+
+.source .connection {
+	justify-items: start;
+	max-width: 44rem;
+}
+
+.files > li {
+	display: grid;
+	gap: 0.35rem;
+	padding: 0.8rem 0;
+	border-top: 1px solid var(--desk-deep);
+	overflow-wrap: anywhere;
+}
+
+.files summary {
+	width: fit-content;
+	color: var(--pen);
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.form {
+	display: grid;
+	gap: 0.9rem;
+	justify-items: start;
+	max-width: 44rem;
+	padding-top: 0.75rem;
+}
+
+.soft {
+	color: var(--ink-soft);
+}
+
+.error {
+	color: var(--stamp);
+}

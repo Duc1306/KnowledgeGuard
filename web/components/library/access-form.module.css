@@ -1,0 +1,43 @@
+.form {
+	display: grid;
+	gap: 0.75rem;
+	padding-top: 0.75rem;
+}
+
+.local {
+	display: flex;
+	align-items: baseline;
+	gap: 0.6rem;
+	cursor: pointer;
+}
+
+.local input {
+	flex: none;
+	width: 1.05rem;
+	height: 1.05rem;
+	margin: 0;
+	accent-color: var(--pen);
+}
+
+.choice {
+	display: grid;
+	gap: 0.3rem;
+}
+
+.departments {
+	display: grid;
+	gap: 0.4rem;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+.departments legend {
+	margin-bottom: 0.4rem;
+	padding: 0;
+}
+
+.note {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}

@@ -1,0 +1,100 @@
+.jobs {
+	display: grid;
+	gap: 2rem;
+	max-width: 68rem;
+}
+
+.top {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: start;
+}
+
+.list > li {
+	display: grid;
+	gap: 0.5rem;
+	padding: 1.1rem 0;
+	border-top: 1px solid var(--desk-deep);
+}
+
+.facts {
+	display: grid;
+	gap: 0.4rem;
+	justify-items: start;
+	max-width: 44rem;
+}
+
+.facts strong[data-status="failed"] {
+	color: var(--stamp);
+}
+
+.facts progress {
+	width: min(24rem, 100%);
+	height: 0.5rem;
+	border: 1px solid var(--ink-soft);
+	border-radius: 0;
+	background: var(--paper);
+	accent-color: var(--pen);
+}
+
+.facts progress::-webkit-progress-bar {
+	background: var(--paper);
+}
+
+.facts progress::-webkit-progress-value {
+	background: var(--pen);
+}
+
+.facts progress::-moz-progress-bar {
+	background: var(--pen);
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+	padding-top: 0.25rem;
+}
+
+.result,
+.outbound {
+	display: grid;
+	gap: 0.9rem;
+	min-width: 0;
+}
+
+.outbound {
+	justify-items: start;
+	max-width: 44rem;
+}
+
+.switch {
+	display: grid;
+	gap: 0.4rem;
+	justify-items: start;
+	width: 100%;
+}
+
+.switch label {
+	font-weight: 600;
+}
+
+.switch textarea {
+	width: 100%;
+	resize: vertical;
+}
+
+.history {
+	display: grid;
+	gap: 0.35rem;
+	padding-top: 0.5rem;
+	overflow-wrap: anywhere;
+}
+
+.soft {
+	color: var(--ink-soft);
+}
+
+.error {
+	color: var(--stamp);
+}

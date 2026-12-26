@@ -1,14 +1,20 @@
-"""Đo hit@5 của bước truy xuất trên tập dev. Chạy: python scripts/eval_retrieval.py"""
+"""Đo recall@5 và recall@50 của bước truy xuất trên tập dev. Chạy: python scripts/eval_retrieval.py
 
+Recall@K là số đoạn đích trong đáp án có mặt trong K kết quả đầu, chia cho tổng số đoạn đích.
+"""
+
+import argparse
 import sys
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
 from check_dataset import read_jsonl
+from scoring import Ratio
 
 from knowledgeguard.ingest import parse_dir
 from knowledgeguard.models import TOP_K, Chunk, DocVersion
+from knowledgeguard.pipeline import MAX_CANDIDATES
 from knowledgeguard.retrieve import FastEmbedder, Retriever
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -30,9 +36,8 @@ class Outcome:
     rank: int | None
     expired: bool
 
-    @property
-    def hit(self) -> bool:
-        return self.rank is not None and self.rank <= TOP_K
+    def hit(self, k: int) -> bool:
+        return self.rank is not None and self.rank <= k
 
 
 def load_corpus() -> Corpus:
@@ -51,8 +56,8 @@ def evaluate(retriever: Retriever, corpus: Corpus, pair: dict) -> Outcome:
     return Outcome(pair, rank, target["doc"] in outside)
 
 
-def fraction(outcomes: list[Outcome]) -> str:
-    return f"{sum(o.hit for o in outcomes)}/{len(outcomes)}"
+def recall(outcomes: list[Outcome], k: int) -> Ratio:
+    return Ratio(sum(o.hit(k) for o in outcomes), len(outcomes))
 
 
 def describe(outcome: Outcome) -> str:
@@ -65,28 +70,34 @@ def report(name: str, outcomes: list[Outcome]) -> None:
     current = [o for o in outcomes if not o.expired]
     changed = [o for o in current if o.pair["label"] in ("CONFLICT", "STALE")]
     print(f"\n== {name} ==")
-    print(f"hit@{TOP_K} CONFLICT+STALE: {fraction(changed)}")
-    print(f"hit@{TOP_K} mọi cặp còn hiệu lực: {fraction(current)}")
+    for k in (TOP_K, MAX_CANDIDATES):
+        print(f"recall@{k} CONFLICT+STALE: {recall(changed, k)}, mọi cặp còn hiệu lực: {recall(current, k)}")
     for outcome in current:
-        if not outcome.hit:
-            print(f"  trượt {describe(outcome)}")
+        if not outcome.hit(TOP_K):
+            print(f"  ngoài {TOP_K} kết quả đầu: {describe(outcome)}")
     for outcome in outcomes:
         if outcome.expired:
             print(f"  đích đã hết hiệu lực (tính riêng) {describe(outcome)}")
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--embeddings", choices=("on", "off"), default="on", help="off chỉ đo từ khóa")
+    args = parser.parse_args()
     corpus = load_corpus()
     pairs = read_jsonl(ROOT / "eval/answers/dev.jsonl")
     queries = {p["source"]["quote"] for p in pairs}
     print(f"{len(corpus.chunks)} đoạn, {len(pairs)} cặp, {len(queries)} truy vấn khác nhau")
-    embedder = FastEmbedder()
+    if len(corpus.chunks) <= MAX_CANDIDATES:
+        print(f"Kho không quá {MAX_CANDIDATES} đoạn nên số ở mức đó chưa cho biết xếp hạng tốt hay kém.")
+    embedder = FastEmbedder() if args.embeddings == "on" else None
     for synonyms in (True, False):
-        settings = {
-            "chỉ từ khóa": Retriever(corpus.chunks, None, synonyms=synonyms),
-            "chỉ embedding": Retriever(corpus.chunks, embedder, synonyms=synonyms, keyword_weight=0),
-            "kết hợp": Retriever(corpus.chunks, embedder, synonyms=synonyms),
-        }
+        settings = {"chỉ từ khóa": Retriever(corpus.chunks, None, synonyms=synonyms)}
+        if embedder:
+            settings |= {
+                "chỉ embedding": Retriever(corpus.chunks, embedder, synonyms=synonyms, keyword_weight=0),
+                "kết hợp": Retriever(corpus.chunks, embedder, synonyms=synonyms),
+            }
         for name, retriever in settings.items():
             if name == "chỉ embedding" and not synonyms:
                 continue  # danh sách đồng nghĩa không ảnh hưởng đến nhánh embedding

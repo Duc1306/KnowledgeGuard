@@ -12,6 +12,7 @@ from knowledgeguard.chatbot import (
     ChatRun,
     Passage,
     Question,
+    SampleTarget,
     asked_date,
     list_runs,
     load_questions,
@@ -65,10 +66,11 @@ def store() -> Store:
 
 
 def ask(store: Store, client: FakeClient | None, questions: list[Question] = QUESTIONS) -> ChatRun:
-    chatbot = Chatbot(client, Budget(20, 1.0, 60))
-    return run_questions(
-        store, lambda on: build_retriever(store, on, None), chatbot, questions, AS_OF, "before"
-    )
+    return run_questions(store, sample(store, client, Budget(20, 1.0, 60)), questions, AS_OF, "before")
+
+
+def sample(store: Store, client: FakeClient | None, budget: Budget) -> SampleTarget:
+    return SampleTarget(store, lambda on: build_retriever(store, on, None), Chatbot(client, budget))
 
 
 def test_without_a_key_passages_are_saved_and_no_answer_is_invented(store: Store) -> None:
@@ -177,11 +179,8 @@ def test_invalid_reply_is_an_error_not_an_answer(store: Store, reply: str) -> No
 
 def test_budget_stops_further_calls(store: Store) -> None:
     client = FakeClient(cite("HR-02"))
-    chatbot = Chatbot(client, Budget(1, 1.0, 60))
 
-    run = run_questions(
-        store, lambda on: build_retriever(store, on, None), chatbot, QUESTIONS, AS_OF, "after"
-    )
+    run = run_questions(store, sample(store, client, Budget(1, 1.0, 60)), QUESTIONS, AS_OF, "after")
 
     assert len(client.requests) == 1
     assert [answer.answer is None for answer in run.answers] == [False, True, True, True]

@@ -14,6 +14,7 @@ from test_ingest import write_pdf
 
 from knowledgeguard.api import create_app
 from knowledgeguard.docx_reader import DocxError, read_docx
+from knowledgeguard.models import GapKind
 from knowledgeguard.settings import Settings
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -74,9 +75,12 @@ def test_file_do_word_tao_giu_dung_so_muc_tu_dong_va_bang() -> None:
 
 
 def test_phan_khong_doc_duoc_duoc_bao_ra() -> None:
-    warnings = " ".join(read_docx(WORD_FILE).warnings)
+    gaps = read_docx(WORD_FILE).gaps
 
-    assert "Text Box" in warnings and "Chú thích" in warnings
+    assert [(gap.kind, gap.place, gap.excerpt, gap.matters) for gap in gaps] == [
+        (GapKind.NOTE, "Mục 1", None, True),
+        (GapKind.TEXT_BOX, "Mục 2.2", "Nội dung trong hộp chữ.", True),
+    ]
 
 
 def test_thay_doi_chua_chot_bi_tu_choi() -> None:
@@ -133,7 +137,7 @@ def test_chu_an_bi_bo_qua_va_duoc_bao(tmp_path: Path) -> None:
     content = read_docx(path)
 
     assert [section.body for section in content.sections] == ["Nội dung thấy được."]
-    assert content.warnings == ("Chữ ẩn trong file đã bị bỏ qua.",)
+    assert [(gap.kind, gap.matters) for gap in content.gaps] == [(GapKind.HIDDEN_TEXT, False)]
 
 
 def test_so_la_ma_va_danh_sach_bat_dau_lai(tmp_path: Path) -> None:
@@ -220,6 +224,8 @@ def test_tai_word_len_quet_va_nhan_ban_sua(client: TestClient, tmp_path: Path) -
     accept_changes(fixed)
     again = send(client, fixed, META | {"version": "v2", "effective_from": "2027-01-01"})
     assert again.status_code == 200 and again.json()["changed_clauses"] == ["Mục 2.1"]
+    confirm = "/api/documents/QC-LH/versions/v2/reading-confirmations"
+    assert client.post(confirm, json={"note": "Hộp chữ và chú thích không nêu hạn mức."}).status_code == 200
     result = client.post("/api/rescans", json={"doc_id": "QC-LH", "as_of": "2027-01-04"}).json()
     assert alert["alert_id"] in [closed["alert_id"] for closed in result["resolved"]]
 

@@ -6,6 +6,8 @@
 - Chủ tài liệu của đơn vị khác đọc được cảnh báo, nhưng không quyết định và không xác nhận nguồn chuẩn được.
 - Vai không được xem một tài liệu chỉ thấy mã tài liệu và người phụ trách.
 - Chỉ HR và chủ tài liệu được tải bản sửa.
+- Chỉ HR và người phụ trách thêm được phiên bản, đổi được người xem và kiểm tra lại cảnh báo của tài liệu.
+- Khi đăng nhập, tài liệu chưa ghi ai được xem nằm trong danh sách chờ phân loại ở trang Kho tài liệu.
 
 ## Người dùng đến bằng cách nào
 

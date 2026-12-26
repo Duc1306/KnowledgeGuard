@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 
 from knowledgeguard.models import ChangedClause, Chunk
+from knowledgeguard.observability import observed
 
 _MIN_SIMILARITY = 0.6  # dưới mức này, hai đoạn khác vị trí không được coi là một điều khoản
 _SAME_LOCATOR_BONUS = 0.3
@@ -26,6 +27,7 @@ class ClausePair:
         return _words(self.old) != _words(self.new) or title_of(self.old) != title_of(self.new)
 
 
+@observed("kg.diff", lambda pairs: {"clauses": len(pairs), "changed": sum(p.changed for p in pairs)})
 def align_clauses(old: Sequence[Chunk], new: Sequence[Chunk]) -> list[ClausePair]:
     """Ghép mọi điều khoản của hai bản theo thứ tự trong bản mới, điều khoản bị bỏ đứng cuối."""
     matches = _match(old, new, [_words(chunk) for chunk in old], [_words(chunk) for chunk in new])

@@ -7,6 +7,7 @@ import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
+import { BackgroundButton } from "@/components/jobs/background-button";
 import type { AuditResult } from "@/lib/contract";
 import type { IsoDate } from "@/lib/dates";
 import { canRun, roleSubject, viewOnlyNote } from "@/lib/identity";
@@ -79,6 +80,7 @@ function AuditForm({ today }: { today: IsoDate }) {
 					<button type="button" data-primary="" disabled={running} onClick={() => void run()}>
 						Rà soát toàn kho
 					</button>
+					<BackgroundButton kind="audit" docId={null} asOf={asOf} disabled={running} onError={setError} />
 				</div>
 			</div>
 			{running ? <Elapsed /> : null}

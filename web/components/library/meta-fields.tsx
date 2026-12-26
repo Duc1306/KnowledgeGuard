@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, type ReactNode } from "react";
+import { useIdentity } from "@/components/identity-context";
 import type { DocumentInfo } from "@/lib/contract";
 import { ALL_ROLES, withDocument, type MetaDraft, type MetaField, type MetaProblems } from "@/lib/document-meta";
 import type { Role } from "@/lib/identity";
@@ -29,7 +30,7 @@ export function MetaFields({ draft, problems, documents, onChange }: MetaFieldsP
 		problem: problems[field],
 		onChange: (value: string) => onChange({ ...draft, [field]: value }),
 	});
-	const existing = documents.some((item) => item.doc_id === draft.docId.trim());
+	const existing = documents.find((item) => item.doc_id === draft.docId.trim());
 
 	return (
 		<fieldset className={styles.fields}>
@@ -43,9 +44,11 @@ export function MetaFields({ draft, problems, documents, onChange }: MetaFieldsP
 				label="Mã tài liệu"
 				list={known}
 				hint={
-					existing
-						? "Mã này đã có trong kho. File sẽ được lưu thành phiên bản mới."
-						: "Mã ngắn để phân biệt, ví dụ HR-05. Nhập mã đã có để thêm phiên bản mới."
+					existing === undefined
+						? "Mã ngắn để phân biệt, ví dụ HR-05. Nhập mã đã có để thêm phiên bản mới."
+						: existing.can_update
+							? "Mã này đã có trong kho. File sẽ được lưu thành phiên bản mới."
+							: `Mã này đã có trong kho và do ${existing.owner} phụ trách. Chỉ họ hoặc HR thêm được phiên bản mới.`
 				}
 				onChange={(value) => onChange(withDocument(draft, value, documents))}
 			/>
@@ -122,10 +125,16 @@ function TextField({ field, label, value, problem, hint, list, placeholder, narr
 	);
 }
 
+/** Khi kho chia phòng ban, vai `hr` là người phân xử của phòng ban giữ tài liệu. */
+export function readerName(role: Role, isDivided: boolean): string {
+	return role === "hr" && isDivided ? "Người phân xử" : READERS[role];
+}
+
 type ReadersProps = { chosen: readonly Role[]; problem: string | undefined; onChange: (roles: readonly Role[]) => void };
 
-function Readers({ chosen, problem, onChange }: ReadersProps) {
+export function Readers({ chosen, problem, onChange }: ReadersProps) {
 	const id = useId();
+	const { department } = useIdentity();
 	return (
 		<fieldset className={styles.readers} aria-describedby={problem === undefined ? undefined : `${id}-error`}>
 			<legend>Ai được xem nội dung?</legend>
@@ -139,7 +148,7 @@ function Readers({ chosen, problem, onChange }: ReadersProps) {
 							onChange(ALL_ROLES.filter((item) => (item === role ? event.target.checked : chosen.includes(item))))
 						}
 					/>
-					{READERS[role]}
+					{readerName(role, department !== undefined)}
 				</label>
 			))}
 			{problem === undefined ? null : (

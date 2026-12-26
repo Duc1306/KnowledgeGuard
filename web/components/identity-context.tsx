@@ -43,10 +43,18 @@ function usePersona(): Identity {
 async function readAccess(signal: AbortSignal): Promise<{ auth: "demo" } | { auth: "password"; identity: Identity }> {
 	const { auth } = await api.health(null, signal);
 	if (auth === "demo") return { auth };
-	const { username, display_name, role, must_change_password } = await api.session(signal);
+	const { username, display_name, role, must_change_password, department, is_admin } = await api.session(signal);
 	return {
 		auth,
-		identity: { id: username, user: display_name, role, demo: false, mustChangePassword: must_change_password },
+		identity: {
+			id: username,
+			user: display_name,
+			role,
+			demo: false,
+			mustChangePassword: must_change_password,
+			...(department === "" ? {} : { department }),
+			isAdmin: is_admin,
+		},
 	};
 }
 

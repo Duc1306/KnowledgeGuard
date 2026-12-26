@@ -90,7 +90,7 @@ try {
 		.setInputFiles({ name: "HB-04.md", mimeType: "text/markdown", buffer: Buffer.from(text) });
 	await page.locator("input[type=file]").focus();
 	await keyboard.press("Tab");
-	await press("ArrowDown", 1);
+	await press("ArrowDown", 2);
 	await tabTo("Tải tài liệu lên");
 	await keyboard.press("Enter");
 	await see("Đã thêm phiên bản mới vào kho.");

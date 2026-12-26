@@ -123,7 +123,13 @@ def test_identity_comes_only_from_the_session(client: TestClient) -> None:
     log_in(client, "tu")
     who = client.get("/api/session", headers=AS_HR).json()
     expected = {"username": "tu", "display_name": "Lê Tú", "role": "staff", "active": True, "unit": ""}
-    assert who == {**expected, "must_change_password": False}
+    assert who == {
+        **expected,
+        "must_change_password": False,
+        "department": "",
+        "is_admin": False,
+        "email": "",
+    }
     scan = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}, headers=AS_HR)
     assert error(scan) == (403, "forbidden")
     assert error(client.get("/api/accounts", headers=AS_HR)) == (403, "forbidden")
@@ -398,7 +404,7 @@ def test_hr_manages_accounts(client: TestClient) -> None:
     unit = {"unit": "Hành chính Hà Nội"}
     new = {"username": "Mai.HN", "display_name": "Mai", "role": "doc_owner", "password": OTHER, **unit}
     created = {"username": "mai.hn", "display_name": "Mai", "role": "doc_owner", "active": True, **unit}
-    created["must_change_password"] = True
+    created |= {"must_change_password": True, "department": "", "is_admin": False, "email": ""}
     assert client.post("/api/accounts", json=new).json() == created
     assert error(client.post("/api/accounts", json={**new, "username": "MAI.hn"})) == (409, "account_exists")
     assert [item["username"] for item in client.get("/api/accounts").json()] == [
@@ -575,7 +581,9 @@ def test_owner_account_decides_only_for_its_unit(client: TestClient) -> None:
     log_in(client)
     for path in [*sorted((DATA / "docs/dev").glob("*.md")), DATA / "updates/dev/HR-02.md"]:
         files = {"file": (path.name, path.read_bytes(), "text/markdown")}
-        assert client.post("/api/documents", files=files).status_code == 200
+        document = client.post("/api/documents", files=files).json()["document"]
+        access = f"/api/documents/{document['doc_id']}/versions/{document['version']}/access"
+        assert client.put(access, json={"visible_to": ["hr", "doc_owner"]}).status_code == 200
     scanned = client.post("/api/scans", json={"doc_id": "HR-02", "as_of": "2027-01-04"}).json()
     [handbook] = [a["alert_id"] for a in scanned["alerts"] if a["target"]["doc_id"] == "HB-04"]
     url, body = f"/api/alerts/{handbook}/decisions", {"decision": "verify"}
@@ -606,3 +614,7 @@ def test_store_from_before_units_opens_and_waits_for_hr(db: Path, three_accounts
         }
         assert opened.update("tu", active=False).active is False
         opened.close()
+
+
+def test_production_hashing_stays_expensive(production_scrypt: tuple[int, int, int]) -> None:
+    assert production_scrypt == (2**14, 8, 5), "bộ test băm nhẹ hơn, nên mức thật phải được giữ ở đây"

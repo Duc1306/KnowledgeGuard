@@ -1,0 +1,44 @@
+.history {
+	display: grid;
+	gap: 1.5rem;
+	max-width: 52rem;
+}
+
+.history section {
+	display: grid;
+	gap: 0.6rem;
+	justify-items: start;
+}
+
+.history li {
+	padding: 0.35rem 0;
+}
+
+.history summary {
+	padding: 0.4rem 0;
+	color: var(--pen);
+	cursor: pointer;
+}
+
+.soft {
+	color: var(--ink-soft);
+	font-size: 0.875rem;
+}
+
+.note {
+	color: var(--pen);
+	overflow-wrap: anywhere;
+	white-space: pre-line;
+}
+
+.link {
+	display: grid;
+	gap: 0.5rem;
+	justify-items: start;
+}
+
+.buttons {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}

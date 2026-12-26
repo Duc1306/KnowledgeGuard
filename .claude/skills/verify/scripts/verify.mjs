@@ -43,7 +43,8 @@ function start(name, command, args, options) {
 }
 
 async function ready(url) {
-	for (let attempt = 0; attempt < 120; attempt++) {
+	// Máy ít RAM có thể mất hơn 30 giây chỉ để nạp thư viện của API.
+	for (let attempt = 0; attempt < 480; attempt++) {
 		if (started.some((child) => child.exitCode !== null)) break;
 		const response = await fetch(url).catch(() => null);
 		if (response?.ok) return response;
@@ -87,7 +88,7 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: "vi-VN" });
 	const crashes = [];
 	page.on("pageerror", (error) => crashes.push(error.message));
-	const see = (text) => page.getByText(text).first().waitFor({ timeout: 10_000 });
+	const see = (text) => page.getByText(text).first().waitFor({ timeout: 60_000 });
 	const click = (role, name) => page.getByRole(role, { name }).first().click();
 	const persona = (id) => page.getByLabel("Xem thử với vai").selectOption(id);
 	const shots = [];
@@ -158,7 +159,7 @@ try {
 	await see("Đã thêm");
 	await page.getByLabel("Đối chiếu vào ngày").fill("04/01/2027");
 	await click("button", "Quét kho theo HR-02");
-	await page.getByRole("heading", { name: /^(Cần xem lại|Chưa quét được)$/ }).waitFor({ timeout: 10_000 });
+	await page.getByRole("heading", { name: /^(Cần xem lại|Chưa quét được)$/ }).waitFor({ timeout: 60_000 });
 	await page.getByRole("link", { name: /QC-LH/ }).first().waitFor();
 	await shot("ket-qua-quet");
 	step("Tải HR-02 lên và quét cho ngày 04/01/2027");
@@ -239,7 +240,7 @@ try {
 		await route.continue();
 	});
 	await upload(wordFix, /Bản đã sửa theo cảnh báo/);
-	await page.waitForFunction(() => document.querySelector("input[name=version]").value === "v2", null, { timeout: 5000 });
+	await page.waitForFunction(() => document.querySelector("input[name=version]").value === "v2", null, { timeout: 30_000 });
 	await page.unroute("**/api/documents");
 	await page.getByLabel("Có hiệu lực từ ngày").fill("01/01/2027");
 	await click("button", "Tải tài liệu lên");

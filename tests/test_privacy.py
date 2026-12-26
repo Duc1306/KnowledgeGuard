@@ -217,3 +217,53 @@ def test_so_bi_tach_bat_thuong_van_duoc_che_tron(text: str, secret: str) -> None
 )
 def test_day_so_binh_thuong_khong_bi_che(text: str) -> None:
     assert mask(text) == (text, {})
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        ("Gọi 0912 345\n678 khi cần", "Gọi [SDT_1] khi cần"),
+        ("SĐT: 091\n  2345678", "SĐT: [SDT_1]"),
+        ("Gọi +84 912\n345 678", "Gọi [SDT_1]"),
+        ("CCCD 001 099 012\n345", "CCCD [GIAY_TO_1]"),
+        ("CMND 212 345\n678", "CMND [GIAY_TO_1]"),
+        ("Mã nhân viên: NV00123", "Mã nhân viên: [MA_NV_1]"),
+        ("MNV 1234 và NV00456", "MNV [MA_NV_1] và [MA_NV_2]"),
+        ("Lương của chị Lan là 25.000.000 đồng/tháng.", "Lương của chị Lan là [LUONG_1] đồng/tháng."),
+        ("Anh Nam hưởng lương 30 triệu đồng", "Anh Nam hưởng lương [LUONG_1] triệu đồng"),
+        ("Nguyễn Văn An, lương 25,5 triệu", "Nguyễn Văn An, lương [LUONG_1] triệu"),
+        ("Mức lương của ông Bình: 18.000.000", "Mức lương của ông Bình: [LUONG_1]"),
+    ],
+)
+def test_che_so_bi_ngat_dong_ma_nhan_vien_va_luong_ca_nhan(text: str, masked: str) -> None:
+    result, mapping = mask(text)
+    assert result == masked
+    assert restore(result, mapping) == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Làm việc từ xa tối đa 2 ngày/tuần, phụ cấp 400.000 đồng/ngày.",
+        "Phòng 0912\n200.000 đồng/ngày",
+        "Bậc lương\n03\n50\n10\n20\n12",
+        "Lương thử việc bằng 85% lương chính thức, tối thiểu 5.310.000 đồng/tháng.",
+        "Mức lương tối thiểu cho Hồ Chí Minh là 5.310.000 đồng/tháng.",
+        "Nhân viên tại chi nhánh Bà Triệu có lương vùng 5.310.000 đồng.",
+        "Mã nhân viên gồm 6 chữ số và được cấp trong 100 ngày.",
+        "Lương của chị Lan không gồm công tác phí 400.000 đồng/ngày.",
+    ],
+)
+def test_muc_chinh_sach_khong_bi_che_nham_la_luong_hay_ma_nhan_vien(text: str) -> None:
+    assert mask(text) == (text, {})
+
+
+def test_so_bi_ngat_khong_ghep_hai_van_ban() -> None:
+    texts = ["Gọi 0912 345", "678 người"]
+    assert mask_all(texts) == (texts, {})
+
+
+def test_loai_khong_nhan_ra_duoc() -> None:
+    """Ghi lại giới hạn đã biết. Tài liệu có nội dung này phải được đánh dấu không gửi ra ngoài."""
+    text = "Nguyễn Văn An, sinh ở Huế | 25.000.000"
+    assert mask(text) == (text, {})

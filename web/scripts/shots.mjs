@@ -67,18 +67,16 @@ function scenes(ids) {
 		{
 			name: "doan-dai",
 			url: open("HB-04"),
-			before: rewrite("**/api/alerts?*", (alerts) =>
-				alerts.map((alert) => {
+			before: rewrite("**/api/cases?*", (cases) =>
+				cases.map(({ alert, ...item }) => {
 					const long = `${`${alert.target.quote} `.repeat(9)}Mã${"dài".repeat(40)}`;
-					return {
-						...alert,
-						target: { ...alert.target, quote: long },
-						proposed_text: alert.proposed_text && long.replace("2 ngày/tuần", "1 ngày/tuần"),
-					};
+					const target = { ...alert.target, quote: long };
+					const proposed_text = alert.proposed_text && long.replace("2 ngày/tuần", "1 ngày/tuần");
+					return { ...item, target, alert: { ...alert, target, proposed_text } };
 				}),
 			),
 		},
-		{ name: "trong", url: "/", before: rewrite("**/api/alerts?*", () => []) },
+		{ name: "trong", url: "/", before: rewrite("**/api/cases?*", () => []) },
 		{
 			name: "api-khong-chay",
 			url: "/",
@@ -143,7 +141,7 @@ function scenes(ids) {
 					...run,
 					answers: run.answers.map((answer) => {
 						if (answer.id === "Q2")
-							return { ...answer, answer: null, cited: [], source_correct: null, error: "LLM không trả lời kịp." };
+							return { ...answer, answer: null, cited: [], source_correct: null, outcome: "error", error: "LLM không trả lời kịp." };
 						if (answer.id !== "Q1") return answer;
 						const hide = (passage) =>
 							passage.doc_id === "HB-04" ? { doc_id: "HB-04", owner: passage.owner, quote: null } : passage;
@@ -173,10 +171,26 @@ function scenes(ids) {
 							answer: null,
 							cited: [],
 							source_correct: null,
+							outcome: "error",
 							error: "Chưa có khóa LLM nên chatbot chưa trả lời. Đặt ANTHROPIC_API_KEY rồi chạy lại.",
 						})),
 					})),
 				)(page);
+			},
+		},
+		// Đứng cuối, vì các cảnh sau sẽ mở chatbot vừa được kiểm tra.
+		{
+			name: "chatbot-dich",
+			url: "/chatbot",
+			act: async (page) => {
+				await page.getByLabel("Chatbot được kiểm tra").selectOption("http");
+				await page.getByRole("button", { name: "Chạy bộ câu hỏi trước khi sửa" }).click();
+				await page.getByText("Chạy lúc").first().waitFor();
+				await page.getByRole("button", { name: "Chạy bộ câu hỏi sau khi sửa" }).click();
+				await page.getByRole("heading", { name: "Việc đồng bộ chatbot" }).waitFor();
+				await page.getByRole("heading", { name: /^So với trước khi sửa/ }).waitFor();
+				await page.getByRole("button", { name: "Câu trả lời đúng" }).last().click();
+				await page.getByText(/xác nhận câu trả lời đúng lúc/).waitFor();
 			},
 		},
 	];

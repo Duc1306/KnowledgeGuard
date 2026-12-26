@@ -1,15 +1,22 @@
 """Đọc tài liệu Markdown, Word và PDF có lớp văn bản thành `ParsedDoc`."""
 
+import re
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from datetime import date
 from enum import StrEnum
+from itertools import takewhile
 from pathlib import Path
 
-from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
+from knowledgeguard import gaps
 from knowledgeguard.docx_reader import DocxError, Section, read_docx
-from knowledgeguard.models import Chunk, DocStatus, DocVersion, ParsedDoc
+from knowledgeguard.legacy_fonts import MIN_SUSPECTS, suspects
+from knowledgeguard.models import Chunk, DocStatus, DocVersion, Gap, ParsedDoc, Reading
+from knowledgeguard.observability import observed
+from knowledgeguard.ocr import OcrEngine
+from knowledgeguard.pdf_reader import read_pdf
 
 _REQUIRED = ("id", "version", "title", "owner", "status", "effective_from")
 _NULLABLE = ("effective_to", "supersedes")
@@ -20,6 +27,37 @@ _OPTIONAL = (
     *_PROVENANCE,
 )
 
+
+# Tăng số khi bộ đọc nhận ra thêm nội dung, để biết bản nào được đọc bằng bộ đọc cũ.
+_MARKDOWN, _WORD, _PDF = "markdown-2", "docx-2", "pdf-2"
+
+
+def reads_differently(old: Reading | None, new: Reading) -> bool:
+    """Hai lần đọc cùng một file có thể ra chữ khác nhau. Markdown luôn được giữ nguyên văn."""
+    if new.parser == _MARKDOWN:
+        return False
+    return old is None or (
+        old.parser != new.parser and old.parser.partition("-")[0] == new.parser.partition("-")[0]
+    )
+
+
+def is_outdated(parser: str) -> bool:
+    """Bản này được đọc bằng bộ đọc cũ, có thể thiếu những gì bộ đọc hiện nay nhận ra."""
+    return parser.removesuffix("+ocr") not in (_MARKDOWN, _WORD, _PDF)
+
+
+# Mọi mẫu dưới đây chạy trên file người khác gửi, nên phần lặp đều có giới hạn hoặc không quay lui.
+_MD_IMAGE = re.compile(r"!\[([^\]]{0,500}+)\](?=[(\[])")
+_HTML_IMAGE = re.compile(r"<img\b[^>]{0,2000}+>", re.IGNORECASE)
+_ALT = re.compile(r"""\balt\s*=\s*(["'])(.*?)\1""", re.IGNORECASE)
+_HTML_TABLE = re.compile(r"<table\b", re.IGNORECASE)
+_HTML_COMMENT = re.compile(r"<!--(.*?)(?:-->|\Z)", re.DOTALL)
+_STRUCK = re.compile(
+    r"~~(?=\S)(.+?)~~|<(del|s|strike)\b[^>]{0,200}+>(.{0,2000}?)</\2>", re.DOTALL | re.IGNORECASE
+)
+# Mã chèn của Hugo {{< ten >}} và {{% ten %}}, của Jekyll {% ten %}, và biến {{ ten }}.
+_SHORTCODE = re.compile(r"\{\{[<%]?-?\s*+(/?+)\s*+([\w./-]*+)[^{}]*\}\}|\{%-?\s*+()(\w++)[^{}]*%\}")
+_HTML_EMBEDDED = re.compile(r"<(?:iframe|object|embed|video|audio|svg|canvas)\b", re.IGNORECASE)
 
 # File không tự ghi được thông tin đầu trang, nên cần tệp `.meta` đi kèm.
 NEEDS_META = frozenset({".docx", ".pdf"})
@@ -42,14 +80,18 @@ class IngestError(Exception):
         self.path = path
 
 
-def parse_file(path: Path) -> ParsedDoc:
-    """Đọc một tài liệu `.md`, hoặc `.docx` và `.pdf` kèm tệp `.meta`."""
+@observed(
+    "kg.parse",
+    lambda doc: {"chunks": len(doc.chunks), "warnings": len(doc.reading.gaps) if doc.reading else None},
+)
+def parse_file(path: Path, ocr: OcrEngine | None = None) -> ParsedDoc:
+    """Đọc một tài liệu `.md`, hoặc `.docx` và `.pdf` kèm tệp `.meta`. `ocr` chỉ dùng cho trang PDF là ảnh."""
     path = Path(path)
     suffix = path.suffix.lower()
     if suffix == ".md":
         return _parse_markdown(path)
     if suffix in NEEDS_META:
-        return _parse_with_meta(path)
+        return _parse_with_meta(path, ocr)
     raise IngestError(path, f"không hỗ trợ phần mở rộng '{path.suffix}'")
 
 
@@ -76,7 +118,7 @@ def _parse_markdown(path: Path) -> ParsedDoc:
     return _parse_text(path, _read_text(path))
 
 
-def _parse_text(path: Path, text: str, warnings: tuple[str, ...] = ()) -> ParsedDoc:
+def _parse_text(path: Path, text: str, reading: Reading | None = None) -> ParsedDoc:
     lines = text.split("\n")
     if lines[0].strip() != "---":
         raise IngestError(path, "thiếu frontmatter mở đầu bằng '---'")
@@ -88,7 +130,48 @@ def _parse_text(path: Path, text: str, warnings: tuple[str, ...] = ()) -> Parsed
         _chunk(path, version, heading, body) for heading, body in _sections(path, lines[end + 1 :])
     )
     _check_chunks(path, chunks)
-    return ParsedDoc(version, chunks, text, warnings)
+    if reading is None:
+        closed = {match[2] for match in _SHORTCODE.finditer(text) if match[1]}
+        missing = [
+            *_unread_headings(lines[end + 1 :], version.title),
+            *(gap for chunk in chunks for gap in _unread_markup(chunk, closed)),
+        ]
+        reading = Reading(_MARKDOWN, tuple(missing), blocks=len(chunks))
+    found = dict.fromkeys([*reading.gaps, *_garbled(chunks)])
+    return ParsedDoc(version, chunks, text, replace(reading, gaps=tuple(found)))
+
+
+def _garbled(chunks: Iterable[Chunk]) -> Iterable[Gap]:
+    """Đoạn còn ký tự của phông cũ mà không có tên phông làm căn cứ để chuyển mã."""
+    found = {chunk.locator: suspects(f"{chunk.heading}\n{chunk.quote}") for chunk in chunks}
+    if len(set().union(*found.values())) < MIN_SUSPECTS:
+        return []
+    return [replace(gaps.FONT, place=place) for place, words in found.items() if words]
+
+
+def _unread_headings(lines: Iterable[str], title: str) -> Iterable[Gap]:
+    """Dòng '# ' đứng trước mục đầu tiên không thuộc đoạn nào."""
+    for line in takewhile(lambda line: not line.startswith("## "), lines):
+        if line.strip() and (gap := gaps.heading(line.removeprefix("# "), title)):
+            yield gap
+
+
+def _unread_markup(chunk: Chunk, closed_shortcodes: set[str]) -> Iterable[Gap]:
+    text = f"{chunk.heading}\n{chunk.quote}"
+    captions = [match[1] for match in _MD_IMAGE.finditer(text)]
+    captions += [alt[2] if (alt := _ALT.search(tag)) else "" for tag in _HTML_IMAGE.findall(text)]
+    found = [gaps.linked_image(caption) for caption in captions]
+    if _HTML_TABLE.search(text):
+        found.append(gaps.HTML_TABLE)
+    if _HTML_EMBEDDED.search(text):
+        found.append(gaps.EMBEDDED)
+    found += [gaps.comment_markup(match[1]) for match in _HTML_COMMENT.finditer(text)]
+    found += [gaps.struck_markdown(match[1] or match[3]) for match in _STRUCK.finditer(text)]
+    for match in _SHORTCODE.finditer(text):
+        name = match[2] or match[4] or ""
+        if not match[1] and not name.startswith("end"):
+            found.append(gaps.shortcode(match[0], has_content=name in closed_shortcodes))
+    return [replace(gap, place=chunk.locator) for gap in found]
 
 
 def _sections(path: Path, lines: Iterable[str]) -> list[tuple[str, str]]:
@@ -104,7 +187,7 @@ def _sections(path: Path, lines: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def _chunk(path: Path, version: DocVersion, heading: str, body: str) -> Chunk:
-    locator = heading.split(". ", 1)[0].strip().removesuffix(".")
+    locator = Section(heading, body).locator
     if not locator:
         raise IngestError(path, "có tiêu đề '## ' để trống")
     if not body:
@@ -158,7 +241,14 @@ def _date(path: Path, key: str, value: str) -> date:
         raise IngestError(path, f"trường '{key}' không phải ngày YYYY-MM-DD: '{value}'") from error
 
 
+# Cùng giới hạn với biểu mẫu tải lên, vì file Markdown tự ghi các trường này.
+_MAX_LENGTH = {"id": 80, "version": 40, "title": 300, "owner": 200, "supersedes": 80}
+
+
 def _doc_version(path: Path, fields: dict[str, str]) -> DocVersion:
+    for key, limit in _MAX_LENGTH.items():
+        if len(fields[key]) > limit or not fields[key].isprintable():
+            raise IngestError(path, f"trường '{key}' dài quá {limit} ký tự hoặc có ký tự điều khiển")
     for key in ("id", "version"):
         if "@" in fields[key] or "#" in fields[key]:
             raise IngestError(path, f"trường '{key}' không được chứa '@' hoặc '#'")
@@ -197,38 +287,46 @@ def _roles(path: Path, value: str) -> frozenset[str]:
     return frozenset(roles)
 
 
-def _page_texts(path: Path) -> list[str]:
+def _read_pdf(path: Path, ocr: OcrEngine | None) -> tuple[list[Section], Reading]:
     try:
-        return [page.extract_text().strip() for page in PdfReader(path).pages]
+        content = read_pdf(path, ocr)
     except (PyPdfError, OSError, ValueError, KeyError) as error:
         raise IngestError(path, f"không đọc được PDF: {error}") from error
+    except Exception as error:  # noqa: BLE001 - file hỏng làm thư viện đọc ném đủ loại lỗi
+        raise IngestError(path, f"file PDF hỏng hoặc sai cấu trúc ({type(error).__name__})") from error
+    if not content.sections:
+        raise IngestError(
+            path,
+            f"không trang nào trong {content.pages} trang có chữ đọc được. Nếu là bản scan, hãy gõ lại nội"
+            " dung thành file Word hoặc Markdown",
+        )
+    parser = f"{_PDF}+ocr" if content.used_ocr else _PDF
+    return content.sections, Reading(parser, content.gaps, pages=content.pages)
 
 
-def _pages(path: Path) -> list[Section]:
-    texts = _page_texts(path)
-    for number, text in enumerate(texts, start=1):
-        if not text:
-            raise IngestError(path, f"trang {number} không có lớp văn bản")
-    return [Section(f"Trang {number}", text) for number, text in enumerate(texts, start=1)]
+def _read_word(path: Path, title: str) -> tuple[list[Section], Reading]:
+    try:
+        content = read_docx(path, title)
+    except DocxError as error:
+        raise IngestError(path, str(error)) from error
+    except Exception as error:  # noqa: BLE001 - file hỏng làm thư viện đọc ném đủ loại lỗi
+        raise IngestError(path, f"file Word hỏng hoặc sai cấu trúc ({type(error).__name__})") from error
+    return content.sections, Reading(_WORD, content.gaps, blocks=content.blocks)
 
 
-def _parse_with_meta(path: Path) -> ParsedDoc:
+def _parse_with_meta(path: Path, ocr: OcrEngine | None) -> ParsedDoc:
     """Chuyển file sang dạng Markdown của kho, để bản nháp sửa dựng được như mọi tài liệu khác."""
     meta = path.with_suffix(".meta")
     if not meta.is_file():
         raise IngestError(path, f"thiếu tệp metadata '{meta.name}'")
     header = _read_text(meta).strip()
-    _doc_version(meta, _fields(meta, header.split("\n")))  # báo lỗi thông tin trước khi đọc nội dung
-    warnings: tuple[str, ...] = ()
-    if path.suffix.lower() == ".pdf":
-        sections = _pages(path)
-    else:
-        try:
-            sections, warnings = read_docx(path)
-        except DocxError as error:
-            raise IngestError(path, str(error)) from error
+    version = _doc_version(
+        meta, _fields(meta, header.split("\n"))
+    )  # báo lỗi thông tin trước khi đọc nội dung
+    is_pdf = path.suffix.lower() == ".pdf"
+    sections, reading = _read_pdf(path, ocr) if is_pdf else _read_word(path, version.title)
     body = "\n".join(f"## {section.heading}\n\n{_escape(section.body)}\n" for section in sections)
-    return _parse_text(path, f"---\n{header}\n---\n\n{body}", warnings)
+    return _parse_text(path, f"---\n{header}\n---\n\n{body}", reading)
 
 
 def _escape(text: str) -> str:

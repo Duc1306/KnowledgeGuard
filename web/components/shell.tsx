@@ -4,11 +4,12 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/lib/api";
-import { IDENTITIES, ROLE_NAMES, type Identity } from "@/lib/identity";
+import { canFollowJobs, canManageAccounts, IDENTITIES, ROLE_NAMES, roleName, type Identity } from "@/lib/identity";
 import { LOGIN_PATH, openFresh } from "@/lib/return-path";
 import { PasswordScreen } from "./account/password-screen";
 import { IdentityProvider, selectIdentity, useAccess } from "./identity-context";
 import { ErrorNotice, Loading } from "./notice";
+import { NoticesLink } from "./notices/notices-link";
 import { toApiError } from "./use-resource";
 import styles from "./shell.module.css";
 
@@ -18,6 +19,7 @@ const PAGES = [
 	{ href: "/kho", name: "Kho tài liệu" },
 	{ href: "/chatbot", name: "Kiểm tra chatbot" },
 ];
+const JOBS = { href: "/tac-vu", name: "Tác vụ nền" };
 
 export function Shell({ children }: { children: ReactNode }) {
 	const pathname = usePathname();
@@ -43,6 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
 									</Link>
 								);
 							})}
+							{identity.demo || identity.mustChangePassword ? null : <NoticesLink />}
 						</nav>
 						{identity.demo ? <PersonaPicker identity={identity} /> : <SignedIn identity={identity} />}
 					</>
@@ -65,9 +68,13 @@ export function Shell({ children }: { children: ReactNode }) {
 	);
 }
 
-function pagesFor({ demo, role, mustChangePassword }: Identity) {
-	if (mustChangePassword) return [];
-	return !demo && role === "hr" ? [...PAGES, { href: "/tai-khoan", name: "Tài khoản" }] : PAGES;
+function pagesFor(identity: Identity) {
+	if (identity.mustChangePassword) return [];
+	return [
+		...PAGES,
+		...(canFollowJobs(identity) ? [JOBS] : []),
+		...(canManageAccounts(identity) ? [{ href: "/tai-khoan", name: "Tài khoản" }] : []),
+	];
 }
 
 function SignedIn({ identity }: { identity: Identity }) {
@@ -95,7 +102,8 @@ function SignedIn({ identity }: { identity: Identity }) {
 	return (
 		<div className={styles.account}>
 			<p>
-				<strong>{identity.user}</strong> ({ROLE_NAMES[identity.role]})
+				<strong>{identity.user}</strong> ({roleName(identity.role, identity.department)}
+				{identity.department === undefined ? null : `, ${identity.department}`})
 			</p>
 			{identity.mustChangePassword ? null : <Link href="/doi-mat-khau">Đổi mật khẩu</Link>}
 			<button type="button" onClick={() => void logOut()}>

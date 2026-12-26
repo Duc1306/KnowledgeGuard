@@ -27,11 +27,44 @@ Không dùng `holdout` để chỉnh prompt hoặc ngưỡng. Bộ luật đã c
 
 `eval/answers/temporal.jsonl` có thêm 2 ca đổi ngày đối chiếu về 23/12/2026. Hai ca này không tính vào 25 cặp.
 
+## Cách chấm
+
+`scripts/scoring.py` tính điểm cho cả `eval_judge.py` và `eval_real.py`. Mỗi cặp có hai trục:
+
+- **Xử lý:** chưa tìm thấy, đã tìm nhưng chưa xét (hết ngân sách, điều khoản nguồn không được quét), lỗi, đã xét.
+- **Nghiệp vụ:** một trong bốn nhãn, chỉ có khi đã xét. Cặp chưa xét hoặc bị lỗi không được tính là đúng ở bất kỳ chỉ số mới nào.
+
+| Dòng in ra | Tử số / mẫu số |
+|---|---|
+| Độ phủ | Cặp đã xét / mọi cặp trong đáp án |
+| Đúng nhãn | Cặp đúng hệt nhãn / mọi cặp trong đáp án |
+| Phát hiện | Cặp `STALE` hoặc `CONFLICT` được báo một trong hai nhãn / mọi cặp thuộc hai nhãn đó. Số nhầm giữa hai nhãn ghi riêng |
+| Cảnh báo đúng nhóm | Cảnh báo trên cặp thật sự `STALE` hoặc `CONFLICT` / cảnh báo trên các cặp có đáp án |
+| Chuyển xác minh đúng | Cặp `NEEDS_REVIEW` nhận đúng nhãn / mọi cặp `NEEDS_REVIEW`. Số chuyển thừa ghi riêng |
+| Ngoài đáp án | Số cảnh báo chưa ai chấm, không tính vào điểm nào |
+
+Các chỉ số chính kèm khoảng tin cậy Wilson 95%. Mẫu số 0 ghi "chưa tính được".
+
+**Cách tính cũ** được in riêng để so với số đã công bố tới ngày 25/12/2026. Recall và Precision cũ đòi đúng hệt nhãn, nên không so được với "Phát hiện" và "Cảnh báo đúng nhóm". Đổi cách tính không phải là cải thiện. Kết quả bộ luật ngày 25/12/2026, cùng một lần chạy:
+
+| Tập | Độ phủ | Đúng nhãn | Phát hiện (nhầm loại) | Cảnh báo đúng nhóm | Xác minh (thừa) | Recall cũ | Precision cũ |
+|---|---|---|---|---|---|---|---|
+| `dev` | 15/15 | 15/15 | 6/6 (0/6) | 6/6 | 3/3 (0/12) | 6/6 | 6/6 |
+| 12 cặp thật | 12/12 | 3/12 | 2/5 (2/2) | 2/2 | 0/3 (1/9) | 0/5 | 0/2 |
+
+Bộ luật được viết khi đã xem `dev`, nên điểm `dev` chỉ dùng để phát hiện suy giảm.
+
+**Ngưỡng.** `--min-label`, `--min-recall`, `--min-precision` và `--min-review` nhận dạng `6/6`. Lệnh trả mã 1 khi tỷ lệ thấp hơn, khi mẫu số nhỏ hơn ngưỡng hoặc khi còn cặp chưa được xét. Không đặt ngưỡng thì trả mã 0. CI chạy `dev` bằng bộ luật với ngưỡng bằng kết quả hiện tại.
+
+**So hai lần chạy.** `--json <file>` ghi model, mã băm prompt và dữ liệu, tham số, số lần gọi, chi phí và nhãn từng cặp. Với `holdout`, bắt buộc có `--json` và màn hình chỉ hiện điểm tổng.
+
 ## Kiểm tra
 
 ```bash
 python scripts/check_dataset.py
 python scripts/check_real_dataset.py
+python scripts/eval_judge.py --judge rules --min-label 15/15 --min-recall 6/6 --min-precision 6/6 --min-review 3/3
+python scripts/eval_retrieval.py --embeddings off
 ```
 
-Script đối chiếu số lượng, nhãn, phiên bản, vị trí và nguyên văn của từng trích dẫn.
+Hai script đầu đối chiếu số lượng, nhãn, phiên bản, vị trí và nguyên văn của từng trích dẫn.

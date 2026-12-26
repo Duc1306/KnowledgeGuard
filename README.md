@@ -87,22 +87,40 @@ Lệnh tạo tài khoản in ra đường dẫn của kho đang dùng. Lệnh kh
 
 Nếu HR duy nhất quên mật khẩu, chạy `.venv\Scripts\python -m knowledgeguard.accounts reset-password lan`.
 
-Mật khẩu đi qua mạng không mã hóa khi giao diện chạy bằng `http`. Dùng `https` nếu người dùng mở từ máy khác. Khi đặt máy chủ trung gian trước Next.js, cấu hình để nó giữ nguyên header `Host`.
+Mật khẩu đi qua mạng không mã hóa khi giao diện chạy bằng `http`. Nếu người dùng mở từ máy khác, cài theo [hướng dẫn vận hành](docs/VAN-HANH.md) với `KG_MODE=server` và `https`. Bản demo không có mật khẩu nên chỉ trả lời trình duyệt mở trên chính máy đang chạy.
 
 ## Cấu hình
 
 | Biến | Mặc định | Ý nghĩa |
 |---|---|---|
 | `KG_AUTH` | `demo` | `demo` cho mọi người tự chọn vai, `password` bắt buộc đăng nhập |
+| `KG_MODE` | `local` | `server` để mở cho nhiều người. API từ chối khởi động khi cấu hình chưa an toàn |
+| `KG_PUBLIC_URL` | | Địa chỉ `https` người dùng mở, bắt buộc và chỉ dùng khi `KG_MODE=server` |
+| `KG_SESSION_IDLE_MINUTES` | 60 ở chế độ `server` | Số phút không hoạt động thì phiên hết hạn |
+| `KG_KEEP_LLM_REPLIES_DAYS`, `KG_KEEP_CHAT_DAYS`, `KG_KEEP_BACKUP_DAYS` | giữ mãi | Số ngày giữ lại khi chạy lệnh dọn trong [hướng dẫn vận hành](docs/VAN-HANH.md) |
+| `KG_DEPARTMENTS` | trống | Chia kho theo phòng ban, ví dụ `Nhân sự, Tài chính`. Xem [Chia phòng ban](docs/VAN-HANH.md#chia-phòng-ban) trước khi bật |
+| `KG_DRAFT_DIR` | trống | Thư mục nhận bản nháp đã duyệt. Xem [Thư mục bản nháp](docs/VAN-HANH.md#thư-mục-bản-nháp) |
 | `KG_JUDGE` | `rules` | `rules` dùng luật, `llm` dùng LLM và cần khóa của nhà cung cấp ở `KG_LLM` |
 | `KG_LLM` | `anthropic` | `openai` cần `OPENAI_API_KEY`. `anthropic` cần `ANTHROPIC_API_KEY`. `bedrock` cần `AWS_BEARER_TOKEN_BEDROCK` và `AWS_REGION` |
 | `KG_LLM_MODEL` | `gpt-6.2-sol` với OpenAI, `claude-opus-5-6` với hai lựa chọn còn lại | Tên model không kèm tiền tố, ví dụ `claude-opus-5-5` |
+| `KG_OUTBOUND` | `off` | `on` cho phép gửi nội dung tài liệu tới LLM. Khi `off`, không có gì được gửi dù môi trường có khóa, và `KG_JUDGE=llm` không khởi động được |
+| `KG_OUTBOUND_PROVIDERS` | trống | Nhà cung cấp được phép, cách nhau bằng dấu phẩy: `openai`, `anthropic`, `bedrock`, `chatbot` cho chatbot của công ty và `email` cho máy chủ thư. Bắt buộc khi `KG_OUTBOUND=on` |
+| `KG_CHAT_TARGET_URL`, `KG_CHAT_TARGET_HOSTS`, `KG_CHAT_TARGET_KEY` | trống | Chatbot của công ty cần kiểm tra. Xem [Kết nối chatbot](docs/KET-NOI-CHATBOT.md) |
+| `KG_SMTP_HOST`, `KG_EMAIL_FROM`, `KG_EMAIL_DOMAINS` và các biến `KG_SMTP_*` | trống | Gửi thông báo qua email. Cần `KG_MODE=server`. Xem [Thông báo và email](docs/VAN-HANH.md#thông-báo-và-email) |
 | `KG_EMBEDDINGS` | `off` | `on` tìm kết hợp embedding, tải mô hình khoảng 1,1 GB ở lần đầu |
+| `KG_OCR` | `off` | `on` đọc trang PDF là ảnh bằng Tesseract đã cài trên máy, kèm gói tiếng Việt `vie`. Không gửi ảnh ra ngoài. Người phụ trách phải xác nhận chữ đọc được |
 | `KG_TODAY` | ngày thật | Ngày giả định, dạng `YYYY-MM-DD` |
 | `KG_DB` | `knowledgeguard.db` | Đường dẫn cơ sở dữ liệu |
-| `KG_MAX_USD`, `KG_MAX_CALLS`, `KG_MAX_SECONDS` | `1`, `60`, `300` | Giới hạn cho mỗi lượt dùng LLM |
+| `KG_LANGFUSE` | `off` | `on` gửi số liệu kỹ thuật sang Langfuse. Xem [Theo dõi bằng Langfuse](#theo-dõi-bằng-langfuse) |
+| `KG_MAX_USD`, `KG_MAX_CALLS`, `KG_MAX_SECONDS` | `1`, `60`, `300` | Giới hạn cho mỗi lượt dùng LLM. Tác vụ nền không tính giới hạn giây, và mỗi lần bấm **Chạy tiếp** được một ngân sách mới |
+| `KG_MAX_USD_PER_DAY` | `5` | Giới hạn chi phí LLM mỗi ngày cho cả hệ thống, gồm quét, tác vụ nền và chatbot |
+| `KG_SOURCE_DIR` | trống | Thư mục được theo dõi. Cần `KG_AUTH=password`. Xem [Theo dõi một thư mục](docs/VAN-HANH.md#theo-dõi-một-thư-mục) |
+| `KG_SOURCE_POLL_SECONDS` | `60` | Số giây giữa hai lần xem thư mục |
+| `KG_SOURCE_AUTOSCAN` | `off` | `on` tự xếp lượt quét nền khi thư mục có phiên bản mới |
 
-Khi có khóa của nhà cung cấp đang chọn, phần kiểm tra chatbot gọi dịch vụ trả phí, kể cả khi `KG_JUDGE=rules`.
+Khi `KG_OUTBOUND=on` và có khóa, phần kiểm tra chatbot gọi dịch vụ trả phí, kể cả khi `KG_JUDGE=rules`.
+
+Với `KG_AUTH=password`, tài liệu chưa phân loại ai được xem không được gửi ra ngoài. HR và người phụ trách cũng có thể đánh dấu từng tài liệu là không gửi ra ngoài, ở trang của tài liệu.
 
 ### Dùng LLM với khóa OpenAI
 
@@ -113,19 +131,21 @@ Khi có khóa của nhà cung cấp đang chọn, phần kiểm tra chatbot gọ
 	notepad .env
 	```
 
-2. Thử trên 12 cặp thật. Lệnh này gọi dịch vụ trả phí và dừng trước khi vượt 1 USD.
+2. Khi công ty cho phép gửi tài liệu tới OpenAI, đổi dòng `KG_OUTBOUND=off` trong `.env` thành `KG_OUTBOUND=on`. Các lệnh dưới đây và API đều cần dòng này. `KnowledgeGuard.cmd` bỏ qua nó và hỏi lại ở mỗi lần chạy.
+
+3. Thử trên 12 cặp thật. Lệnh này gọi dịch vụ trả phí và dừng trước khi vượt 1 USD.
 
 	```powershell
 	.venv\Scripts\python scripts\eval_real.py --judge llm
 	```
 
-3. Chạy API với file `.env`. Nếu thiếu `--env-file .env`, API không đọc khóa và dùng bộ luật.
+4. Chạy API với file `.env`. Nếu thiếu `--env-file .env`, API không đọc khóa và dùng bộ luật.
 
 	```powershell
 	.venv\Scripts\python -m uvicorn knowledgeguard.api:app --port 8000 --env-file .env
 	```
 
-Email, số điện thoại, số giấy tờ và số tài khoản được che trước khi gửi. Code yêu cầu OpenAI không lưu câu trả lời, nhưng OpenAI vẫn có thể giữ nhật ký chống lạm dụng tối đa 30 ngày. Chỉ dùng tài liệu giả lập hoặc tài liệu công khai.
+Email, số điện thoại, số giấy tờ, số tài khoản, mã nhân viên và tiền lương gắn với một người được nêu tên được che trước khi gửi. Tên riêng, địa chỉ, ngày sinh và bảng lương dạng danh sách không được che. Code yêu cầu OpenAI không lưu câu trả lời, nhưng OpenAI vẫn có thể giữ nhật ký chống lạm dụng tối đa 30 ngày. Chỉ dùng tài liệu giả lập hoặc tài liệu công khai.
 
 ### Dùng Amazon Bedrock
 
@@ -133,6 +153,33 @@ Email, số điện thoại, số giấy tờ và số tài khoản được che
 - Code gọi tuyến `global.`, nên AWS có thể xử lý dữ liệu ở vùng khác với `AWS_REGION`.
 - `claude-opus-5-6` yêu cầu tài khoản AWS bật lưu dữ liệu 30 ngày, trừ khi AWS hoặc Anthropic đã xác nhận miễn. Nếu không muốn bật, đặt `KG_LLM_MODEL=claude-opus-5-5`.
 - `KG_MAX_USD` tính theo bảng giá của Anthropic. Hóa đơn AWS có thể khác.
+
+### Theo dõi bằng Langfuse
+
+Langfuse cho biết mỗi lần tải lên, quét, rà soát hoặc chạy chatbot đã qua những bước nào, bước nào chậm, lỗi hoặc tốn tiền. Tính năng này mặc định tắt và không phụ thuộc vào việc dùng LLM. Phần này mới được thử với `langfuse` 5.3.0, bộ thu trong bộ nhớ và một máy chủ giả trên máy. Chưa kết nối tới project Langfuse thật.
+
+1. Cài gói:
+
+	```powershell
+	.venv\Scripts\python -m pip install -e ".[tracing]"
+	```
+
+2. Mở Langfuse Cloud hoặc máy chủ Langfuse mà doanh nghiệp đã duyệt, tạo project riêng, ví dụ `KnowledgeGuard-dev`. Vào **Settings → API Keys → Create new API keys**. Secret Key chỉ hiện một lần.
+3. Điền bốn dòng này trong `.env`, rồi mở lại `KnowledgeGuard.cmd`. `LANGFUSE_BASE_URL` là địa chỉ hiện ra khi tạo khóa, không phải đường dẫn trang quản lý project.
+
+	```dotenv
+	KG_LANGFUSE=on
+	LANGFUSE_PUBLIC_KEY=
+	LANGFUSE_SECRET_KEY=
+	LANGFUSE_BASE_URL=
+	```
+
+4. Nạp lại kho demo, tải `data/updates/dev/HR-02.md` lên rồi quét. Chờ khoảng 10 giây, mở **Traces** và tìm `kg.api.scan`. Các bước `kg.index`, `kg.search`, `kg.investigate` và `kg.verify` phải nằm trong trace đó.
+5. Để tắt, đặt `KG_LANGFUSE=off` rồi khởi động lại.
+
+Nếu thiếu gói hoặc thiếu khóa, API không khởi động và nêu lý do trong `.audit/chay/api.log`. Nếu mất kết nối lúc đang chạy, kết quả quét không đổi, chỉ mất trace.
+
+Trace chỉ có tên bước, thời gian, số đếm, nhãn kết luận, tên model, token, chi phí và tên lớp lỗi. Prompt, câu trả lời, trích đoạn, tên người, tên file và mã tài liệu không được gửi. Danh sách đầy đủ là `FIELDS` trong `src/knowledgeguard/observability.py`, code bỏ mọi trường khác. Muốn biết đoạn nào đã được xét, xem kết quả quét trong ứng dụng. Bảng `run_traces` trong kho nối mã lượt chạy ở bảng `runs` với mã trace.
 
 ## Kiểm tra
 
@@ -143,12 +190,16 @@ Email, số điện thoại, số giấy tờ và số tài khoản được che
 .venv\Scripts\python scripts\check_real_dataset.py
 .venv\Scripts\python scripts\eval_judge.py --judge rules
 .venv\Scripts\python scripts\eval_real.py
+.venv\Scripts\python scripts\restore_drill.py
 ```
+
+`requirements-lock.txt` ghi phiên bản thư viện Python đã qua bộ test trên Windows và Linux. Máy chủ và luồng trình duyệt trong CI cài theo file này. Phần còn lại của CI cài theo `pyproject.toml` để phát hiện sớm khi một thư viện mới làm hỏng ứng dụng. Cách tạo lại nằm ở đầu file.
 
 ## Tài liệu
 
 - [Bàn giao](docs/BAN-GIAO.md): dự án đã làm đến đâu, còn thiếu gì và cần quyết định gì.
 - [PRD](PRD.md): bài toán, luồng xử lý, thiết kế MVP, tiêu chí nghiệm thu và kế hoạch 7 ngày.
+- [Vận hành trên máy chủ](docs/VAN-HANH.md): cấu hình, `https`, sao lưu, khôi phục và dọn dữ liệu.
 - [Kiến trúc MVP](docs/delivery-plan/architecture.md) và [hợp đồng API](docs/delivery-plan/api.md).
 - [Bộ dữ liệu đánh giá](eval/README.md): tài liệu, đáp án và cách chia tập.
 - [Tài liệu thiết kế](docs/delivery-plan/README.md): chương guide cần đọc theo từng phần việc.

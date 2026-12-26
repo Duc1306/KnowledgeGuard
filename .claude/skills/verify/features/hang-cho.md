@@ -2,9 +2,13 @@
 
 ## Các phần
 
-- Lọc hàng chờ theo trạng thái và kết luận.
+- Lọc hàng chờ theo trạng thái, kết luận và **Việc của tôi**.
+- Mục **Người xử lý**: ai đang giữ việc, vì sao, và chuyển cho người khác. Bản demo không có tài khoản nên không có nút chuyển.
 - Đối chiếu hai trích dẫn và đổi ngày đối chiếu.
-- Đồng ý sửa, yêu cầu xác minh hoặc đánh dấu ngoại lệ.
+- Đồng ý sửa, yêu cầu xác minh hoặc đánh dấu ngoại lệ, có thể kèm phạm vi, căn cứ và ngày hết hạn.
+- Mỗi vấn đề một dòng, dù quét nhiều ngày. Lịch sử đối chiếu nằm ở cuối trang.
+- Trạng thái **Sắp có hiệu lực** liệt kê đoạn sẽ trái khi chính sách mới bắt đầu.
+- Khi tài liệu đã có bản mới, trang chặn quyết định và chỉ tới bước kiểm tra lại.
 - Tải bản nháp đã sửa.
 
 ## Người dùng đến bằng cách nào

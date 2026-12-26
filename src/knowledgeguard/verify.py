@@ -4,6 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import replace
 
 from knowledgeguard.models import Chunk, JudgeInput, Label, Verdict
+from knowledgeguard.observability import observed
 from knowledgeguard.rule_reader import Rule, background_scope, read_rules
 from knowledgeguard.rules_judge import RulesJudge, nearest_rules, same_topic, scope_difference
 from knowledgeguard.units import Quantity, comparable, normalize, parse_quantities, words_and_quantities
@@ -13,6 +14,7 @@ ALERT_LABELS = frozenset({Label.STALE, Label.CONFLICT})
 _FILLERS = frozenset("nhân viên được nhận hưởng là thì sẽ mức tiền các".split())
 
 
+@observed("kg.verify", lambda problems: {"problems": len(problems)})
 def check(verdict: Verdict, pair: JudgeInput, lookup: Callable[[str], Chunk | None]) -> tuple[str, ...]:
     """Trả về các vấn đề tìm thấy. Rỗng nghĩa là kết luận hợp lệ."""
     return (
@@ -25,6 +27,7 @@ def check(verdict: Verdict, pair: JudgeInput, lookup: Callable[[str], Chunk | No
     )
 
 
+@observed("kg.verify", lambda problems: {"problems": len(problems)})
 def check_label(verdict: Verdict, pair: JudgeInput) -> tuple[str, ...]:
     """So nhãn của bộ phán đoán với mức đã quy đổi và phạm vi mà code đọc được.
 

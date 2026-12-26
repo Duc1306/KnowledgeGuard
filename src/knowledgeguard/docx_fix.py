@@ -66,7 +66,8 @@ def tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | Non
 
 
 def _tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | None:
-    before = read_docx(io.BytesIO(content)).sections
+    read = read_docx(io.BytesIO(content))
+    before = read.sections
     place = next(
         (i for i, s in enumerate(before) if (s.heading.strip(), s.body.strip()) == (heading, old)), None
     )
@@ -81,6 +82,8 @@ def _tracked_fix(content: bytes, heading: str, old: str, new: str) -> bytes | No
             archive.read(_DOCUMENT), etree.XMLParser(resolve_entities=False, no_network=True)
         )
         for places in islice(_placements(root, before[place], new), MAX_TRIES):
+            if places.keys() & read.altered:
+                return None  # chữ đề xuất là Unicode, ghi vào đoạn dùng phông cũ sẽ hiện sai
             marked = deepcopy(root)
             paragraphs = list(_paragraphs(marked))
             for paragraph, edits in places.items():

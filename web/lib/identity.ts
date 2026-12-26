@@ -10,6 +10,9 @@ export type Identity = {
 	readonly demo: boolean;
 	/** Đang dùng mật khẩu do HR đặt. API từ chối mọi việc khác cho tới khi người dùng đổi. */
 	readonly mustChangePassword?: boolean;
+	/** Chỉ có khi kho chia phòng ban. */
+	readonly department?: string;
+	readonly isAdmin?: boolean;
 };
 
 export const HR: Identity = { id: "hr", user: "Phòng Nhân sự", role: "hr", demo: true };
@@ -34,20 +37,44 @@ export function canRun({ role }: Identity): boolean {
 	return role !== "staff";
 }
 
+/** Quản trị theo dõi được tác vụ, việc gửi ra ngoài và thư mục nguồn, kể cả khi vai của họ chỉ được xem. */
+export function canFollowJobs(identity: Identity): boolean {
+	return canRun(identity) || canManageAccounts(identity);
+}
+
+export function canOpenSource(identity: Identity): boolean {
+	return canDecide(identity) || canManageAccounts(identity);
+}
+
+export function canManageAccounts({ demo, role, isAdmin }: Identity): boolean {
+	return !demo && (isAdmin ?? role === "hr");
+}
+
+/** Khi chia phòng ban, vai `hr` là người phân xử của một phòng ban chứ không phụ trách cả kho. */
+export function roleName(role: Role, department?: string): string {
+	return role === "hr" && department ? "người phân xử" : ROLE_NAMES[role];
+}
+
 export function roleSubject({ demo }: Identity): string {
 	return demo ? "Vai đang chọn" : "Tài khoản của bạn";
 }
 
+/** Ai đổi được công tắc gửi ra ngoài. Khi chia phòng ban, dừng thì dễ hơn mở lại. */
+export function switchNote({ department }: Identity, stopped: boolean): string {
+	if (department === undefined) return "Chỉ HR được dừng hoặc mở lại.";
+	return stopped ? "Chỉ quản trị được mở lại." : "Người phân xử của mọi phòng ban và quản trị được dừng.";
+}
+
 /** Câu báo khi vai hiện tại không được làm `task`. `roles` là các vai làm được. */
-export function viewOnlyNote({ demo }: Identity, roles: string, task: string): string {
+export function viewOnlyNote({ demo, department }: Identity, roles: string, task: string): string {
 	return demo
 		? `Vai đang chọn chỉ được xem. Chọn vai ${roles} ở đầu trang để ${task}.`
-		: `Tài khoản của bạn chỉ được xem. Liên hệ HR nếu bạn cần ${task}.`;
+		: `Tài khoản của bạn chỉ được xem. Liên hệ ${roleName("hr", department)} nếu bạn cần ${task}.`;
 }
 
 /** Câu báo khi vai này được quyết định, nhưng không phải với tài liệu của `owners`. */
-export function otherOwnerNote(owners: readonly string[], task: string): string {
-	return `Phần này do ${[...new Set(owners)].join(" và ")} phụ trách. Nhờ họ hoặc HR ${task}.`;
+export function otherOwnerNote(owners: readonly string[], task: string, department?: string): string {
+	return `Phần này do ${[...new Set(owners)].join(" và ")} phụ trách. Nhờ họ hoặc ${roleName("hr", department)} ${task}.`;
 }
 
 export const ROLES: readonly Role[] = ["hr", "doc_owner", "ai_team", "staff"];

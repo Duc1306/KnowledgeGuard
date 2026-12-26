@@ -9,14 +9,29 @@ const LLM = process.env.MOCK_LLM !== "0";
 /** Tài liệu giới hạn vai trò được xem, để minh họa cảnh báo bị ẩn. */
 const VISIBLE_TO = { "FAQ-LV": ["hr"], "KT-CT": ["hr", "doc_owner"] };
 
+/** Dấu không gửi ra ngoài và lịch sử đổi quyền xem, theo mã tài liệu. */
+let ACCESS;
+
 const DECIDERS = ["hr", "doc_owner"];
+/** Kho giả lập chỉ có file Markdown, luôn được đọc đủ. */
+const FULL_READING = { status: "full", needs_review: false, parser: "mock", outdated: false, pages: null, blocks: null, gaps: [], confirmed: false, history: [] };
 
 let store;
 let runs;
+let syncTasks;
+/** Tác vụ nền của bản giả lập xong ngay khi được tạo. */
+let jobs;
+let stops = [];
+/** Ngày nghỉ và ngày làm bù đã khai báo trong bản giả lập. */
+let calendarDays = [];
+let calendarChanges = [];
 
 function reset() {
+	ACCESS = {};
 	store = { versions: readFolder("docs/dev"), alerts: [] };
 	runs = [];
+	syncTasks = [];
+	jobs = [];
 }
 
 class Failure extends Error {
@@ -33,7 +48,7 @@ function documentView(version, role) {
 	const info = { ...version, sections: undefined };
 	const versions = store.versions.filter((v) => v.doc_id === info.doc_id).map((v) => v.version);
 	const readable = canRead(role, info.doc_id);
-	return { ...info, confirmed: Boolean(info.supersedes), can_confirm: readable && DECIDERS.includes(role), authority_changes: [], versions, visible_to: readable ? ["hr", "doc_owner", "ai_team", "staff"] : null, readable };
+	return { ...info, confirmed: Boolean(info.supersedes), can_confirm: readable && DECIDERS.includes(role), can_update: readable && DECIDERS.includes(role), awaiting_classification: false, withdrawn: false, local_only: Boolean(ACCESS[info.doc_id]?.local_only), access_changes: readable ? (ACCESS[info.doc_id]?.changes ?? []) : [], authority_changes: [], reading: readable ? FULL_READING : null, can_confirm_reading: false, versions, visible_to: readable ? (VISIBLE_TO[info.doc_id] ?? ["hr", "doc_owner", "ai_team", "staff"]) : null, readable, department: null };
 }
 
 function passage(version, locator, role) {
@@ -78,6 +93,10 @@ function alertView(alert, role) {
 	return {
 		...rest,
 		judge: "mock",
+		case_id: caseIdOf(alert),
+		evidence: hidden ? null : alert.alert_id,
+		outdated: [],
+		task: taskOf(alert),
 		overdue: alert.due_on < TODAY && !["resolved", "exception"].includes(alert.status),
 		hidden,
 		reason: hidden ? null : alert.reason,
@@ -89,6 +108,52 @@ function alertView(alert, role) {
 		source_official: true,
 		target: view(target),
 		superseded: superseded && view(superseded),
+		unread: [],
+	};
+}
+
+/** Bản demo không có tài khoản, nên chỉ có đơn vị nhận việc và lý do. */
+const taskOf = ({ target }) => ({
+	people: null,
+	reason: `Phụ trách ${target[0].doc_id}, tài liệu có đoạn cần xem lại.`,
+	attention: null,
+	mine: false,
+	can_transfer: false,
+	revision: 0,
+	history: [],
+});
+
+const placeKey = (a) => [a.source[0].doc_id, a.source[1], a.target[0].doc_id, a.target[1]].join("|");
+const sameCase = (alert) => store.alerts.filter((a) => placeKey(a) === placeKey(alert));
+const caseIdOf = (alert) => `VV-${sameCase(alert)[0].alert_id}`;
+
+/** Các cảnh báo về cùng hai đoạn là một vụ việc. Bản giả lập không có việc sắp tới và gợi ý gộp. */
+function caseViews(role) {
+	const last = store.alerts.filter((a) => sameCase(a).at(-1) === a);
+	return last
+		.toSorted((a, b) => a.due_on.localeCompare(b.due_on))
+		.map((a) => {
+			const view = alertView(a, role);
+			const { status, label, as_of, assignee, task, due_on, overdue, hidden, reason, source, target, case_id } = view;
+			const seen = sameCase(a);
+			return { case_id, status, label, as_of, applies_from: null, needs_check: false, assignee, task, due_on, overdue, hidden, reason, source, target, alert: view, observations: seen.length, last_as_of: as_of, links: [], continued_in: null };
+		});
+}
+
+function caseDetail(id, role) {
+	const found = caseViews(role).find((item) => item.case_id === id);
+	if (!found) throw new Failure(404, "not_found", `Không có vụ việc ${id}. Quay lại hàng chờ.`);
+	const seen = store.alerts.filter((a) => caseIdOf(a) === id).map((a) => alertView(a, role));
+	return {
+		...found,
+		history: {
+			observations: seen.map(({ as_of, label, judge, hidden, source, target }) => ({
+				observed_at: null, as_of, applies_from: null, label, judge, model: null, hidden, source, target,
+			})),
+			decisions: seen.flatMap((a) =>
+				a.decisions.map((d) => ({ ...d, alert_id: a.alert_id, hidden: a.hidden, target: a.target })),
+			),
+		},
 	};
 }
 
@@ -161,6 +226,7 @@ function scan({ doc_id, as_of }, role) {
 			passage: passage(latest(docId), locator, role),
 			reason: canRead(role, docId) ? reason : "Nội dung bị ẩn với vai đang chọn.",
 		})),
+		unread: [],
 	};
 }
 
@@ -205,12 +271,12 @@ function requireRole(role, allowed, action) {
 
 const RUNNERS = [...DECIDERS, "ai_team"];
 
-function decide(alert, { decision, note }, user, role) {
+function decide(alert, { decision, note, scope = "", basis = "", expires_on = null }, user, role) {
 	requireRole(role, DECIDERS, "quyết định cảnh báo");
 	if (decision === "approve" && alert.problems.length > 0)
 		throw new Failure(409, "blocked", "Cảnh báo bị khóa duyệt vì trích dẫn không khớp. Quét lại tài liệu.");
 	alert.status = { approve: "approved", exception: "exception", verify: "verifying" }[decision];
-	alert.decisions.push({ decision, note, decided_by: user, decided_at: new Date().toISOString() });
+	alert.decisions.push({ decision, note, scope, basis, expires_on, decided_by: user, decided_at: new Date().toISOString() });
 }
 
 function fixDraft(alert) {
@@ -259,7 +325,51 @@ function rescan({ doc_id }, role) {
 		if (alert.replace && !section?.quote.includes(alert.replace[0])) alert.status = "resolved";
 	}
 	const view = (keep) => mine.filter(keep).map((a) => alertView(a, role));
-	return { resolved: view((a) => a.status === "resolved"), remaining: view((a) => a.status !== "resolved") };
+	return {
+		resolved: view((a) => a.status === "resolved"),
+		remaining: view((a) => a.status !== "resolved"),
+		unchecked: [],
+		held: [],
+		unread: [],
+	};
+}
+
+function createJob({ kind, doc_id, as_of }, user, role) {
+	if (kind === "audit") throw new Failure(400, "invalid_document", "API giả lập chưa rà soát được toàn kho.");
+	const result = kind === "scan" ? scan({ doc_id, as_of }, role) : rescan({ doc_id }, role);
+	const now = new Date().toISOString();
+	const job = {
+		job_id: `job-${jobs.length + 1}`,
+		kind,
+		doc_id,
+		as_of,
+		judge: "mock",
+		status: "done",
+		stop: null,
+		requested_by: user,
+		judged: Object.values(result).flat().length,
+		failed: 0,
+		remaining: 0,
+		cost_usd: 0,
+		uncertain_usd: 0,
+		attempts: 0,
+		next_try_at: null,
+		documents: store.versions.length,
+		created_at: now,
+		started_at: now,
+		finished_at: now,
+		replaced_by: null,
+		has_result: true,
+		can_cancel: false,
+		can_resume: false,
+	};
+	jobs.unshift({ ...job, result });
+	return job;
+}
+
+function outbound(role) {
+	const today = { calls: 0, cost_usd: 0, uncertain_usd: 0, max_usd: 5 };
+	return { allowed: LLM, stopped: stops[0]?.stopped ?? false, can_change: role === "hr", history: stops, today };
 }
 
 const ANSWERS = {
@@ -285,13 +395,62 @@ const RETRIEVED = [
 	["OB-REMOTE", "Trang 2"],
 ];
 
-function chat({ as_of, stage }, role) {
+/** Chatbot đích giả lập: chỉ mục còn giữ HR-01, nên lượt "sau khi sửa" vẫn trả lời theo mức cũ. */
+const STALE_INDEX = {
+	Q1: ["2 ngày mỗi tuần.", "HR-01", "Mục 2"],
+	Q2: ["2 ngày mỗi tuần.", "HR-01", "Mục 2"],
+	Q3: ["2 ngày mỗi tuần.", "FAQ-DN", "Câu 3"],
+	Q4: ["Bạn làm việc ở đâu và thuộc nhóm nhân viên nào?", null, null],
+};
+const TARGETS = [
+	{ kind: "sample", name: "Chatbot mẫu", problem: null },
+	{ kind: "http", name: "chatbot.vidu.example/hoi", problem: null },
+];
+
+function outcomeOf({ id, answer, source_correct, sources }, citation, target) {
+	if (answer === null) return ["error", ""];
+	if (!citation || source_correct) return ["needs_review", ""];
+	if (target === "http" && id === "Q1" && latest(citation.doc)) {
+		const [{ doc_id, version }] = sources;
+		return ["index_outdated", `Chatbot còn dẫn ${doc_id} ${version}, tài liệu này không còn áp dụng vào ngày 04/01/2027.`];
+	}
+	return ["source_missing", `Không dẫn ${citation.doc}, ${citation.locator}.`];
+}
+
+function openSyncTask(target, as_of) {
+	if (syncTasks.some((task) => task.target === target && task.closed_at === null)) return;
+	const opened_at = new Date().toISOString();
+	const id = syncTasks.length + 1;
+	syncTasks.unshift({ id, target, doc_id: "HR-01", as_of, questions: ["Q1"], opened_at, closed_at: null, closed_by: null });
+}
+
+function review(runId, answerId, { correct, note }, user) {
+	const run = runs.find((item) => item.run_id === runId);
+	const answer = run?.answers.find((item) => item.id === answerId);
+	if (!answer) throw new Failure(404, "not_found", "Không có câu trả lời này. Tải lại trang Kiểm tra chatbot.");
+	answer.reviews.push({ correct, note, reviewed_by: user, reviewed_at: new Date().toISOString() });
+	answer.outcome = correct ? "correct" : "wrong_answer";
+	return run;
+}
+
+/** Trong bản giả lập, chỉ HR xác nhận được câu trả lời. */
+const chatView = (run, role) => ({
+	...run,
+	answers: run.answers.map((answer) => ({
+		...answer,
+		can_review: role === "hr" && ["needs_review", "correct", "wrong_answer"].includes(answer.outcome),
+	})),
+});
+
+function chat({ as_of, stage, target = "sample" }, role) {
+	const isHttp = target === "http";
+	const { name } = TARGETS.find(({ kind }) => kind === target);
 	const answers = QUESTIONS.map(({ id, question, expected, citation }) => {
-		const [answer, docId, locator] = ANSWERS[stage][id];
+		const [answer, docId, locator] = (isHttp ? STALE_INDEX : ANSWERS[stage])[id];
 		const cited = docId && latest(docId) ? [`${docId}@${latest(docId).version}#${locator}`] : [];
 		const wanted = citation && latest(citation.doc);
 		const expectedId = citation && `${citation.doc}@${wanted?.version ?? "v2"}#${citation.locator}`;
-		return {
+		const view = {
 			id,
 			question,
 			expected,
@@ -304,14 +463,28 @@ function chat({ as_of, stage }, role) {
 			source_correct: LLM && citation ? cited[0] === expectedId : null,
 			error: LLM ? null : "Chưa có khóa LLM nên chatbot chưa trả lời. Đặt ANTHROPIC_API_KEY rồi chạy lại.",
 			hidden: false,
+			withheld: [],
+			sources: LLM && docId ? [{ doc_id: docId, version: latest(docId).version, locator }] : [],
+			reviews: [],
+			can_review: false,
 		};
+		const [outcome, reason] = outcomeOf(view, citation, target);
+		return { ...view, outcome, reason };
 	});
+	if (answers.some(({ outcome }) => outcome === "index_outdated")) openSyncTask(name, as_of);
 	const run = {
 		run_id: `run-${runs.length + 1}`,
 		stage,
 		as_of,
 		model: LLM ? "mock" : null,
 		created_at: new Date().toISOString(),
+		target,
+		target_name: name,
+		prompt_version: isHttp ? "p1" : "mock",
+		retrieval: isHttp ? null : "mock",
+		index_version: isHttp ? "2026-12-20" : null,
+		run_number: runs.filter((item) => item.target === target && item.stage === stage).length + 1,
+		library: [...new Set(store.versions.map((v) => v.doc_id))].map((d) => ({ doc_id: d, version: latest(d).version })),
 		answers,
 	};
 	runs.unshift(run);
@@ -352,6 +525,14 @@ function overview() {
 				store.alerts.filter((a) => a.status === s).length,
 			]),
 		),
+		upcoming: 0,
+		follow_up: {
+			reopened: 0,
+			to_close: { median: null, cases: 0 },
+			wrong: { median: null, cases: 0 },
+			still_wrong: { median: null, cases: 0 },
+		},
+		expiring: [],
 		owners: byOwner.map(([assignee, alerts]) => ({
 			assignee,
 			next_due: alerts.map((a) => a.due_on).toSorted()[0],
@@ -370,8 +551,12 @@ async function handle(request) {
 		.map(decodeURIComponent);
 	const role = request.headers["x-kg-role"] ?? "staff";
 	const user = decodeURIComponent(request.headers["x-kg-user"] ?? "");
-	const body = request.method === "POST" ? await readBody(request) : {};
+	const body = ["POST", "PUT"].includes(request.method) ? await readBody(request) : {};
 	const [area, id, action] = path;
+	if (request.method === "POST" && area === "chat" && path[3] === "answers") {
+		requireRole(role, ["hr"], "xác nhận câu trả lời của chatbot");
+		return chatView(review(action, path[4], body, user), role);
+	}
 	switch (`${request.method} ${area}${id ? "/x" : ""}${action ? `/${action}` : ""}`) {
 		case "GET health":
 			return {
@@ -381,8 +566,12 @@ async function handle(request) {
 				judge: "mock",
 				retrieval: "mock",
 				llm_configured: LLM,
+				outbound: LLM,
 				today: TODAY,
+				draft_folder: false,
 			};
+		case "GET departments":
+			return [];
 		case "GET documents":
 			return [...new Set(store.versions.map((v) => v.doc_id))].map((d) => documentView(latest(d), role));
 		case "POST documents":
@@ -394,6 +583,19 @@ async function handle(request) {
 					"Bản này chưa nhận PDF tải lên. Chuyển nội dung sang file .md rồi tải lại.",
 				);
 			return upload(await body.get("file").text(), role);
+		case "GET documents/x":
+			return [];
+		case "PUT documents/x/versions": {
+			requireRole(role, DECIDERS, "đổi người được xem");
+			const version = store.versions.find((v) => v.doc_id === id && v.version === path[3]);
+			if (!version || path[4] !== "access") throw new Failure(404, "not_found", "API giả lập không có đường dẫn này.");
+			const { visible_to } = body;
+			const local_only = body.local_only ?? visible_to.length < 4;
+			VISIBLE_TO[id] = visible_to;
+			const change = { visible_to, local_only, changed_by: user, changed_at: new Date().toISOString() };
+			ACCESS[id] = { local_only, changes: [...(ACCESS[id]?.changes ?? []), change] };
+			return documentView(version, role);
+		}
 		case "GET documents/x/versions": {
 			const version = store.versions.find((v) => v.doc_id === id && v.version === path[3]);
 			if (!version)
@@ -405,18 +607,68 @@ async function handle(request) {
 				chunks: version.sections.map((s) => passage(version, s.locator, role)),
 			};
 		}
+		case "POST documents/x/versions":
+			throw new Failure(409, "blocked", `${id} ${path[3]} không còn phần thiếu nào cần xác nhận.`);
 		case "POST scans":
 			requireRole(role, RUNNERS, "chạy lượt quét");
 			return scan(body, role);
 		case "POST rescans":
 			requireRole(role, RUNNERS, "chạy lượt quét");
 			return rescan(body, role);
+		case "POST jobs":
+			requireRole(role, RUNNERS, "chạy tác vụ này");
+			return createJob(body, user, role);
+		case "GET jobs":
+			requireRole(role, RUNNERS, "xem tác vụ nền");
+			return jobs.map((job) => ({ ...job, result: undefined }));
+		case "GET jobs/x": {
+			requireRole(role, RUNNERS, "xem tác vụ nền");
+			const job = jobs.find(({ job_id }) => job_id === id);
+			if (!job) throw new Failure(404, "not_found", "Không có tác vụ này. Tải lại danh sách tác vụ.");
+			return job;
+		}
+		case "GET outbound":
+			requireRole(role, RUNNERS, "xem việc gửi ra ngoài");
+			return outbound(role);
+		case "PUT outbound/x":
+			requireRole(role, ["hr"], "đổi công tắc gửi ra ngoài");
+			if (body.stopped !== outbound(role).stopped)
+				stops = [{ ...body, changed_by: user, changed_at: new Date().toISOString() }, ...stops];
+			return outbound(role);
+		case "GET source":
+			requireRole(role, DECIDERS, "xem thư mục được theo dõi");
+			return { enabled: false, status: null, files: [], can_sync: false, autoscan: false };
 		case "GET alerts": {
 			const [status, label] = ["status", "label"].map((key) => url.searchParams.get(key));
 			return store.alerts
 				.filter((a) => (!status || a.status === status) && (!label || a.label === label))
 				.toSorted((a, b) => a.due_on.localeCompare(b.due_on))
 				.map((a) => alertView(a, role));
+		}
+		case "GET cases": {
+			const [status, label] = ["status", "label"].map((key) => url.searchParams.get(key));
+			const isMine = (c) => url.searchParams.get("mine") !== "true" || (DECIDERS.includes(role) && c.assignee === user);
+			return caseViews(role).filter(
+				(c) => (!status || c.status === status) && (!label || c.label === label) && isMine(c),
+			);
+		}
+		case "GET cases/x":
+			return caseDetail(id, role);
+		case "GET notifications":
+			return { unread: 0, items: [] };
+		case "GET calendar":
+			return { days: calendarDays, can_change: role === "hr", changes: calendarChanges };
+		case "PUT calendar": {
+			requireRole(role, ["hr"], "khai báo ngày nghỉ");
+			const { days, kind, note } = body;
+			const kept = calendarDays.filter(({ day }) => !days.includes(day));
+			const marked = kind === null ? [] : days.map((day) => ({ day, kind, note }));
+			calendarDays = [...kept, ...marked].toSorted((a, b) => a.day.localeCompare(b.day));
+			calendarChanges = [
+				{ days, kind, note, changed_by: user, changed_at: new Date().toISOString() },
+				...calendarChanges,
+			];
+			return { days: calendarDays, can_change: true, changes: calendarChanges };
 		}
 		case "GET overview":
 			return overview();
@@ -431,10 +683,12 @@ async function handle(request) {
 			requireRole(role, DECIDERS, "tải bản sửa");
 			return fixDraft(findAlert(id));
 		case "GET chat/x":
-			return runs;
+			if (id === "targets") return TARGETS;
+			if (id === "sync-tasks") return syncTasks;
+			return runs.map((run) => chatView(run, role));
 		case "POST chat/x":
 			requireRole(role, RUNNERS, "chạy bộ câu hỏi");
-			return chat(body, role);
+			return chatView(chat(body, role), role);
 		case "POST demo/x":
 			reset();
 			return { documents: store.versions.length };

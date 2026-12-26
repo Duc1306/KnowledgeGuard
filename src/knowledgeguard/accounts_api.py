@@ -1,6 +1,7 @@
 """Đăng nhập và quản lý tài khoản qua HTTP. Chỉ được gắn vào ứng dụng khi `KG_AUTH=password`."""
 
 from dataclasses import asdict
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, FastAPI, Request
@@ -20,6 +21,7 @@ STATUS: dict[ErrorCode, int] = {
     "invalid_account": 400,
     "account_exists": 409,
     "last_hr": 409,
+    "last_admin": 409,
     "not_found": 404,
     "busy": 503,
 }
@@ -48,6 +50,9 @@ class NewAccount(BaseModel):
     display_name: str
     role: Role
     unit: str = ""
+    department: str = ""
+    is_admin: bool = False
+    email: str = ""
     password: Password
 
 
@@ -55,6 +60,9 @@ class AccountChange(BaseModel):
     display_name: str | None = None
     role: Role | None = None
     unit: str | None = None
+    department: str | None = None
+    is_admin: bool | None = None
+    email: str | None = None
     active: bool | None = None
     password: Password | None = None
 
@@ -64,7 +72,14 @@ def current_account(request: Request) -> Account:
     return request.state.account
 
 
-def _hr(account: Annotated[Account, Depends(current_account)]) -> Account:
+def _hr(request: Request, account: Annotated[Account, Depends(current_account)]) -> Account:
+    """Người quản lý tài khoản: HR, hoặc quản trị hệ thống khi kho chia phòng ban."""
+    if _accounts(request).departments:
+        if not account.is_admin:
+            raise ApiError(
+                403, "forbidden", "Chỉ quản trị hệ thống được quản lý tài khoản. Liên hệ quản trị."
+            )
+        return account
     if account.role is not Role.HR:
         raise ApiError(403, "forbidden", "Chỉ HR được quản lý tài khoản. Liên hệ HR nếu bạn cần thay đổi.")
     return account
@@ -91,7 +106,7 @@ def log_in(body: LoginRequest, request: Request, accounts: AccountsDep) -> JSONR
         token,
         max_age=SESSION_SECONDS,
         path="/",
-        secure=_is_https(request),
+        secure=request.app.state.public_origin is not None or _is_https(request),
         httponly=True,
         samesite="strict",
     )
@@ -126,16 +141,41 @@ def list_accounts(_: HrDep, accounts: AccountsDep) -> list[dict[str, Any]]:
 def add_account(body: NewAccount, _: HrDep, accounts: AccountsDep) -> dict[str, Any]:
     password = body.password.get_secret_value()
     account = accounts.add(
-        body.username, body.display_name, body.role, password, unit=body.unit, temporary=True
+        body.username,
+        body.display_name,
+        body.role,
+        password,
+        unit=body.unit,
+        temporary=True,
+        department=body.department,
+        is_admin=body.is_admin,
+        email=body.email,
     )
     return asdict(account)
 
 
 @router.patch("/accounts/{username}")
-def change_account(username: str, body: AccountChange, hr: HrDep, accounts: AccountsDep) -> dict[str, Any]:
+def change_account(
+    username: str, body: AccountChange, request: Request, hr: HrDep, accounts: AccountsDep
+) -> dict[str, Any]:
     if body.password is not None and username.strip().lower() == hr.username:
         raise ApiError(
             400, "invalid_account", "Mở trang Đổi mật khẩu để đổi mật khẩu của bạn. Trang đó hỏi mật khẩu cũ."
+        )
+    is_self = username.strip().lower() == hr.username
+    if (
+        accounts.departments
+        and is_self
+        and any(
+            new is not None and new != getattr(hr, field)
+            for field, new in body.model_dump(include={"role", "unit", "department", "is_admin"}).items()
+        )
+    ):
+        raise ApiError(
+            400,
+            "invalid_account",
+            "Bạn không tự đổi được vai trò, đơn vị, phòng ban hay quyền quản trị của mình. Nhờ một quản trị"
+            " khác đổi.",
         )
     account = accounts.update(
         username,
@@ -145,8 +185,26 @@ def change_account(username: str, body: AccountChange, hr: HrDep, accounts: Acco
         active=body.active,
         password=None if body.password is None else body.password.get_secret_value(),
         temporary=True,
+        department=body.department,
+        is_admin=body.is_admin,
+        email=body.email,
     )
+    request.app.state.notifier.recheck()
     return asdict(account)
+
+
+@router.get("/accounts/{username}/sessions")
+def list_sessions(username: str, _: HrDep, accounts: AccountsDep) -> list[dict[str, datetime]]:
+    return [
+        {name: datetime.fromtimestamp(at, UTC) for name, at in asdict(session).items()}
+        for session in accounts.sessions(username)
+    ]
+
+
+@router.delete("/accounts/{username}/sessions")
+def end_sessions(username: str, _: HrDep, accounts: AccountsDep) -> Response:
+    accounts.end_sessions(username)
+    return Response(status_code=204)
 
 
 def _signed_out() -> Response:
@@ -164,17 +222,26 @@ def _is_https(request: Request) -> bool:
 def _is_from_another_site(request: Request) -> bool:
     """So Origin với địa chỉ người dùng đang mở.
 
+    Ở chế độ server, địa chỉ đó là KG_PUBLIC_URL. Các header X-Forwarded-* không được dùng tới, vì ai gọi
+    thẳng tới cổng của Next.js hoặc FastAPI cũng tự ghi được.
+
     Next.js đổi Host thành địa chỉ của FastAPI và ghi Host gốc vào X-Forwarded-Host, đè lên giá trị mà bên
     gọi tự gửi. Khi gọi thẳng FastAPI thì không có header này.
     """
     origin = request.headers.get("origin")
+    if public_origin := request.app.state.public_origin:
+        return origin is not None and origin.lower() != public_origin
     host = (request.headers.get("x-forwarded-host") or request.headers.get("host", "")).lower()
     return origin is not None and origin.lower() not in (f"http://{host}", f"https://{host}")
 
 
-def install(app: FastAPI, accounts: Accounts) -> None:
-    """Gắn các đường dẫn đăng nhập và chặn mọi yêu cầu chưa có phiên trước khi đọc nội dung gửi lên."""
+def install(app: FastAPI, accounts: Accounts, public_origin: str | None = None) -> None:
+    """Gắn các đường dẫn đăng nhập và chặn mọi yêu cầu chưa có phiên trước khi đọc nội dung gửi lên.
+
+    `public_origin` là địa chỉ https duy nhất được dùng ở chế độ server. Khi đó cookie luôn có `Secure`.
+    """
     app.state.accounts = accounts
+    app.state.public_origin = public_origin
     app.include_router(router)
 
     @app.exception_handler(AccountError)

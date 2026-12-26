@@ -12,6 +12,7 @@ import pytest
 
 from knowledgeguard.accounts import Accounts
 from knowledgeguard.ingest import Role
+from knowledgeguard.settings import Settings
 
 ROOT = Path(__file__).parents[1]
 _spec = importlib.util.spec_from_file_location("start", ROOT / "scripts/start.py")
@@ -41,6 +42,44 @@ def test_llm_settings_never_bring_the_demo_date_or_login_mode(dotenv: Path) -> N
     env = start.app_env("that", {}, llm=dotenv)
     assert (env["OPENAI_API_KEY"], env["KG_JUDGE"]) == ("sk-test", "llm")
     assert env["KG_AUTH"] == "password" and "KG_TODAY" not in env
+
+
+TRACING = "LANGFUSE_PUBLIC_KEY=pk-lf-a\nLANGFUSE_SECRET_KEY=sk-lf-b\nLANGFUSE_BASE_URL=http://noi-bo\n"
+
+
+def test_tracing_keys_reach_the_api_only_when_turned_on(dotenv: Path) -> None:
+    inherited = {"LANGFUSE_SECRET_KEY": "sk-lf-dự-án-khác", "PATH": "x"}
+    for switch in ("", "KG_LANGFUSE=\n", "KG_LANGFUSE=off\n"):
+        dotenv.write_text(DOTENV + TRACING + switch, encoding="utf-8")
+        assert start.tracing_file(dotenv) is None
+    assert start.tracing_file(dotenv.with_name("không-có")) is None
+    env = start.app_env("demo", inherited, None, None)
+    assert not [name for name in env if "LANGFUSE" in name], "khóa có sẵn trên máy có thể thuộc dự án khác"
+
+    dotenv.write_text(DOTENV + TRACING + "KG_LANGFUSE=on\n", encoding="utf-8")
+    env = start.app_env("demo", inherited, None, start.tracing_file(dotenv))
+    assert (env["KG_LANGFUSE"], env["LANGFUSE_SECRET_KEY"]) == ("on", "sk-lf-b")
+    assert (env["LANGFUSE_PUBLIC_KEY"], env["LANGFUSE_BASE_URL"]) == ("pk-lf-a", "http://noi-bo")
+    assert "OPENAI_API_KEY" not in env and env["KG_JUDGE"] == "rules", (
+        "bật trace không phải là đồng ý dùng LLM"
+    )
+
+
+def test_web_never_receives_any_key(dotenv: Path) -> None:
+    dotenv.write_text(DOTENV + TRACING + "KG_LANGFUSE=on\n", encoding="utf-8")
+    env = start.web_env(start.app_env("that", {"PATH": "x"}, dotenv, dotenv), 8123)
+    assert (env["PATH"], env["KG_API_URL"]) == ("x", "http://127.0.0.1:8123")
+    assert not {"sk-test", "sk-lf-b", "pk-lf-a"} & set(env.values())
+
+
+def test_outbound_is_on_only_after_the_user_agrees(dotenv: Path) -> None:
+    dotenv.write_text(DOTENV + "KG_OUTBOUND=on\n", encoding="utf-8")
+    refused = start.app_env("that", {"KG_OUTBOUND": "on", "KG_OUTBOUND_PROVIDERS": "openai"}, llm=None)
+    assert refused["KG_OUTBOUND"] == "off" and "KG_OUTBOUND_PROVIDERS" not in refused
+
+    agreed = start.app_env("that", {}, llm=dotenv)
+    assert (agreed["KG_OUTBOUND"], agreed["KG_OUTBOUND_PROVIDERS"]) == ("on", "openai")
+    assert Settings.from_env(agreed).judge == "llm"
 
 
 def test_demo_mode_uses_the_demo_date() -> None:
@@ -127,3 +166,9 @@ def test_busy_port_is_noticed() -> None:
         port = taken.getsockname()[1]
         assert not start.is_free(port)
     assert start.is_free(port)
+
+
+def test_watched_folder_is_only_passed_on_with_login() -> None:
+    base = {"KG_SOURCE_DIR": "D:/tai-lieu", "KG_SOURCE_AUTOSCAN": "on"}
+    assert start.app_env("that", base, llm=None)["KG_SOURCE_DIR"] == "D:/tai-lieu"
+    assert not {"KG_SOURCE_DIR", "KG_SOURCE_AUTOSCAN"} & start.app_env("demo", base, llm=None).keys()

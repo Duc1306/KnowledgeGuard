@@ -6,13 +6,16 @@ import unicodedata
 from collections import Counter
 from collections.abc import Sequence
 from functools import cached_property
+from itertools import chain
 from pathlib import Path
+from sys import intern
 from typing import Any, Protocol
 
 import numpy as np
 from onnxruntime.capi import onnxruntime_pybind11_state as ort_errors
 
 from knowledgeguard.models import TOP_K, Candidate, Chunk
+from knowledgeguard.observability import observed
 
 DEFAULT_MODEL = "sentence-transformers/paraphrase-multilingual-mpnet-base-v2"
 CACHE_DIR = Path(__file__).resolve().parents[2] / ".cache" / "fastembed"
@@ -103,9 +106,14 @@ def _canonical(words: list[str]) -> list[str]:
     return text.split()
 
 
+def words_of(text: str, synonyms: bool = True) -> list[str]:
+    """Từ đơn giữ nguyên dấu, sau khi gộp từ đồng nghĩa."""
+    return _canonical(_words(text)) if synonyms else _words(text)
+
+
 def tokenize(text: str, synonyms: bool = True) -> list[str]:
-    """Từ đơn giữ nguyên dấu và cặp từ liền nhau, sau khi gộp từ đồng nghĩa."""
-    words = _canonical(_words(text)) if synonyms else _words(text)
+    """Từ đơn và cặp từ liền nhau."""
+    words = words_of(text, synonyms)
     return words + [f"{a}_{b}" for a, b in zip(words, words[1:], strict=False)]
 
 
@@ -116,12 +124,12 @@ def topic_of(query: str) -> str:
 
 
 class _BM25:
-    def __init__(self, documents: Sequence[list[str]]) -> None:
-        self._frequencies = [Counter(tokens) for tokens in documents]
-        lengths = [len(tokens) for tokens in documents]
+    def __init__(self, documents: Sequence[Counter[str]]) -> None:
+        self._frequencies = documents
+        lengths = [counts.total() for counts in documents]
         average = sum(lengths) / len(lengths) if lengths else 0.0
         self._norms = [BM25_K1 * (1 - BM25_B + BM25_B * n / average) if average else 0.0 for n in lengths]
-        containing = Counter(token for counts in self._frequencies for token in counts)
+        containing = Counter(chain.from_iterable(documents))
         total = len(documents)
         self._idf = {t: math.log(1 + (total - n + 0.5) / (n + 0.5)) for t, n in containing.items()}
 
@@ -136,7 +144,8 @@ class _BM25:
 class Retriever:
     """Tìm các đoạn có khả năng nói về cùng một quy định với truy vấn.
 
-    `embedder=None` nghĩa là người gọi chủ động chỉ tìm theo từ khóa.
+    `embedder=None` nghĩa là người gọi chủ động chỉ tìm theo từ khóa. `previous` là bộ tìm lập trước đó: đoạn
+    nào đã có trong đó thì không phải tách từ lại, còn kết quả tìm không đổi.
     """
 
     def __init__(
@@ -147,6 +156,7 @@ class Retriever:
         synonyms: bool = True,
         keyword_weight: float = 0.5,
         vector_weight: float = 0.5,
+        previous: "Retriever | None" = None,
     ) -> None:
         self._chunks = tuple(sorted(chunks, key=lambda c: c.chunk_id))
         self._embedder = embedder
@@ -154,9 +164,15 @@ class Retriever:
         self._keyword_weight = keyword_weight
         self._vector_weight = vector_weight
         texts = [f"{c.heading}\n{c.quote}" for c in self._chunks]
-        self._bm25 = _BM25([tokenize(text, synonyms) for text in texts])
+        known = previous._counts if previous and previous._synonyms == synonyms else {}
+        self._counts = {
+            chunk: known.get(chunk) or Counter(map(intern, tokenize(text, synonyms)))
+            for chunk, text in zip(self._chunks, texts, strict=True)
+        }
+        self._bm25 = _BM25([self._counts[chunk] for chunk in self._chunks])
         self._vectors = embedder.embed(texts) if embedder is not None and texts else None
 
+    @observed("kg.search", lambda found: {"candidates": len(found)})
     def search(
         self, query: str, k: int = TOP_K, exclude_docs: frozenset[str] = frozenset()
     ) -> list[Candidate]:

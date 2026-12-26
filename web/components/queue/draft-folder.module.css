@@ -1,0 +1,59 @@
+.folder,
+.preview {
+	display: grid;
+	gap: 0.6rem;
+	min-width: 0;
+}
+
+.folder {
+	padding-top: 0.75rem;
+	border-top: 1px solid var(--desk-deep);
+}
+
+.folder h3:focus {
+	outline: none;
+}
+
+.preview {
+	padding: 0.75rem 1rem;
+	background: var(--paper);
+}
+
+.drafts {
+	display: grid;
+	gap: 0.75rem;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.drafts li {
+	display: grid;
+	gap: 0.3rem;
+	justify-items: start;
+	min-width: 0;
+}
+
+.path {
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.acknowledge {
+	display: flex;
+	align-items: baseline;
+	gap: 0.6rem;
+	cursor: pointer;
+}
+
+.acknowledge input {
+	flex: none;
+	width: 1.05rem;
+	height: 1.05rem;
+	margin: 0;
+	accent-color: var(--pen);
+}
+
+.status:empty {
+	display: none;
+}

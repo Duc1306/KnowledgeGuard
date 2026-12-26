@@ -6,8 +6,12 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from functools import cache
 
+from knowledgeguard.cases import standing
+from knowledgeguard.coverage import Unread, unread
 from knowledgeguard.llm_judge import Budget, BudgetExceeded
 from knowledgeguard.models import TOP_K, Alert, AlertStatus, Chunk, DocVersion, Judge
+from knowledgeguard.observability import fields_of, observed
+from knowledgeguard.outbound import OutboundBlocked
 from knowledgeguard.pipeline import (
     LABEL_ORDER,
     MAX_CANDIDATES,
@@ -61,6 +65,7 @@ class AuditResult:
     unchecked: tuple[Unchecked, ...]
     skipped: tuple[SkippedDocument, ...]
     out_of_budget: bool  # chạy lại cùng ngày thì làm tiếp phần còn lại
+    unread: tuple[Unread, ...] = ()  # tài liệu có phần chưa đọc được, nên chưa được đối chiếu hết
 
 
 @dataclass(frozen=True)
@@ -92,6 +97,7 @@ class _Compared:
     out_of_budget: bool = False
 
 
+@observed("kg.audit", fields_of("documents", "clauses", "pairs", "alerts", "unchecked", "out_of_budget"))
 def audit(
     store: Store, retriever: Retriever, judge: Judge, as_of: date, budget: Budget | None = None
 ) -> AuditResult:
@@ -120,7 +126,7 @@ def audit(
         raise
     sides = _Sides(store, as_of, in_force)
     done = _compare(sorted(pairs, key=lambda pair: pair.reading_order), assessor, sides, run)
-    alerts = save_alerts(store, judge, done.assessments)
+    alerts = save_alerts(store, judge, done.assessments, run.key)
     sides.close_reversed(done.assessments)
     paired = {chunk for pair in pairs for chunk in pair.sides}
     return AuditResult(
@@ -134,7 +140,7 @@ def audit(
         related_pairs=len(pairs),
         alerts=tuple(sorted(alerts, key=lambda alert: LABEL_ORDER.index(alert.verdict.label))),
         compatible=tuple(
-            Finding(item.source, item.target, item.verdict.reason)
+            Finding(item.source, item.target, item.verdict.reason, item.cited)
             for item in done.assessments
             if not item.is_alert
         ),
@@ -145,6 +151,7 @@ def audit(
         ),
         skipped=tuple(skipped),
         out_of_budget=done.out_of_budget,
+        unread=unread(store, in_force.values()),
     )
 
 
@@ -200,6 +207,9 @@ def _compare(pairs: Iterable[_Pair], assessor: Assessor, sides: "_Sides", run: R
                 run.failures.append(f"Dừng trước {source.chunk_id} và {target.chunk_id}: {error}")
                 why = stopped = "lượt rà soát đã hết ngân sách"
                 done.out_of_budget = True
+            except OutboundBlocked as error:
+                run.failures.append(f"{source.chunk_id} và {target.chunk_id}: {error}")
+                why = str(error)
             else:
                 failures = failures + 1 if has_failed(item.problems) else 0
                 if failures == TOP_K:
@@ -219,14 +229,16 @@ class _Sides:
 
     def __init__(self, store: Store, as_of: date, in_force: dict[str, DocVersion]) -> None:
         self._store = store
+        self._as_of = as_of
         self._in_force = in_force
         self._same_text: dict[tuple[str, ...], list[Alert]] = {}
         self._known: dict[tuple[str, str], tuple[Alert, int]] = {}
+        same_pair: dict[tuple[str, str], list[Alert]] = {}
         for alert in store.list_alerts():
             self._same_text.setdefault(text_key(alert.source, alert.target), []).append(alert)
-            key = alert.source.chunk_id, alert.target.chunk_id
-            is_undecided = alert.status is AlertStatus.PENDING and key not in self._known
-            if alert.as_of == as_of or is_undecided:
+            same_pair.setdefault((alert.source.chunk_id, alert.target.chunk_id), []).append(alert)
+        for key, alerts in same_pair.items():
+            if alert := standing(store, alerts):
                 self._known[key] = alert, store.decision_count(alert.alert_id)
         self._is_official = cache(store.is_official)
 
@@ -251,7 +263,7 @@ class _Sides:
 
     def _is_exception(self, source: Chunk, target: Chunk) -> bool:
         same_text = self._same_text.get(text_key(source, target), [])
-        return past_exception(self._store, same_text, source, target) is not None
+        return past_exception(self._store, same_text, source, target, self._as_of) is not None
 
     def _status(self, source: Chunk, target: Chunk) -> AlertStatus | None:
         known = self._known.get((source.chunk_id, target.chunk_id))

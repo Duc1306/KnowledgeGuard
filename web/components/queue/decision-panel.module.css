@@ -75,6 +75,20 @@
 	resize: vertical;
 }
 
+.terms,
+.term,
+.outdated {
+	display: grid;
+	gap: 0.6rem;
+	justify-items: start;
+}
+
+.term {
+	gap: 0.2rem;
+	justify-items: stretch;
+	width: 100%;
+}
+
 .buttons {
 	display: flex;
 	flex-wrap: wrap;

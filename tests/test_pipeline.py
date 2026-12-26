@@ -16,6 +16,7 @@ from knowledgeguard.models import (
     JudgeInput,
     Label,
     ParsedDoc,
+    Reading,
     Verdict,
 )
 from knowledgeguard.pipeline import (
@@ -68,7 +69,7 @@ def document(doc_id: str, clauses: dict[str, str], version: str = "v1", **fields
     }
     info = DocVersion(doc_id=doc_id, version=version, **{**defaults, **fields})
     chunks = tuple(Chunk(doc_id, version, name, name, quote) for name, quote in clauses.items())
-    return ParsedDoc(info, chunks, "\n".join(clauses.values()))
+    return ParsedDoc(info, chunks, "\n".join(clauses.values()), Reading("test"))
 
 
 @pytest.fixture
@@ -753,6 +754,7 @@ def test_exception_is_not_carried_to_other_text_or_another_place() -> None:
 
 
 def test_exception_withdrawn_later_is_not_carried() -> None:
+    """Quyết định sau cùng được giữ, và ngày quét sau không mở thêm cảnh báo cho cùng hai đoạn."""
     store = remote_policy(faq("FAQ", 2))
     decided(store, AlertStatus.EXCEPTION)
     [other_day] = run(store, date(2027, 1, 5), doc_id="P-02").alerts
@@ -760,17 +762,30 @@ def test_exception_withdrawn_later_is_not_carried() -> None:
 
     [third_day] = run(store, date(2027, 1, 6), doc_id="P-02").alerts
 
-    assert third_day.status is AlertStatus.PENDING
+    assert third_day.status is AlertStatus.VERIFYING
+    assert len(store.list_alerts()) == 1
 
 
-def test_approval_is_not_carried_to_another_date() -> None:
+def test_approved_alert_is_the_same_alert_on_another_date() -> None:
     store = remote_policy(faq("FAQ", 2))
-    decided(store, AlertStatus.APPROVED)
+    alert_id = decided(store, AlertStatus.APPROVED)
 
     [next_day] = run(store, date(2027, 1, 5), doc_id="P-02").alerts
 
-    assert next_day.status is AlertStatus.PENDING
-    assert store.decisions(next_day.alert_id) == []
+    assert (next_day.alert_id, next_day.status) == (alert_id, AlertStatus.APPROVED)
+    assert len(store.list_alerts()) == 1
+
+
+def test_approval_is_not_carried_to_another_version() -> None:
+    store = remote_policy(document("FAQ", {"Câu 1": REMOTE.format(2), "Câu 2": MEDICAL}))
+    decided(store, AlertStatus.APPROVED)
+    kept = {"Câu 1": REMOTE.format(2), "Câu 2": MEDICAL + " Hạn cuối tháng."}
+    store.add_document(document("FAQ", kept, "v2", effective_from=NEW_YEAR))
+
+    [next_version] = run(store, doc_id="P-02").alerts
+
+    assert next_version.status is AlertStatus.PENDING
+    assert store.decisions(next_version.alert_id) == []
 
 
 def test_decision_recorded_during_a_rescan_is_kept() -> None:

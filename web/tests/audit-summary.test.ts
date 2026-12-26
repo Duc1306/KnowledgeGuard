@@ -4,11 +4,12 @@ import { auditSummaryOf, reasonsByPassage } from "../lib/audit-summary.ts";
 import type { Passage } from "../lib/contract.ts";
 import { fromDay } from "../lib/dates.ts";
 
-const audit = (pairs: number, related_pairs: number) => ({
+const audit = (pairs: number, related_pairs: number, unread = 0) => ({
 	as_of: fromDay(20_822),
 	documents: 12,
 	pairs,
 	related_pairs,
+	unread: Array.from({ length: unread }, () => null),
 });
 
 test("dừng sớm mà chưa thấy gì thì chưa kết luận", () => {
@@ -26,6 +27,12 @@ test("có cặp cần xem lại vẫn nói rõ kết quả chưa đầy đủ", 
 
 test("chỉ nói không thấy cặp nào trái nhau khi đã đối chiếu hết", () => {
 	assert.match(auditSummaryOf(audit(96, 96), 0), /không thấy cặp đoạn nào trái nhau/);
+});
+
+test("tài liệu đọc thiếu thì không nói là không thấy gì trái nhau", () => {
+	const summary = auditSummaryOf(audit(96, 96, 2), 0);
+	assert.match(summary, /^Chưa thể kết luận/);
+	assert.match(summary, /Có 2 tài liệu chưa đọc được hết/);
 });
 
 test("kho không có đoạn liên quan thì nói là chưa có gì để đối chiếu", () => {

@@ -12,3 +12,7 @@ class ApiError(Exception):
 
     def response(self) -> JSONResponse:
         return JSONResponse({"error": {"code": self.code, "message": self.message}}, status_code=self.status)
+
+
+def forbidden(message: str) -> ApiError:
+    return ApiError(403, "forbidden", message)

@@ -26,6 +26,9 @@ Commit: `7201e57` đến `4e7ca0c`, đã đẩy lên nhánh `main` trên GitHub
 | Đăng nhập, phân quyền, đổi mật khẩu lần đầu | `verify.mjs`, `tests/test_accounts.py`, một lượt soi bảo mật do AI không viết phần này thực hiện | Không tìm được cách vào khi chưa đăng nhập. Các lỗi khác tìm thấy đã sửa, trừ giới hạn ở mục dưới | Đạt trên một máy, chưa thử qua `https` |
 | Chủ tài liệu chỉ quyết định cảnh báo của đơn vị mình | `tests/test_api.py`, `tests/test_accounts.py`, `verify.mjs`, ngày 25/12/2026 | Đơn vị khác đọc được nhưng nhận lỗi 403 khi quyết định, tải bản sửa, xác nhận nguồn chuẩn hoặc tự nhận tài liệu về mình | Đạt |
 | Ghi lại ai xác nhận nguồn chuẩn và lúc nào | `tests/test_audit.py`, `verify.mjs`, ngày 25/12/2026 | Trang tài liệu hiện tên và thời điểm của từng lần xác nhận, bỏ xác nhận | Đạt |
+| Các việc P0, P1 và P2 của lộ trình nâng cấp | Ngày 26/12/2026: cả bộ test Python và web, `verify.mjs`, `eval_judge.py` với ngưỡng như CI, mở bằng `scripts/start.py` với bản chép kho demo cũ | 1.711 test Python đạt, 16 bỏ qua, 79 test web đạt. Luồng trình duyệt đạt. Bộ luật trên `dev` đúng 15/15 | Đạt trên máy này. Bước trình duyệt trong CI chưa chạy trên GitHub |
+| Soát lỗi do AI không viết phần nào thực hiện | Ngày 26/12/2026, trên bản có mọi việc trừ KG-09 | Tái hiện được 6 lỗi, đã sửa, có test ở `tests/test_soat_loi.py`. Các script tái hiện lỗi hàng chờ, file hỏng và mở quyền xem đã chạy lại và không còn lỗi | Đạt với phần đã soát. Chưa soát KG-09, bộ đọc PDF từng dòng và giao diện |
+| Email, Langfuse, chatbot đích, OCR | Máy chủ giả trên 127.0.0.1 và bộ thu trong bộ nhớ | Đạt với bản giả | Chưa chạy với dịch vụ thật |
 | Người dùng thật thao tác | | | Chưa chạy |
 
 PRD tính ngưỡng trên cả 10 vấn đề của bộ demo. Cộng tập dev và tập giữ kín được Recall 8/10, Precision 8/10 và xác minh 4/5, vừa chạm ngưỡng. Con số cộng gộp này không chứng minh chất lượng, vì bộ luật được viết khi đã xem tập dev.
@@ -99,7 +102,13 @@ Chạy lại M03, M05, M09 và Q1 đến Q4 ở cả hai trạng thái, cả 7 c
 
 **Đọc theo dẫn chiếu, ngày 25/12/2026.** Bản sửa prompt ở trên không giúp được khi chatbot không nhận đủ đoạn cần thiết. AI viết code soạn 12 câu hỏi mới và ghi trước các đoạn mà mỗi câu phải có. Trước khi sửa, 8/12 câu đủ căn cứ. Bốn câu còn lại đều thiếu một nửa của phụ lục: có mức mà không có nhóm áp dụng, hoặc ngược lại.
 
-Giờ chatbot đọc thêm tối đa 5 đoạn: phạm vi và ngoại lệ của tài liệu vừa tìm thấy, cùng tài liệu mà nó dẫn tới. Đo lại được 12/12, và mỗi câu gửi trung bình 7,6 đoạn thay vì 5. Phép đo này chỉ kiểm tra việc tìm đoạn. **Câu trả lời của LLM sau thay đổi này chưa được đo**, nên điểm 7/10 và 7/7 ở trên thuộc về phiên bản trước.
+Giờ chatbot đọc thêm tối đa 5 đoạn: phạm vi và ngoại lệ của tài liệu vừa tìm thấy, cùng tài liệu mà nó dẫn tới. Đo lại được 12/12, và mỗi câu gửi trung bình 7,6 đoạn thay vì 5. Phép đo này chỉ kiểm tra việc tìm đoạn. Điểm 7/10 và 7/7 ở trên thuộc về phiên bản trước.
+
+**Chạy lại bằng LLM, ngày 26/12/2026.** Bốn câu Q1 đến Q4 và 10 câu mới, mỗi câu một lần ở mỗi trạng thái kho, với `gpt-6.2-sol`. Tổng cộng 28 lần gọi, 0,1028 USD, không lỗi. Lượt này giới hạn đầu ra 3.000 token, thấp hơn mặc định 16.000 của ứng dụng, và không câu nào bị cắt.
+
+- **Nguồn.** Cả 11 câu có nguồn mong đợi đều dẫn đúng nguồn, ở cả hai trạng thái.
+- **Câu trả lời.** Q1 đến Q4, M03, M05 và M09 khớp đáp án ở cả hai trạng thái. AI viết code tự đối chiếu, và prompt đã từng được sửa theo chính bảy câu này.
+- **Chưa có điểm mới.** Bảy câu M còn lại chờ người phụ trách chấm. AI viết code chưa đọc nội dung các câu đó.
 
 ## Rà soát toàn kho bằng LLM
 
@@ -128,13 +137,12 @@ Kho gồm tài liệu `dev`, chưa ai xác nhận nguồn chuẩn. Mỗi lượt
 ## Giới hạn đã biết
 
 - Bộ luật không đọc được số hàng trăm viết bằng chữ ("năm trăm nghìn"), không quy đổi "8 giờ/ngày, 5 ngày/tuần" thành 40 giờ/tuần, và không coi "miễn phí" là trái với một mức phí. Phần lớn các ca này được chuyển người xác minh.
-- Rà soát vào ngày khác tạo cảnh báo mới cho cặp đã được đồng ý mà tài liệu chưa sửa, và phải trả tiền LLM lại.
+- Quét hoặc rà soát vào ngày khác bằng LLM vẫn phải trả tiền lại, vì ngày đối chiếu nằm trong câu hỏi. Từ ngày 26/12/2026 việc này không còn tạo cảnh báo trùng.
 - Nguồn chuẩn được xác nhận trước ngày 25/12/2026 không có tên người xác nhận, vì khi đó kho chưa lưu.
 - Chatbot chỉ đọc theo dẫn chiếu khi lượt tìm đầu đã thấy ít nhất một mảnh liên quan.
-- Mọi vai trừ nhân viên đều tải được phiên bản mới cho tài liệu của đơn vị khác. Quét lại sau đó có thể đóng cảnh báo.
 - Bộ luật có thể bỏ sót khi một bên nêu tần suất cụ thể còn bên kia chỉ viết "thường xuyên".
 - Bộ luật đôi khi hỏi thừa khi hai câu chỉ khác cách diễn đạt.
-- Số điện thoại hoặc giấy tờ bị ngắt giữa chừng bằng xuống dòng có thể không được che.
+- Tên riêng, địa chỉ và ngày sinh không được che trước khi gửi cho LLM.
 
 ## Việc còn lại
 

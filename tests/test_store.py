@@ -341,3 +341,18 @@ def test_confirming_a_source_needs_a_name() -> None:
     store = Store(":memory:")
     with pytest.raises(StoreError):
         store.set_authority("HB-04", "v3", True, "  ")
+
+
+def test_rut_xac_nhan_chi_mo_canh_bao_ma_lan_dong_gan_nhat_dua_vao_no(
+    handbook: ParsedDoc, alert: Alert
+) -> None:
+    store = Store(":memory:")
+    store.add_document(handbook)
+    store.save_alert(alert)
+    assert store.resolve_alert(alert, 0, [handbook.version])
+    store.save_alert(alert)  # lượt quét sau mở lại
+    assert store.resolve_alert(alert, 0)  # lần này không dựa vào xác nhận nào
+
+    store.confirm_reading("HB-04", "v3", False, "HR", "Đọc nhầm")
+
+    assert store.get_alert("KG-001").status is AlertStatus.RESOLVED

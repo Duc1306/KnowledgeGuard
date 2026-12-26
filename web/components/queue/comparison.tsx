@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice } from "@/components/notice";
 import { PassageSheet } from "@/components/passage-sheet";
 import { useResource } from "@/components/use-resource";
+import { UnreadDocuments } from "@/components/unread-documents";
 import { Verdict } from "@/components/verdict";
 import { api } from "@/lib/api";
 import type { Alert, HiddenAlert, OpenAlert } from "@/lib/contract";
@@ -14,6 +15,7 @@ import { highlightDifferences } from "@/lib/diff";
 import { roleSubject } from "@/lib/identity";
 import { domainAround, domainIncluding, type Validity } from "@/lib/timescale";
 import { LABELS, passageHref, placeOf, STATUSES } from "@/lib/wording";
+import { CaseHistory } from "./case-history";
 import styles from "./comparison.module.css";
 import { DecisionPanel } from "./decision-panel";
 import { ValidityRuler, type Lane } from "./validity-ruler";
@@ -29,6 +31,8 @@ type ComparisonProps = {
 	/** Ngày xem thử, `null` khi trùng ngày của cảnh báo. */
 	onDate: (asOf: IsoDate | null) => void;
 	onDecided: (alert: Alert) => void;
+	/** Bằng chứng hoặc vụ việc đã đổi ở máy chủ, nên phải đọc lại. */
+	onReload: () => void;
 };
 
 export function Comparison(props: ComparisonProps) {
@@ -37,7 +41,7 @@ export function Comparison(props: ComparisonProps) {
 }
 
 function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
-	const { alert, opened, initialDate, backHref, onDate, onDecided } = props;
+	const { alert, opened, initialDate, backHref, onDate, onDecided, onReload } = props;
 	const identity = useIdentity();
 	const [asOf, setAsOf] = useState(initialDate ?? alert.as_of);
 	// Con chạy đi theo tay ngay, còn API chỉ được hỏi khi con chạy dừng lại.
@@ -74,12 +78,9 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 
 	return (
 		<div className={styles.comparison}>
-			<Top
-				alert={alert}
-				opened={opened}
-				backHref={backHref}
-				title={`${placeOf(alert.target)} so với ${placeOf(shown.source)}`}
-			/>
+			<Top opened={opened} backHref={backHref} title={`${placeOf(alert.target)} so với ${placeOf(shown.source)}`}>
+				<Deadline alert={alert} />
+			</Top>
 			<ValidityRuler
 				lanes={lanes}
 				domain={domain}
@@ -106,6 +107,15 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 					{upcoming === null ? null : <p className={styles.reason}>{upcoming}</p>}
 				</div>
 			)}
+			{alert.unread.length > 0 ? (
+				<section className={styles.unread}>
+					<h2>Bằng chứng còn thiếu</h2>
+					<UnreadDocuments items={alert.unread} />
+					{alert.status === "resolved" ? null : (
+						<p>Khi kiểm tra lại, cảnh báo này không tự đóng cho tới khi phần thiếu được xác nhận.</p>
+					)}
+				</section>
+			) : null}
 			<div className={styles.sheets}>
 				<PassageSheet role={sourceRole(alert)} passage={shown.source} segments={difference.left}>
 					{alert.superseded !== null && shown.source.chunk_id === alert.source.chunk_id ? (
@@ -128,8 +138,15 @@ function OpenComparison(props: ComparisonProps & { alert: OpenAlert }) {
 					</button>
 				</div>
 			) : (
-				<DecisionPanel alert={alert} onDecided={onDecided} />
+				<DecisionPanel alert={alert} onDecided={onDecided} onReload={onReload} />
 			)}
+			<CaseHistory
+				key={alert.case_id}
+				caseId={alert.case_id}
+				alertId={alert.alert_id}
+				version={`${alert.status} ${alert.evidence} ${alert.decisions.length}`}
+				onReload={onReload}
+			/>
 		</div>
 	);
 }
@@ -138,10 +155,18 @@ function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert
 	const identity = useIdentity();
 	return (
 		<div className={styles.comparison}>
-			<Top alert={alert} opened={opened} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`} />
+			<Top opened={opened} backHref={backHref} title={`Nội dung cảnh báo ${alert.alert_id} bị ẩn`}>
+				<Deadline alert={alert} />
+			</Top>
 			<p>
 				{roleSubject(identity)} không được xem một trong hai tài liệu. Liên hệ người phụ trách để xin quyền xem.
 			</p>
+			{alert.task.attention !== null && alert.task.mine ? (
+				<p>
+					Chưa có ai đọc được đủ hai tài liệu để xử lý việc này, nên việc nằm ở hàng chờ của bạn. Xin chia sẻ tài liệu rồi giao
+					cho người phụ trách.
+				</p>
+			) : null}
 			<ul className={styles.hiddenList}>
 				{[alert.source, alert.target].map((passage, index) => (
 					<li key={index}>
@@ -153,9 +178,9 @@ function HiddenComparison({ alert, opened, backHref }: ComparisonProps & { alert
 	);
 }
 
-type TopProps = Pick<ComparisonProps, "alert" | "opened" | "backHref"> & { title: string };
+type TopProps = Pick<ComparisonProps, "opened" | "backHref"> & { title: string; children: ReactNode };
 
-function Top({ alert, opened, title, backHref }: TopProps) {
+export function Top({ opened, title, backHref, children }: TopProps) {
 	const heading = useRef<HTMLHeadingElement>(null);
 	useEffect(() => {
 		// Trên màn hình hẹp, danh sách biến mất khi mở cảnh báo nên tiêu điểm phải chuyển theo.
@@ -171,11 +196,17 @@ function Top({ alert, opened, title, backHref }: TopProps) {
 			<h1 ref={heading} tabIndex={-1}>
 				{title}
 			</h1>
-			<p>
-				{STATUSES[alert.status]}. {alert.overdue ? "Đã quá hạn" : "Hạn xử lý"} {formatDate(alert.due_on)}. Giao cho{" "}
-				{alert.assignee}.
-			</p>
+			{children}
 		</header>
+	);
+}
+
+function Deadline({ alert }: Pick<ComparisonProps, "alert">) {
+	return (
+		<p>
+			{STATUSES[alert.status]}. {alert.overdue ? "Đã quá hạn" : "Hạn xử lý"} {formatDate(alert.due_on)}. Giao cho{" "}
+			{alert.assignee}.
+		</p>
 	);
 }
 
