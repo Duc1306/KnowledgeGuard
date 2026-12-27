@@ -51,6 +51,12 @@ _APPROVER = re.compile(
 # Mức đọc được chỉ là một phần của cụm trong bài, ví dụ "500 000 đồng" hoặc "(500 nghìn) đồng".
 _IS_PART = re.compile(r"\d\s$|nửa của\s$|gấp (?:đôi|\w+ lần)\s$", re.IGNORECASE)
 _REPEATS_UNIT = re.compile(r"[\s*_)]*(?:đồng|vnđ|vnd)(?!\w)", re.IGNORECASE)
+# Từ đứng ngay trước mức. Giữ lại khi thay số thì mức đúng 400.000 đồng thành "hơn 400.000 đồng".
+_HEDGE = re.compile(
+    r"(?<!\w)(?:(?P<loose>(?:vào )?khoảng|(?<!không )(?<!nhiều )(?<!ít )(?<!cao )(?<!thấp )(?<!lớn )(?<!nhỏ )"
+    r"(?<!lâu )(?<!dài )(?<!sớm )(?<!muộn )hơn|gần|chừng|xấp xỉ)|hơn|trên|dưới)\s+$",
+    re.IGNORECASE,
+)
 _APPROVAL_WORDS = frozenset("phê duyệt chấp thuận chuẩn đơn yêu cầu đề nghị gửi cần".split())
 
 
@@ -402,7 +408,13 @@ def _propose(case: Comparison) -> str | None:
     new, old = pairs[0]
     if _IS_PART.search(raw[: old.start]) or _REPEATS_UNIT.match(raw[old.end :]):
         return None
-    fixed = quote.replace(raw, raw[: old.start] + new.text + raw[old.end :])
+    before = raw[: old.start]
+    ours, theirs = _HEDGE.search(case.source.raw[: new.start]), _HEDGE.search(before)
+    if (ours and ours.group().lower()) != (theirs and theirs.group().lower()):
+        if ours or not theirs["loose"]:
+            return None  # bỏ hoặc thêm từ chỉ giới hạn có thể đổi nghĩa cả câu
+        before = before[: theirs.start()]
+    fixed = quote.replace(raw, before + new.text + raw[old.end :])
     replaced = _replaced_id(case.pair)
     if replaced:
         fixed = re.sub(rf"(?<!\w){re.escape(replaced)}(?![\w-])", case.pair.source_doc.doc_id, fixed)

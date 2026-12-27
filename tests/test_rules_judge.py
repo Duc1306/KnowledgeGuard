@@ -696,3 +696,28 @@ def test_khong_de_xuat_cau_bi_lap_hoac_dinh_so(amount: str) -> None:
     verdict = meal(MEAL.format(f"{amount} mỗi ngày"))
     assert verdict.label is not Label.COMPATIBLE
     assert verdict.proposed_text is None
+
+
+PARKING = "Nhân viên chính thức tại Hải Phòng nhận tiền gửi xe {} mỗi tháng."
+EXACT = SOURCE.replace("tối đa ", "")
+
+
+@pytest.mark.parametrize("hedge", ["hơn", "khoảng", "vào khoảng", "gần", "xấp xỉ"])
+def test_ban_sua_bo_tu_ap_chung_dung_truoc_muc_cu(hedge: str) -> None:
+    """Giữ lại "hơn" thì bản sửa ghi "hơn 150.000 đồng", trái với chính sách ghi đúng 150.000 đồng."""
+    verdict = RulesJudge().judge(make_pair(PARKING.format(f"{hedge} một trăm nghìn đồng"), source=EXACT))
+    assert verdict.label is Label.STALE
+    assert verdict.proposed_text == PARKING.format("150.000 đồng")
+
+
+@pytest.mark.parametrize("bound", ["trên", "dưới", "nhiều hơn", "không hơn"])
+def test_khong_de_xuat_khi_bo_tu_chi_gioi_han_co_the_doi_nghia(bound: str) -> None:
+    verdict = RulesJudge().judge(make_pair(PARKING.format(f"{bound} 200.000 đồng"), source=EXACT))
+    assert verdict.label is not Label.COMPATIBLE
+    assert verdict.proposed_text is None
+
+
+def test_ban_sua_giu_tu_ap_chung_khi_chinh_sach_cung_ghi() -> None:
+    source = EXACT.replace("150.000", "khoảng 150.000")
+    verdict = RulesJudge().judge(make_pair(PARKING.format("khoảng 200.000 đồng"), source=source))
+    assert verdict.proposed_text == PARKING.format("khoảng 150.000 đồng")
