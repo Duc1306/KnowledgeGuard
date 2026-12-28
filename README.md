@@ -10,9 +10,20 @@ Bản MVP chạy được trên máy với tài liệu HR tiếng Việt giả l
 
 - Mặc định, bộ luật viết bằng code (`KG_JUDGE=rules`) đưa ra kết luận. Bộ luật không dùng LLM.
 - Trên 12 cặp thật, bộ luật đúng nhãn 3 cặp và bỏ sót 6 trong 8 cặp có vấn đề. Nó đọc được câu tiếng Việt nêu rõ nhóm và con số, không hiểu câu tiếng Anh hoặc câu diễn đạt tự do. Điểm 6/6 trên tập dev không phải độ chính xác thực tế, vì bộ luật được viết khi đã xem tập đó.
-- Trên cùng 12 cặp thật, LLM (`gpt-6.2-sol`) đúng nhãn 10 cặp theo đáp án đã duyệt. Theo đáp án cũ là 8 cặp. Hai đáp án được đổi sau khi người duyệt đã xem ý kiến của LLM, nên mức tăng này không chứng minh LLM tốt lên. Trên tập `dev`, LLM đạt Recall 6/6 và Precision 6/7, rồi 6/6 sau khi sửa prompt theo cặp sai. Chưa đo trên bộ giữ kín mới. Chi tiết nằm trong [ghi chép dữ liệu thật](docs/evidence/REAL-DATA.md) và [bằng chứng nghiệm thu](docs/evidence/MVP.md).
+- Trên cùng 12 cặp thật, LLM (`gpt-6.2-sol`) đúng nhãn 10 cặp theo đáp án đã duyệt. Theo đáp án cũ là 8 cặp. Hai đáp án được đổi sau khi người duyệt đã xem ý kiến của LLM, nên mức tăng này không chứng minh LLM tốt lên. Trên tập `dev`, LLM đạt Recall 6/6 và Precision 6/7, rồi 6/6 sau khi sửa prompt theo cặp sai. Chi tiết nằm trong [ghi chép dữ liệu thật](docs/evidence/REAL-DATA.md) và [bằng chứng nghiệm thu](docs/evidence/MVP.md).
 - Trên tập giữ kín gồm 10 cặp, bộ luật đạt Recall 2/4 và Precision 2/4, thấp hơn tỷ lệ 80% mà PRD đặt cho cả bộ demo.
 - Trên cùng tập giữ kín, LLM (`gpt-6.2-sol`) đạt Recall 4/4 và Precision 4/4 trong một lần chạy. Tập này chỉ có 4 vấn đề nên chưa đủ để kết luận về độ chính xác chung.
+- Trên bộ giữ kín V2 gồm 70 cặp giả lập, trong đó 24 cặp có vấn đề, chấm một lần ngày 28/12/2026:
+
+  | Chỉ số | Bộ luật | LLM (`gpt-6.2-sol`) |
+  |---|---|---|
+  | Đúng nhãn | 44/70 | 64/70 |
+  | Phát hiện cặp `STALE` hoặc `CONFLICT` | 11/24 | 23/24 |
+  | Recall, đúng cả loại | 9/24 | 19/24 |
+  | Precision, đúng cả loại | 9/11 | 19/23 |
+  | Chuyển xác minh đúng | 0/11 | 10/11 |
+
+  Cả hai không báo nhầm cặp hợp lệ nào thành `STALE` hoặc `CONFLICT`. Bộ V2 chỉ gồm các cặp mà bên soạn và bên chấm thứ hai chọn cùng một nhãn. Chưa xác nhận hai bên gán nhãn thủ công và độc lập. Lần chấm đưa thẳng từng cặp vào bộ đối chiếu bằng `scripts/eval_closed.py`, nên không đo bước tìm kiếm. Đề và đáp án để ngoài Git.
 - Đáp án của 25 cặp giả lập do AI soạn và đã được người phụ trách duyệt. Đáp án của 12 cặp thật cũng đã được duyệt ngày 24/12/2026, nhưng không phải nhãn gán độc lập.
 
 ## Chạy nhanh trên Windows

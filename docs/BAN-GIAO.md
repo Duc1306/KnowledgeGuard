@@ -7,7 +7,7 @@ File này cho bạn và phiên AI kế tiếp biết dự án đang ở đâu, �
 - **Dự án làm gì.** Khi HR đổi một chính sách, KnowledgeGuard tìm những tài liệu khác còn ghi quy định cũ hoặc ghi trái, giao cho đúng người và theo dõi tới khi sửa xong.
 - **Mục tiêu ngày 30/12.** Cho 3 đến 5 người làm HR thử trên tài liệu giả lập.
 - **Đang ở đâu.** Code cho buổi thử đã sẵn sàng. Các việc P0, P1 và P2 trong lộ trình nâng cấp đã có bản chạy được trên máy, trừ phần ghi ở mục 6. **Chưa có người dùng thật nào thử.**
-- **Điểm yếu nhất.** Độ chính xác chưa được chứng minh. Trên 10 cặp giữ kín, bộ luật tìm ra 2/4 lỗi, LLM tìm ra 4/4. Bộ này quá nhỏ để kết luận.
+- **Điểm yếu nhất.** Bộ luật bỏ sót nhiều lỗi, còn độ chính xác trên tài liệu HR thật chưa được chứng minh. Ngày 28/12, trên 70 cặp giả lập của bộ giữ kín V2, bộ luật tìm ra 11/24 lỗi, LLM tìm ra 23/24.
 - **Việc gần nhất của bạn.** Bấm đúp `KnowledgeGuard.cmd`, gõ `1`, bấm **Nạp lại kho giả lập**, đi thử một vòng, rồi mời người thử theo [kế hoạch thử nghiệm](THU-NGHIEM.md).
 
 ## 2. Đêm 25 rạng 26/12 đã làm gì
@@ -85,11 +85,14 @@ Code xử lý và API nằm ở `src/knowledgeguard/`, giao diện ở `web/`. M
 | Bộ dữ liệu | Bộ luật | LLM `gpt-6.2-sol` | Đáng tin đến đâu |
 |---|---|---|---|
 | 15 cặp `dev` | Recall 6/6, Precision 6/6 | 6/6 và 6/7. Sau khi sửa prompt: 6/6 và 6/6 | Thấp. Luật và prompt đã sửa theo bộ này |
-| 10 cặp giữ kín | Recall 2/4, Precision 2/4 | Recall 4/4, Precision 4/4, đúng nhãn 9/10. Chạy một lần ngày 25/12 | Cao nhất hiện có, nhưng chỉ có 10 cặp |
+| 10 cặp giữ kín | Recall 2/4, Precision 2/4 | Recall 4/4, Precision 4/4, đúng nhãn 9/10. Chạy một lần ngày 25/12 | Vừa, vì chỉ có 10 cặp |
+| 70 cặp giữ kín V2 | Recall 9/24, Precision 9/11, đúng nhãn 44/70, xác minh 0/11 | Recall 19/24, Precision 19/23, đúng nhãn 64/70, xác minh 10/11. Chạy một lần ngày 28/12, 0,34 USD | Cao nhất hiện có, nhưng là dữ liệu giả lập và chưa xác nhận nhãn được gán thủ công, độc lập |
 | 12 cặp thật | Đúng nhãn 3/12, bỏ sót 6 trong 8 cặp có vấn đề | Đúng nhãn 10/12, bỏ sót 0 | Vừa. Với 10 cặp, bạn đã xem ý kiến LLM trước khi chốt đáp án |
 | 10 câu hỏi chatbot bạn soạn | Không áp dụng | Đúng 7, đúng một phần 2, sai 1 | Vừa. Đã chạy lại ngày 26/12 sau khi đổi cách tìm đoạn. Bảy câu từng đúng vẫn đúng. Điểm độc lập vẫn là 7/10, vì ba câu còn lại đã được dùng để sửa chatbot |
 
-- **Không nói rằng hệ thống đã đạt yêu cầu về độ chính xác.**
+- **Không nói rằng hệ thống đã đạt yêu cầu về độ chính xác.** Trên V2, LLM đạt Recall 19/24 khi đòi đúng cả loại, còn dưới mức 80% của PRD.
+- **Đọc điểm V2.** Nếu gộp Lỗi thời và Mâu thuẫn, bộ luật phát hiện 11/24 lỗi, LLM phát hiện 23/24. Cả hai không báo nhầm cặp hợp lệ nào thành lỗi. Trong 13 lỗi bộ luật không phát hiện, 10 lỗi bị coi là "Không mâu thuẫn" nên người dùng không thấy cảnh báo, 3 lỗi được chuyển sang "Cần xác minh". Bộ này chỉ gồm các cặp mà bên soạn và bên chấm thứ hai chọn cùng một nhãn. Lần chấm bỏ qua bước tìm đoạn trong kho.
+- **Giữ V2 kín.** Đề, đáp án và kết quả từng cặp nằm trong thư mục `KnowledgeGuard-bo-kin`, ngoài dự án và ngoài Git. Chấm bằng `scripts/eval_closed.py`, màn hình chỉ hiện điểm tổng.
 - **Đổi cách tính không phải là cải thiện.** Script chấm giờ in cả cách cũ và cách mới. Trên 12 cặp thật, Precision của bộ luật đổi từ 0/2 thành 2/2 chỉ vì cách mới chấp nhận nhầm giữa Lỗi thời và Mâu thuẫn.
 - **Đọc file.** Trên 30 file tự sinh, số file đọc sai mà không báo giảm từ 21 xuống 0. Chưa thử trên file HR thật.
 
@@ -115,7 +118,7 @@ Chi tiết nằm trong [MVP](evidence/MVP.md), [dữ liệu thật](evidence/REA
 | 3 | Sửa những chỗ người thử bị vướng | AI | Chờ kết quả việc 2 |
 | 4 | Quay video demo 3 phút | Bạn | Kịch bản ở mục 9 của PRD |
 | 5 | Đăng nhập Google Drive trên máy và đưa tài liệu giả lập vào thư mục thử | Bạn | Để thử KG-08. Thư mục trên Drive đang trống |
-| 6 | Soạn bộ giữ kín mới và câu hỏi chatbot mới | Người không viết code | Lộ trình đề xuất 100 đến 150 cặp do hai người gán nhãn độc lập |
+| 6 | Nhờ người làm HR tự gán nhãn lại bộ V2, rồi mở rộng bộ và soạn câu hỏi chatbot mới | Người không viết code | V2 có 70 cặp. Lộ trình đề xuất 100 đến 150 cặp do hai người gán nhãn độc lập |
 
 **Chưa làm trong lộ trình**, vì cần quyết định hoặc tài khoản của bạn: bộ nối trực tiếp SharePoint và Google Drive, đăng nhập bằng tài khoản công ty, chuyển sang PostgreSQL. Bộ xếp hạng lại kết quả tìm được đo rồi không thêm, vì chưa có bằng chứng là cần.
 
@@ -141,7 +144,7 @@ Quy tắc phiên sau phải giữ:
 - Trả lời bằng tiếng Việt có dấu, ngắn và dễ hiểu.
 - Đẩy thẳng `main`, không mở pull request. Vẫn cần bạn cho phép trước khi commit, push, gọi dịch vụ trả phí hoặc gửi email.
 - Trước khi commit thay đổi code, chạy test và `verify.mjs`, rồi đọc kết quả. Cách chạy nằm trong [kỹ năng verify](../.claude/skills/verify/SKILL.md).
-- AI viết code không đọc `data/*/holdout/`, `eval/answers/holdout.jsonl`, `LABEL-REVIEW.md`, `HOLDOUT-RESULT.md` và file CSV phiếu duyệt.
+- AI viết code không đọc `data/*/holdout/`, `eval/answers/holdout.jsonl`, `LABEL-REVIEW.md`, `HOLDOUT-RESULT.md`, file CSV phiếu duyệt và thư mục `KnowledgeGuard-bo-kin`.
 - Trong `eval/private/`, AI chỉ được đọc ba câu M03, M05 và M09. Thư mục này không đưa lên Git.
 - Không in hoặc commit nội dung file `.env`, vì file này chứa khóa OpenAI thật.
 - Không đưa `KnowledgeGuard-Ban-giao-Claude.md` lên Git, vì file có đáp án của ba câu hỏi chatbot.
