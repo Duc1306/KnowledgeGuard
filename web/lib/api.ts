@@ -332,6 +332,9 @@ export const api = {
 	runChat: (who: Identity, asOf: IsoDate, stage: Stage, target: TargetKind) =>
 		read(who, "/chat/runs", contract.chatRun, { method: "POST", body: { as_of: asOf, stage, target } }),
 
+	askChat: (who: Identity, question: string) =>
+		read(who, "/chat/ask", contract.chatReply, { method: "POST", body: { question } }),
+
 	reviewChatAnswer: (who: Identity, runId: string, answerId: string, correct: boolean, note: string) =>
 		read(who, `/chat/runs/${segment(runId)}/answers/${segment(answerId)}/reviews`, contract.chatRun, {
 			method: "POST",

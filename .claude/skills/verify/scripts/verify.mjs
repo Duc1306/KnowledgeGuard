@@ -268,6 +268,23 @@ try {
 	await shot("chatbot");
 	step("Chạy bộ câu hỏi chatbot sau khi sửa");
 
+	// FAQ-HN đang chỉ dành cho HR, nên HR tìm được còn nhân viên thì không.
+	const ask = async () => {
+		await page.getByLabel("Câu hỏi về quy định của công ty").fill("Nhân viên Hà Nội được làm tại nhà mấy ngày mỗi tuần?");
+		await page.keyboard.press("Enter");
+		const summary = page.getByText(/^Xem \d+ đoạn liên quan tìm được$/);
+		await summary.waitFor();
+		await summary.click();
+		return page.getByRole("region", { name: "Hỏi thử một câu" }).innerText();
+	};
+	assert.match(await ask(), /FAQ-HN/);
+	await persona("staff");
+	await page.getByText(/^Xem \d+ đoạn liên quan tìm được$/).waitFor({ state: "detached" });
+	assert.doesNotMatch(await ask(), /FAQ-HN/);
+	await shot("hoi-thu-nhan-vien");
+	await persona("hr");
+	step("Hỏi thử một câu: nhân viên không thấy đoạn chỉ dành cho HR, đổi vai thì câu trả lời cũ biến mất");
+
 	await page.goto(`${WEB}/kho`);
 	await click("link", "Rà soát toàn kho");
 	await click("button", "Rà soát toàn kho");

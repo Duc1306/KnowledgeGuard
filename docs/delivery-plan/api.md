@@ -88,6 +88,7 @@ Vai trò không đủ quyền nhận lỗi 403 `forbidden`. `as_of` nằm trong 
 | `POST /source/sync` | | 202 và `Source`. Xem lại thư mục ngay và đọc lại nội dung mọi tệp |
 | `POST /source/files/{file_key}/import` | `{checksum, meta}`; `meta` là `DocumentMeta`, bắt buộc với Word và PDF, không có với `.md` | `Document`. 409 `version_conflict` khi tệp đã đổi so với `checksum` |
 | `POST /chat/runs` | `{as_of, stage, target}`; `stage` là `before` hoặc `after`; `target` là `sample` (mặc định) hoặc `http` | `ChatRun`. Trả 409 `chat_target_off` khi chưa khai báo chatbot đích, `outbound_blocked` khi chính sách chưa cho gửi |
+| `POST /chat/ask` | `{question}`, từ 1 đến 500 ký tự | `ChatReply`. Mọi vai đều hỏi được chatbot mẫu. Chỉ tìm trong tài liệu người hỏi được xem. Không lưu gì. Trả 400 `invalid_request` khi ngày trong câu hỏi không có thật |
 | `GET /chat/runs` | | `ChatRun[]`, mới nhất trước |
 | `POST /chat/runs/{run_id}/answers/{answer_id}/reviews` | `{correct, note}` | `ChatRun`. Ghi thêm một lần xác nhận câu trả lời, có thể đóng việc đồng bộ. Trả 409 `blocked` khi câu đó sai nguồn hoặc chưa có câu trả lời |
 | `GET /chat/targets` | | `{kind, name, problem}[]`; `problem` khác `null` khi chưa hỏi được chatbot đó |
@@ -365,6 +366,13 @@ type ChatAnswer = {
 	sources: { doc_id: string; version: string; locator: string | null }[]; // nguồn chatbot tự khai
 	reviews: { correct: boolean; reviewed_by: string; note: string; reviewed_at: string }[]; // cũ nhất trước
 	can_review: boolean;
+};
+type ChatReply = {
+	question: string; as_of: string; // ngày nêu trong câu hỏi, không có thì là hôm nay
+	answer: string | null; error: string | null;
+	retrieved: Passage[]; cited: string[];
+	doubted: string[]; // phần của cited đang có cảnh báo chưa xử lý vào ngày được hỏi
+	withheld: { passage: Passage; reason: string }[];
 };
 type ChatRun = {
 	run_id: string; stage: "before" | "after"; as_of: string; created_at: string;

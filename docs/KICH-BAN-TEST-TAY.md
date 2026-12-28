@@ -206,6 +206,7 @@ Trong bản dùng thử, ai cũng tự đổi vai được. Bộ này chỉ minh
 | 10.1 | Nạp lại kho. Mở **Kiểm tra chatbot**, bấm **Chạy bộ câu hỏi trước khi sửa** | "4 câu chưa có câu trả lời", vì không dùng LLM. Ở câu đầu: "Nguồn mong đợi không có trong các đoạn đã đọc" | |
 | 10.2 | Tải HR-02 là nguồn chuẩn, không cần quét. Bấm **Chạy bộ câu hỏi sau khi sửa** | "Kho đã đổi: thêm HR-02 v2". Ở câu đầu, nguồn mong đợi giờ có trong các đoạn đã đọc | |
 | 10.3 | Nạp lại kho. Tải `data/thu-tay/07-BT-TUDO-cau-tu-do.md` là tài liệu đang dùng. Tải HR-02 là nguồn chuẩn, quét ngày 04/01/2027 | Chỉ có 3 đoạn cần xem lại. **BT-TUDO không bị báo**, dù một câu nói "ở nhà gần hết tuần" và một câu tiếng Anh ghi 3 ngày | |
+| 10.4 | Mở **Kiểm tra chatbot**, chọn vai **Nhân viên**. Ở ô **Hỏi thử một câu**, gõ "Nhân viên Hà Nội được làm tại nhà mấy ngày mỗi tuần?", nhấn Enter | Lý do chưa có câu trả lời, vì không dùng LLM, và "Xem ... đoạn liên quan tìm được". Đổi vai thì kết quả vừa hỏi biến mất | |
 
 Ca 10.3 là **giới hạn đã biết** của bộ luật. Ghi Đ nếu bạn thấy đúng như mô tả. Ngay trên kết quả quét cũng có dòng nhắc rằng câu diễn đạt tự do hoặc tiếng Anh có thể bị bỏ sót.
 

@@ -479,6 +479,103 @@ def test_hidden_chat_answer_is_told_apart_from_a_failed_one(settings: Settings) 
     assert "3 ngày/tuần" not in response.text and "Câu 1" not in response.text
 
 
+class Reader:
+    """LLM giả: trả lời bằng đoạn đầu tiên của `doc_id`, và nhớ mọi thứ nó được đọc."""
+
+    model = "claude-haiku-5-5"
+    max_tokens = 1000
+
+    def __init__(self, doc_id: str) -> None:
+        self.doc_id = doc_id
+        self.seen: list[str] = []
+
+    def complete(self, request: LLMRequest) -> LLMReply:
+        self.seen.append(request.user)
+        blocks = json.loads(request.user.split("<du_lieu>\n")[1].split("\n</du_lieu>")[0])
+        cited = [block for block in blocks if block["tai_lieu"] == self.doc_id][:1]
+        answer = cited[0]["nguyen_van"] if cited else "Không tìm thấy trong tài liệu."
+        return LLMReply(json.dumps({"answer": answer, "cited": [block["so"] for block in cited]}), 100, 10)
+
+
+HANOI = "Nhân viên chính thức khối văn phòng Hà Nội được làm tại nhà mấy ngày mỗi tuần?"
+
+
+@pytest.fixture
+def reader() -> Reader:
+    return Reader("FAQ-HN")
+
+
+@pytest.fixture
+def asking(settings: Settings, reader: Reader) -> Iterator[TestClient]:
+    with TestClient(create_app(replace(settings, outbound=ALLOWED), client=reader), headers=HR) as client:
+        client.post("/api/demo/reset")
+        yield client
+
+
+def ask(client: TestClient, question: str = HANOI, **kwargs: object) -> dict:
+    response = client.post("/api/chat/ask", json={"question": question}, **kwargs)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_anyone_can_ask_a_question_and_nothing_is_saved(asking: TestClient) -> None:
+    reply = ask(asking, headers=STAFF)
+
+    assert SECRET in reply["answer"]
+    assert reply["cited"] == ["FAQ-HN@v2#Câu 8"]
+    assert reply["as_of"] == "2027-01-05"
+    assert reply["error"] is None
+    assert asking.get("/api/chat/runs").json() == []
+
+
+def test_asking_never_reads_a_document_the_person_cannot_open(asking: TestClient, reader: Reader) -> None:
+    restrict_faq(asking)
+    # Cho phép gửi, để chỉ còn quyền xem của người hỏi giữ nội dung lại.
+    allowed = {"visible_to": ["hr"], "local_only": False}
+    assert asking.put("/api/documents/FAQ-HN/versions/v2b/access", json=allowed).status_code == 200
+    assert SECRET in ask(asking)["answer"]
+    reader.seen.clear()
+
+    response = asking.post("/api/chat/ask", json={"question": HANOI}, headers=STAFF)
+
+    assert response.json()["answer"] == "Không tìm thấy trong tài liệu."
+    assert "FAQ-HN" not in response.text
+    assert len(reader.seen) == 1
+    assert SECRET not in reader.seen[0] and "FAQ-HN" not in reader.seen[0]
+
+
+def test_a_source_with_an_open_alert_is_flagged_from_the_alert_date(asking: TestClient) -> None:
+    assert ask(asking)["doubted"] == []
+    scan(asking)
+
+    assert ask(asking)["doubted"] == ["FAQ-HN@v2#Câu 8"]
+    earlier = ask(asking, f"Tháng 12/2026: {HANOI}")
+    assert (earlier["as_of"], earlier["cited"], earlier["doubted"]) == (
+        "2026-12-01",
+        ["FAQ-HN@v2#Câu 8"],
+        [],
+    )
+
+
+def test_asking_without_an_llm_shows_the_passages_and_the_reason(client: TestClient) -> None:
+    reply = ask(client)
+
+    assert reply["answer"] is None
+    assert reply["error"]
+    assert "FAQ-HN" in {passage["doc_id"] for passage in reply["retrieved"]}
+
+
+@pytest.mark.parametrize("question", ["", "   ", "a" * 501])
+def test_an_empty_or_overlong_question_is_refused(client: TestClient, question: str) -> None:
+    assert error(client.post("/api/chat/ask", json={"question": question})) == (422, "invalid_request")
+
+
+def test_an_impossible_date_in_the_question_is_explained(client: TestClient) -> None:
+    response = client.post("/api/chat/ask", json={"question": "Ngày 31/02/2027 được remote mấy ngày?"})
+
+    assert error(response) == (400, "invalid_request")
+
+
 def test_scan_lists_what_was_not_checked(client: TestClient) -> None:
     result = scan(client)
 

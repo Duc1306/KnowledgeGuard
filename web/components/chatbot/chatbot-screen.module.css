@@ -10,6 +10,50 @@
 	max-width: 44rem;
 }
 
+.ask {
+	display: grid;
+	gap: 0.6rem;
+	max-width: 44rem;
+}
+
+.ask form {
+	display: grid;
+	gap: 0.3rem;
+}
+
+.ask label {
+	font-size: 0.875rem;
+}
+
+.ask h3 {
+	font-size: 1rem;
+	font-weight: 650;
+	overflow-wrap: anywhere;
+}
+
+.askLine {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.5rem;
+}
+
+.askLine input {
+	flex: 1 1 16rem;
+	min-width: 0;
+}
+
+.sources {
+	display: grid;
+	gap: 0.3rem;
+	padding-left: 1.3rem;
+	list-style: disc;
+}
+
+.doubted {
+	color: var(--stale);
+	font-weight: 650;
+}
+
 .row,
 .head {
 	display: grid;

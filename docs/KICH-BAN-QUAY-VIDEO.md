@@ -4,7 +4,7 @@ Dùng file này để quay lại hoặc tự lồng tiếng. Lời đọc trong 
 
 | Video | Dành cho | Nội dung |
 |---|---|---|
-| 1. Giới thiệu | Mọi người xem | Vấn đề, một vòng từ phát hiện đến đóng việc, chatbot trước và sau khi sửa, kết quả đo |
+| 1. Giới thiệu | Mọi người xem | Vấn đề, một vòng từ phát hiện đến đóng việc, chatbot trước và sau khi sửa, nhân viên hỏi thử một câu, kết quả đo |
 | 2. Đầy đủ | Người muốn xem kỹ | 10 phần, mỗi phần một tình huống |
 
 Mọi tài liệu trong video là giả lập. Ứng dụng chạy bằng bộ luật với ngày giả định 04/01/2027. Riêng cảnh chatbot dùng câu trả lời thật của LLM.
@@ -37,9 +37,10 @@ Mọi tài liệu trong video là giả lập. Ứng dụng chạy bằng bộ l
 | 15 | Mở **Tổng quan** | "Trang tổng quan cho biết còn bao nhiêu việc, và việc nào quá hạn." |
 | 16 | Mở **Kiểm tra chatbot**, zoom vào câu trả lời đầu tiên ở cột **Trước khi sửa** | "Còn chatbot nội bộ thì sao? Ta hỏi: nhân viên Hà Nội được làm từ xa mấy ngày. Trước khi sửa, nó không chốt được, vì trang hỏi đáp ghi 3 ngày, còn sổ tay ghi 2 ngày." |
 | 17 | Zoom vào câu trả lời cùng hàng ở cột **Sau khi sửa** | "Sau khi có chính sách mới và sửa tài liệu, cũng câu đó, nó trả lời 1 ngày, và dẫn đúng chính sách mới." |
-| 18 | Thẻ chữ: bảng kết quả | "Hệ thống chính xác đến đâu? Trên 70 cặp giả lập, LLM tìm ra 23 trong 24 lỗi, và không báo nhầm cặp hợp lệ nào. Bộ luật miễn phí tìm ra 11 trong 24." |
-| 19 | Giữ bảng kết quả | "Bộ này chỉ gồm các cặp có nhãn thống nhất, và chưa phải tài liệu thật của công ty. Vì vậy bước tiếp theo là thử với người làm nhân sự." |
-| 20 | Thẻ kết | "KnowledgeGuard chỉ tìm và gợi ý. Con người quyết định." |
+| 18 | Vai **Nhân viên**. Ở ô **Hỏi thử một câu**, hỏi "Công ty có cho mang chó mèo tới văn phòng không?", zoom vào câu trả lời | "Nhân viên cũng hỏi thẳng được tại đây. Ví dụ, có được mang chó mèo tới văn phòng không? Tài liệu không có quy định này, nên chatbot nói rõ là không tìm thấy." |
+| 19 | Thẻ chữ: bảng kết quả | "Hệ thống chính xác đến đâu? Trên 70 cặp giả lập, LLM tìm ra 23 trong 24 lỗi, và không báo nhầm cặp hợp lệ nào. Bộ luật miễn phí tìm ra 11 trong 24." |
+| 20 | Giữ bảng kết quả | "Bộ này chỉ gồm các cặp có nhãn thống nhất, và chưa phải tài liệu thật của công ty. Vì vậy bước tiếp theo là thử với người làm nhân sự." |
+| 21 | Thẻ kết | "KnowledgeGuard chỉ tìm và gợi ý. Con người quyết định." |
 
 ## Video 2. Đầy đủ
 
@@ -120,7 +121,10 @@ Mọi tài liệu trong video là giả lập. Ứng dụng chạy bằng bộ l
 | 2 | Zoom vào câu trả lời ở cột **Trước khi sửa** | "Câu đầu tiên: ngày 4 tháng 1, nhân viên Hà Nội được làm từ xa mấy ngày? Trước khi sửa, chatbot không chốt được, vì trang hỏi đáp ghi 3 ngày, còn sổ tay ghi 2 ngày." |
 | 3 | Zoom vào cùng hàng, cột **Sau khi sửa** | "Sau khi sửa, nó trả lời 1 ngày, và dẫn đúng mục 2.1 của chính sách mới." |
 | 4 | Zoom vào câu hỏi về Đà Nẵng, thấy cả hai cột | "Câu về Đà Nẵng thì trước và sau đều là 2 ngày, vì quy định ở đó không đổi." |
-| 5 | Giữ nguyên màn hình | "Đây là ví dụ minh họa, chưa phải số đo độ chính xác của chatbot." |
+| 5 | Vai **Nhân viên**. Ở ô **Hỏi thử một câu**, hỏi "Nhân viên chính thức khối văn phòng Hà Nội được làm từ xa tối đa mấy ngày mỗi tuần?" | "Nhân viên cũng hỏi thẳng được. Ta hỏi lại mức của Hà Nội: chatbot trả lời 1 ngày, kèm nguồn để mở ra kiểm tra." |
+| 6 | Hỏi "Công ty có cho mang chó mèo tới văn phòng không?" | "Hỏi chuyện mang chó mèo tới văn phòng: kho không có quy định nào, nên chatbot nói là không tìm thấy." |
+| 7 | Hỏi "Đi công tác nước ngoài thì phải nộp chứng từ trong bao nhiêu ngày?" | "Câu tiếp theo dễ nhầm hơn. Kho chỉ có hạn nộp chứng từ cho chuyến trong nước, còn ta hỏi chuyến nước ngoài. Chatbot không lấy nhầm." |
+| 8 | Giữ nguyên màn hình | "Ta đã thử 10 câu ngoài kho, và cả 10 câu chatbot đều nói là không tìm thấy. Đây vẫn là ví dụ minh họa, chưa phải số đo độ chính xác." |
 
 ### Phần 10. Giới hạn cần biết
 
@@ -148,7 +152,19 @@ Với câu hỏi về nhân viên Hà Nội ngày 04/01/2027, đáp án là 1 ng
 | Trước khi sửa | "Chưa chốt được số ngày làm từ xa tối đa mỗi tuần vào 04/01/2027. Với nhân viên chính thức khối văn phòng Hà Nội, FAQ Hà Nội ghi tối đa 3 ngày/tuần, còn Sổ tay nhân viên (mục 4.2) ghi tối đa 2 ngày/tuần. Cả hai đều không được xác nhận là nguồn chuẩn." | FAQ-HN Câu 8, HB-04 Mục 4.2 |
 | Sau khi sửa | "Ngày 04/01/2027, bạn được làm việc từ xa tối đa 1 ngày mỗi tuần, theo Mục 2.1 của chính sách HR-02." | HR-02 Mục 2.1 |
 
-Đây là ví dụ minh họa, không phải số đo độ chính xác, vì prompt của chatbot đã được sửa theo chính 4 câu này. Muốn tự quay cảnh này, chọn dùng LLM khi mở công cụ. Việc đó có tính phí và gửi tài liệu giả lập tới nhà cung cấp LLM. Câu trả lời của bạn có thể khác về câu chữ.
+Đây là ví dụ minh họa, không phải số đo độ chính xác, vì prompt của chatbot đã được sửa theo chính 4 câu này.
+
+Ở cảnh **Hỏi thử một câu**, ba câu được hỏi bằng vai Nhân viên trên kho đã sửa, mỗi câu một lần, cùng mô hình và cùng ngày. Video phát lại nguyên phản hồi đã lưu:
+
+| Câu hỏi | Câu trả lời nguyên văn |
+|---|---|
+| Nhân viên chính thức khối văn phòng Hà Nội được làm từ xa tối đa mấy ngày mỗi tuần? | "Theo Mục 2.1 của chính sách HR-02, nhân viên chính thức khối văn phòng Hà Nội được làm việc từ xa tối đa 1 ngày mỗi tuần." |
+| Công ty có cho mang chó mèo tới văn phòng không? | "Mình không tìm thấy quy định về việc mang chó mèo đến văn phòng trong các tài liệu được cung cấp." |
+| Đi công tác nước ngoài thì phải nộp chứng từ trong bao nhiêu ngày? | "Không tìm thấy quy định về thời hạn nộp chứng từ cho chuyến công tác nước ngoài trong các tài liệu được cung cấp." |
+
+Câu "10 câu ngoài kho" trong lời đọc lấy từ [bằng chứng chatbot](evidence/CHATBOT-NGOAI-KHO.md).
+
+Muốn tự quay các cảnh này, chọn dùng LLM khi mở công cụ. Việc đó có tính phí và gửi tài liệu giả lập tới nhà cung cấp LLM. Câu trả lời của bạn có thể khác về câu chữ.
 
 ## Khi trình bày
 

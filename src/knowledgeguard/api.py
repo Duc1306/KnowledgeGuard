@@ -222,6 +222,10 @@ class ChatRequest(BaseModel):
     target: TargetKind = "sample"
 
 
+class AskRequest(BaseModel):
+    question: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
 class ReviewRequest(BaseModel):
     correct: bool
     note: str = Field(default="", max_length=2000)
@@ -485,21 +489,23 @@ class Service:
             )
         return None
 
+    def sample_chatbot(self) -> chatbot.SampleTarget:
+        reason = chatbot.NO_KEY if self.settings.outbound.allows_llm else chatbot.OUTBOUND_OFF
+        search = "hybrid" if self.embedder else "keyword"
+        return chatbot.SampleTarget(
+            self.store, self.retriever, chatbot.Chatbot(self.client, self.budget(), reason), search
+        )
+
     def chat_target(self, kind: TargetKind) -> ChatTarget:
-        budget = self.budget()
         if kind == "sample":
-            reason = chatbot.NO_KEY if self.settings.outbound.allows_llm else chatbot.OUTBOUND_OFF
-            search = "hybrid" if self.embedder else "keyword"
-            return chatbot.SampleTarget(
-                self.store, self.retriever, chatbot.Chatbot(self.client, budget, reason), search
-            )
+            return self.sample_chatbot()
         if self.settings.chat_endpoint is None:
             raise ApiError(
                 409, "chat_target_off", "Chưa khai báo chatbot đích. Làm theo docs/KET-NOI-CHATBOT.md."
             )
         if problem := self.http_target_problem():
             raise ApiError(409, "outbound_blocked", problem)
-        return HttpTarget(self.settings.chat_endpoint, self.chat_key, self.question_refusal, budget)
+        return HttpTarget(self.settings.chat_endpoint, self.chat_key, self.question_refusal, self.budget())
 
     def evidence(self, lineage: Lineage, source: Chunk, target: Chunk) -> list[DocVersion]:
         """Các tài liệu mà phần giải thích của một cặp có thể nhắc lại, gồm cả điều khoản cũ."""
@@ -954,6 +960,37 @@ class Service:
                 self._answer_view(answer, viewer)
                 for answer in run.answers
                 if viewer.reaches((chatbot.expected_place(answer) or ("",))[0])
+            ],
+        }
+
+    def ask(self, question: str, viewer: Viewer) -> dict[str, Any]:
+        """Hỏi chatbot mẫu một câu, chỉ trên tài liệu người hỏi được xem. Không lưu câu hỏi và câu trả lời."""
+        try:
+            on = chatbot.asked_date(question, self.today)
+        except chatbot.ChatbotError as error:
+            raise ApiError(400, "invalid_request", f"{error}. Sửa ngày trong câu hỏi rồi hỏi lại.") from error
+        target = replace(self.sample_chatbot(), may_read=viewer.can_read)
+        reply = target.ask(Question("", question, "", None), on)
+        cited = chatbot.chunk_ids(self.store, reply.cited)
+        read = map(self.store.get_chunk, chatbot.chunk_ids(self.store, reply.retrieved or ()))
+        # Cảnh báo cho một ngày sau `on` không nói gì về ngày được hỏi.
+        doubted = {
+            alert.target.chunk_id
+            for alert in self.store.list_alerts()
+            if alert.status in pipeline.OPEN_STATUSES and alert.as_of <= on and viewer.may_see(alert)
+        }
+        return {
+            "question": question,
+            "as_of": on,
+            "answer": reply.answer,
+            "error": reply.error,
+            "retrieved": [self.passage_view(chunk, viewer) for chunk in read if chunk],
+            "cited": cited,
+            "doubted": [chunk_id for chunk_id in cited if chunk_id in doubted],
+            "withheld": [
+                {"passage": self.passage_view(chunk, viewer), "reason": reason}
+                for chunk_id, reason in reply.withheld
+                if (chunk := self.store.get_chunk(chunk_id))
             ],
         }
 
@@ -1757,6 +1794,12 @@ def run_chat(body: ChatRequest, service: ServiceDep, viewer: ViewerDep) -> dict[
         )
         chat_sync.open_tasks(service.store, run)
     return service.chat_view(run, viewer)
+
+
+@router.post("/chat/ask")
+@observability.observed("kg.api.ask")
+def ask_chat(body: AskRequest, service: ServiceDep, viewer: ViewerDep) -> dict[str, Any]:
+    return service.ask(body.question, viewer)
 
 
 @router.get("/chat/runs")

@@ -138,6 +138,16 @@ function scenes(ids) {
 		{ name: "chatbot", url: "/chatbot" },
 		{ name: "chatbot-chi-xem", url: "/chatbot", before: asPersona("staff") },
 		{
+			name: "chatbot-hoi-thu",
+			url: "/chatbot",
+			before: asPersona("staff"),
+			act: async (page) => {
+				await page.getByLabel("Câu hỏi về quy định của công ty").fill("Ở Hà Nội được làm tại nhà mấy ngày mỗi tuần?");
+				await page.getByRole("button", { name: "Hỏi chatbot" }).click();
+				await page.getByText("Chatbot có thể trả lời sai.").waitFor();
+			},
+		},
+		{
 			name: "chatbot-bi-an-va-loi",
 			url: "/chatbot",
 			before: rewrite("**/api/chat/runs", (runs) =>

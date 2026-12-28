@@ -27,6 +27,7 @@ Công ty đổi quy định: nhân viên Hà Nội trước được làm từ x
 | Tải tài liệu mới, quét kho, tải báo cáo | Có | Có | Có | Không |
 | Tải phiên bản mới, kiểm tra lại cảnh báo | Có | Của đơn vị mình | Không | Không |
 | Chạy bộ câu hỏi kiểm tra chatbot | Có | Có | Có | Không |
+| Hỏi thử chatbot mẫu một câu, trong các tài liệu mình được xem | Có | Có | Có | Có |
 | Xác nhận nguồn chuẩn | Có | Của đơn vị mình | Không | Không |
 | Quyết định cảnh báo, tải bản nháp đã sửa | Có | Của đơn vị mình | Không | Không |
 | Tạo tài khoản, đặt lại mật khẩu | Có | Không | Không | Không |

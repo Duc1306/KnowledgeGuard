@@ -799,6 +799,21 @@ const chatTarget = object({ kind: targetKind, name: string, problem: nullable(st
 export type ChatTarget = Decoded<typeof chatTarget>;
 export const chatTargets = array(chatTarget);
 
+/** Câu hỏi tự do. Chỉ có tài liệu mà người hỏi được xem, và không được lưu. */
+export const chatReply = object({
+	question: string,
+	as_of: isoDate,
+	answer: nullable(string),
+	/** Chỉ khác `null` khi chatbot không trả lời được. */
+	error: nullable(string),
+	retrieved: array(passage),
+	cited: array(string),
+	/** Phần của `cited` đang có cảnh báo chưa xử lý vào ngày được hỏi. */
+	doubted: array(string),
+	withheld: array(uncheckedPassage),
+});
+export type ChatReply = Decoded<typeof chatReply>;
+
 const syncGap = oneOf(
 	/** Việc có từ trước khi lưu nội dung câu hỏi, và không còn lượt chạy nào cho biết câu gốc. */
 	"question_unknown",

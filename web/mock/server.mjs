@@ -467,6 +467,26 @@ const chatView = (run, role) => ({
 	})),
 });
 
+/** Bản giả lập trả lời mọi câu bằng FAQ-HN, để xem được câu trả lời dẫn một nguồn đang có cảnh báo. */
+function ask({ question }, role) {
+	const retrieved = RETRIEVED.filter(([docId]) => latest(docId))
+		.map(([docId, locator]) => passage(latest(docId), locator, role))
+		.filter(({ quote }) => quote !== null)
+		.slice(0, 5);
+	const source = retrieved.find(({ doc_id }) => doc_id === "FAQ-HN");
+	const cited = LLM && source ? [source.chunk_id] : [];
+	return {
+		question,
+		as_of: "2027-01-04",
+		answer: LLM ? (source?.quote ?? "Không tìm thấy trong tài liệu.") : null,
+		error: LLM ? null : "Chưa có khóa LLM nên chatbot chưa trả lời. Đặt ANTHROPIC_API_KEY rồi chạy lại.",
+		retrieved,
+		cited,
+		doubted: cited,
+		withheld: [],
+	};
+}
+
 function chat({ as_of, stage, target = "sample" }, role) {
 	const isHttp = target === "http";
 	const { name } = TARGETS.find(({ kind }) => kind === target);
@@ -712,6 +732,7 @@ async function handle(request) {
 			if (id === "sync-tasks") return syncTaskViews();
 			return runs.map((run) => chatView(run, role));
 		case "POST chat/x":
+			if (id === "ask") return ask(body, role);
 			requireRole(role, RUNNERS, "chạy bộ câu hỏi");
 			return chatView(chat(body, role), role);
 		case "POST demo/x":

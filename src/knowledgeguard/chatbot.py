@@ -258,6 +258,8 @@ class SampleTarget:
     retriever_on: Callable[[date], Retriever]
     chatbot: Chatbot
     search: str = "keyword"
+    # Lọc trước khi tìm, để tài liệu người hỏi không được xem không tới được câu trả lời.
+    may_read: Callable[[DocVersion], bool] = lambda _: True
 
     @property
     def kind(self) -> TargetKind:
@@ -268,7 +270,9 @@ class SampleTarget:
         return SAMPLE_NAME
 
     def ask(self, question: Question, on: date) -> TargetReply:
-        in_force = self.store.versions_in_force(on)
+        in_force = {
+            doc_id: doc for doc_id, doc in self.store.versions_in_force(on).items() if self.may_read(doc)
+        }
         found = passages_for(self.store, self.retriever_on(on), question.question, in_force)
         client = self.chatbot.client
         withheld = _withheld(client, found)
@@ -339,13 +343,13 @@ def _answer(store: Store, question: Question, reply: TargetReply, as_of: date) -
     read = reply.cited if reply.retrieved is None else reply.retrieved
     refs = {(ref.doc_id, ref.version) for ref in (*read, *reply.cited)}
     is_traced = reply.retrieved is not None and all(store.get_version(*ref) for ref in refs)
-    cited = _chunk_ids(store, reply.cited)
+    cited = chunk_ids(store, reply.cited)
     return ChatAnswer(
         id=question.id,
         question=question.question,
         expected=question.expected,
         expected_source=", ".join(question.source) if question.source else None,
-        retrieved=tuple(dict.fromkeys((*_chunk_ids(store, read), *cited))),
+        retrieved=tuple(dict.fromkeys((*chunk_ids(store, read), *cited))),
         answer=reply.answer,
         cited=cited,
         source_correct=_SOURCE_CORRECT.get(found.check),
@@ -372,7 +376,7 @@ def _finding(store: Store, question: Question, reply: TargetReply, as_of: date) 
     return check_sources(store, question.source, on, reply.cited, reply.retrieved)
 
 
-def _chunk_ids(store: Store, refs: Iterable[SourceRef]) -> tuple[str, ...]:
+def chunk_ids(store: Store, refs: Iterable[SourceRef]) -> tuple[str, ...]:
     """Mã của các đoạn có trong kho."""
     ids = (f"{ref.doc_id}@{ref.version}#{ref.locator}" for ref in refs if ref.locator)
     return tuple(dict.fromkeys(chunk_id for chunk_id in ids if store.get_chunk(chunk_id)))

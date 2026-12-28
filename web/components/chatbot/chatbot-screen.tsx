@@ -1,11 +1,9 @@
 "use client";
 
-import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { DateField } from "@/components/date-field";
 import { useIdentity } from "@/components/identity-context";
 import { ErrorNotice, Loading, Notice } from "@/components/notice";
-import { PassageName } from "@/components/passage-name";
 import { toApiError, useResource } from "@/components/use-resource";
 import { api, type ApiError } from "@/lib/api";
 import {
@@ -17,16 +15,18 @@ import {
 	outcomeText,
 	runSummary,
 	sourceText,
-	splitTechnical,
 	unknownSetup,
 	type Change,
 } from "@/lib/chat-compare";
 import type { ChatAnswer, ChatRun, ChatTarget, Health, Outcome, Stage, SyncTask, TargetKind } from "@/lib/contract";
 import { formatDate, formatTime, type IsoDate } from "@/lib/dates";
 import { canRun, viewOnlyNote } from "@/lib/identity";
-import { citedSources, isExpectedSource, readableSource, retrievalOf } from "@/lib/sources";
-import { passageHref, placeOf } from "@/lib/wording";
+import { citedSources, readableSource, retrievalOf } from "@/lib/sources";
+import { placeOf } from "@/lib/wording";
+import { AskForm } from "./ask-form";
 import styles from "./chatbot-screen.module.css";
+import { PassageList } from "./passage-list";
+import { Problem, Technical } from "./problem";
 import { Review } from "./review-form";
 import { SyncTasks } from "./sync-tasks";
 
@@ -50,14 +50,18 @@ export function ChatbotScreen() {
 		<div className={styles.screen}>
 			<div className={styles.intro}>
 				<h1>Kiểm tra chatbot</h1>
-				<p>Chạy cùng bộ câu hỏi trước và sau khi sửa tài liệu, rồi xem chatbot còn dùng nguồn cũ hay không.</p>
+				<p>Chạy cùng bộ câu hỏi trước và sau khi sửa tài liệu, rồi xem chatbot còn dùng nguồn cũ hay không. Bạn cũng có thể hỏi thử một câu bất kỳ.</p>
 			</div>
 			{page.error !== null ? (
 				<ErrorNotice title="Chưa mở được kết quả kiểm tra" error={page.error} onRetry={page.reload} />
 			) : data === null ? (
 				<Loading>Đang mở kết quả kiểm tra…</Loading>
 			) : (
-				<Targets {...data} onRun={page.reload} />
+				<>
+					{/* Đổi vai thì bỏ câu trả lời cũ, vì vai mới có thể không được xem nguồn của nó. */}
+					<AskForm key={identity.id} today={data.health.today} />
+					<Targets {...data} onRun={page.reload} />
+				</>
 			)}
 		</div>
 	);
@@ -141,34 +145,6 @@ function SampleNotice({ health }: { health: Health }) {
 				<p>Thêm khóa LLM vào cấu hình của FastAPI rồi chạy lại.</p>
 			</Technical>
 		</Notice>
-	);
-}
-
-/** Phần chỉ người quản trị hoặc đội chatbot cần. */
-function Technical({ children }: { children: ReactNode }) {
-	return (
-		<details className={styles.technical}>
-			<summary>Chi tiết kỹ thuật</summary>
-			{children}
-		</details>
-	);
-}
-
-/** Lỗi do API báo. Tên biến cấu hình được gập lại, không bị bỏ đi. */
-function Problem({ text }: { text: string }) {
-	const { plain, technical } = splitTechnical(text);
-	return (
-		<>
-			{plain === "" ? null : <p>{plain}</p>}
-			{technical === "" ? null : (
-				<>
-					<p>Nhờ người quản trị xem phần dưới để xử lý.</p>
-					<Technical>
-						<p>{technical}</p>
-					</Technical>
-				</>
-			)}
-		</>
 	);
 }
 
@@ -390,27 +366,7 @@ function Answer({ run, answer, onReviewed }: AnswerProps) {
 					Xem {answer.retrieved.length}{" "}
 					{isSample ? "đoạn chatbot đã đọc, theo thứ tự liên quan" : "đoạn chatbot khai đã dùng, theo kho hiện có"}
 				</summary>
-				<ol className={styles.retrieved}>
-					{answer.retrieved.map((passage, index) =>
-						passage.quote === null ? (
-							<li key={index} className={styles.concealed}>
-								<span translate="no">{passage.doc_id}</span>, bạn không được xem nội dung
-							</li>
-						) : (
-							<li key={index}>
-								<details>
-									<summary>
-										<PassageName passage={passage} />
-										{passage.status === "archived" ? ", bản lưu trữ" : null}
-										{expected !== null && isExpectedSource(passage, expected) ? <b>, nguồn mong đợi</b> : null}
-									</summary>
-									<blockquote>{passage.quote}</blockquote>
-									<Link href={passageHref(passage)}>Mở trong tài liệu</Link>
-								</details>
-							</li>
-						),
-					)}
-				</ol>
+				<PassageList passages={answer.retrieved} expected={expected} />
 			</details>
 			{answer.withheld.length === 0 ? null : (
 				<div>
