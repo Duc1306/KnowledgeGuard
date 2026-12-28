@@ -760,6 +760,8 @@ def test_changed_model_does_not_mix_results(settings: Settings, paused: str) -> 
     assert (stopped["status"], stopped["stop"]["code"]) == ("paused", "judge_changed")
     assert "mô hình LLM từ gpt-6.2-sol sang claude-haiku-5-5" in stopped["stop"]["reason"]
     assert second.requests == []
+    for job in (stopped, before):
+        del job["result"]["duration_ms"]  # thời gian chạy vẫn tăng dù không có cặp nào được đối chiếu thêm
     kept = ("judged", "remaining", "cost_usd", "result")
     assert [stopped[name] for name in kept] == [before[name] for name in kept]
     assert len(alerts(after)) == 4
