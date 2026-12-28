@@ -137,7 +137,7 @@ Cảnh báo chỉ thành **Đã xử lý** khi quét lại và không còn thấ
 
 - **Không có cảnh báo không có nghĩa là mọi thứ đều đúng.** Hệ thống có thể bỏ sót và có thể báo nhầm.
 - **Có hai bộ phán đoán.** Bộ luật chạy trên máy, miễn phí, nhưng chỉ hiểu câu tiếng Việt nêu rõ nhóm người và con số. LLM hiểu câu tự do tốt hơn, nhưng có tính phí và gửi nội dung ra ngoài. Kiểm tra chatbot luôn cần LLM.
-- **Độ chính xác chưa được chứng minh.** Trên 10 cặp giữ kín, bộ luật tìm ra 2/4 lỗi, còn LLM tìm ra 4/4. Bộ này quá nhỏ để kết luận chung.
+- **Độ chính xác trên tài liệu thật chưa được chứng minh.** Trên 70 cặp giả lập giữ kín, bộ luật tìm ra 11/24 lỗi, còn LLM tìm ra 23/24. Cách đo và giới hạn nằm trong [kịch bản thuyết trình](KICH-BAN-THUYET-TRINH.md#4-các-chỉ-số-và-cách-kiểm-chứng).
 - **Chủ tài liệu chỉ quyết định trong phần mình giữ.** Một cảnh báo so hai tài liệu, nên người giữ bên nào cũng quyết định được. HR quyết định được tất cả.
 - **Khi trích dẫn không khớp tài liệu đang lưu**, nút đồng ý sửa bị khóa cho đến khi quét lại.
 
